@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { api } from '../lib/api';
-import { DEFAULT_EVENT_COLOR, memberColor, resolveEventColor, softLabelStyle } from '../lib/eventColor';
+import { DEFAULT_EVENT_COLOR, memberColor, memberLabelColor, resolveEventColor, softLabelStyle } from '../lib/eventColor';
 import { matchPrefixSuggestions } from '../lib/comboboxSuggestions';
 import { prefillTimeKeepDate } from '../lib/appointmentPrefill';
 import { useComboboxSuggestions } from '../lib/useComboboxSuggestions';
@@ -1147,18 +1147,19 @@ const Calendar: React.FC = () => {
                                         </div>
                                         {(apt.family_members_data || []).length > 0 && apt.kind !== 'birthday' && (
                                             <div className="mt-2 flex flex-wrap gap-1">
-                                                {/* H2: chaque étiquette prénom prend la couleur du rdv
-                                                    (identique au point du calendrier), en « soft ». */}
+                                                {/* H2 (round 1): chaque étiquette prénom prend la
+                                                    couleur DU MEMBRE qui la porte ; repli sur la
+                                                    couleur du rdv si le membre n'a pas de couleur. */}
                                                 {(apt.family_members_data || []).map((m) => (
                                                     <Badge
                                                         key={m.id}
                                                         variant="secondary"
-                                                        style={softLabelStyle(resolveEventColor({
+                                                        style={softLabelStyle(memberLabelColor(m.color, resolveEventColor({
                                                             color: apt.color || DEFAULT_EVENT_COLOR,
                                                             colorTouched: Boolean(apt.color),
                                                             memberIds: apt.family_member_ids ?? apt.family_members_data?.map((mm) => mm.id) ?? [],
                                                             members: familyMembers,
-                                                        }), isDark)}
+                                                        })), isDark)}
                                                     >
                                                         {m.name}
                                                     </Badge>

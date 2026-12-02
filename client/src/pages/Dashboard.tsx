@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { api } from '../lib/api';
+import { planningMembers } from '../lib/planningMembers';
 import { useAuth, DEFAULT_DASHBOARD_PREFS, type DashboardPrefs, type DashboardWidget } from '../contexts/AuthContext';
 import { formatCurrency } from '../lib/utils';
 import { dateLocale, formatDateTime, formatTime, intlLocale, isoWeekdayAtOffset, weekStartsOn } from '../i18n/format';
@@ -92,12 +93,16 @@ interface PlanningEntry {
     id: string;
     family_member_name: string;
     family_member_color: string;
+    /** Everyone taking part in the entry (round 1: multi-assignés tous affichés). */
+    participants?: Array<{ id: string; name: string; color: string }>;
     title: string;
     day_of_week: number;
     start_time: string;
     end_time: string;
     location?: string;
 }
+
+
 
 interface LatestFamilyPost {
     id: string;
@@ -584,13 +589,23 @@ const Dashboard: React.FC = () => {
                                         <li key={entry.id} className="flex items-start gap-2.5">
                                             <span
                                                 className="mt-1.5 h-2 w-2 rounded-full flex-none"
-                                                style={{ background: entry.family_member_color }}
+                                                style={{ background: planningMembers(entry)[0]?.color }}
                                             />
-                                            <div className="min-w-0">
+                                            <div className="min-w-0 flex-1">
                                                 <p className="text-caption font-medium text-foreground truncate">{entry.title}</p>
                                                 <p className="text-micro text-muted-foreground">
-                                                    {formatTime(entry.start_time)} - {formatTime(entry.end_time)} · {entry.family_member_name}
+                                                    {formatTime(entry.start_time)} - {formatTime(entry.end_time)}
                                                 </p>
+                                                {/* Round 1: tous les membres concernés, pastille +
+                                                    nom à la couleur de chacun, avec wrap si nombreux. */}
+                                                <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                                                    {planningMembers(entry).map((m) => (
+                                                        <span key={m.id} className="inline-flex items-center gap-1.5 text-micro text-foreground">
+                                                            <span className="h-2 w-2 rounded-full flex-none" style={{ background: m.color }} />
+                                                            {m.name}
+                                                        </span>
+                                                    ))}
+                                                </div>
                                             </div>
                                         </li>
                                     ))}

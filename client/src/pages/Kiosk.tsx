@@ -13,17 +13,32 @@ import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { formatTime, intlLocale, weekStartsOn } from '../i18n/format';
 import { cn } from '../lib/utils';
-import { DEFAULT_EVENT_COLOR, resolveEventColor, softLabelStyle } from '../lib/eventColor';
+import { DEFAULT_EVENT_COLOR, memberLabelColor, resolveEventColor, softLabelStyle } from '../lib/eventColor';
 import FamilyNotes, { type FamilyNote } from '../components/app/FamilyNotes';
 import KioskScreensaver, { type ScreensaverStyle } from '../components/app/KioskScreensaver';
 import LocationLink from '../components/app/LocationLink';
 import { DEFAULT_KIOSK_SECTIONS, loadKioskSections, saveKioskSections, type KioskSectionKey, type KioskSections } from '../lib/kioskSections';
+import { planningMembers } from '../lib/planningMembers';
 
 interface Member { id: string; name: string; color: string }
 interface Appointment { id: string; occurrence_id?: string; title: string; start_time: string; end_time?: string; location?: string; color?: string; family_member_ids?: string[]; family_members_data?: Member[] }
 interface Task { id: string; title: string; is_completed: boolean; priority?: string; due_date?: string; points?: number; assigned_to_members?: Member[] }
 interface MealPlan { id: string; date: string; meal_type: string; custom_meal?: string; recipe?: { name: string } }
-interface PlanningEntry { id: string; family_member_name: string; family_member_color: string; schedule_type: string; title: string; day_of_week: number; start_time: string; end_time: string; location?: string }
+interface PlanningEntry {
+    id: string;
+    family_member_name: string;
+    family_member_color: string;
+    /** Everyone taking part in the entry (round 1: multi-assignés tous affichés). */
+    participants?: Array<{ id: string; name: string; color: string }>;
+    schedule_type: string;
+    title: string;
+    day_of_week: number;
+    start_time: string;
+    end_time: string;
+    location?: string;
+}
+
+
 interface ShoppingItem { id: string; name: string; quantity?: number; unit?: string; is_checked: boolean }
 
 const MEAL_ORDER = ['Petit-déjeuner', 'Déjeuner', 'Dîner', 'Snack'];
@@ -581,11 +596,12 @@ const Kiosk: React.FC = () => {
                                         <p className="truncate text-[clamp(1.25rem,2.4vw,2rem)] font-semibold">{a.title}</p>
                                         <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-body text-muted-foreground">
                                             {a.location && <LocationLink address={a.location} />}
+                                            {/* H2 round 1: couleur DU MEMBRE, repli couleur du rdv */}
                                             {(a.family_members_data || []).map((m) => (
                                                 <span
                                                     key={m.id}
                                                     className="inline-flex min-h-[26px] items-center rounded-pill border border-transparent px-2 py-0.5 text-micro font-semibold"
-                                                    style={softLabelStyle(aptColor, isDark)}
+                                                    style={softLabelStyle(memberLabelColor(m.color, aptColor), isDark)}
                                                 >
                                                     {m.name}
                                                 </span>
@@ -627,31 +643,40 @@ const Kiosk: React.FC = () => {
                                 ))}
                                 {pendingTasks.map((task) => (
                                     <li key={task.id}>
+                                        {/* Round 1: titre sur toute la largeur (jamais rogné
+                                            par les étiquettes), étiquettes des membres sur une
+                                            ligne dédiée dessous — zéro chevauchement même à 390 px. */}
                                         <button
                                             type="button"
                                             onClick={() => completeTask(task)}
-                                            className="flex min-h-11 w-full items-center gap-3 rounded-input px-3 py-2.5 text-left active:bg-surface-2"
+                                            className="flex min-h-11 w-full flex-col items-stretch gap-1.5 rounded-input px-3 py-2.5 text-left active:bg-surface-2"
                                         >
-                                            <span className="h-5 w-5 shrink-0 rounded-full border-2 border-muted-foreground/50" />
-                                            <span className="min-w-0 flex-1 truncate text-[1.05rem]">{task.title}</span>
-                                            {isOverdue(task) && (
-                                                <span className="shrink-0 rounded-pill bg-danger/15 px-2 py-0.5 text-micro font-semibold text-danger">
-                                                    {t('kiosk:overdue')}
+                                            <span className="flex items-center gap-3">
+                                                <span className="h-5 w-5 shrink-0 rounded-full border-2 border-muted-foreground/50" />
+                                                <span className="min-w-0 flex-1 break-words text-[1.05rem] font-medium leading-snug">{task.title}</span>
+                                                {isOverdue(task) && (
+                                                    <span className="shrink-0 rounded-pill bg-danger/15 px-2 py-0.5 text-micro font-semibold text-danger">
+                                                        {t('kiosk:overdue')}
+                                                    </span>
+                                                )}
+                                                {(task.points ?? 0) > 0 && (
+                                                    <span className="shrink-0 text-caption text-amber-500">⭐ {task.points}</span>
+                                                )}
+                                            </span>
+                                            {(task.assigned_to_members || []).length > 0 && (
+                                                <span className="flex flex-wrap items-center gap-1 pl-8">
+                                                    {(task.assigned_to_members || []).map((m) => (
+                                                        // H2: the assignee's prénom label takes the member's color.
+                                                        <span
+                                                            key={m.id}
+                                                            className="inline-flex min-h-[26px] items-center rounded-pill border border-transparent px-2 py-0.5 text-micro font-semibold"
+                                                            style={softLabelStyle(m.color || '#64748B', isDark)}
+                                                        >
+                                                            {m.name}
+                                                        </span>
+                                                    ))}
                                                 </span>
                                             )}
-                                            {(task.points ?? 0) > 0 && (
-                                                <span className="shrink-0 text-caption text-amber-500">⭐ {task.points}</span>
-                                            )}
-                                            {(task.assigned_to_members || []).map((m) => (
-                                                // H2: the assignee's prénom label takes the member's color.
-                                                <span
-                                                    key={m.id}
-                                                    className="inline-flex min-h-[26px] shrink-0 items-center rounded-pill border border-transparent px-2 py-0.5 text-micro font-semibold"
-                                                    style={softLabelStyle(m.color || '#64748B', isDark)}
-                                                >
-                                                    {m.name}
-                                                </span>
-                                            ))}
                                         </button>
                                     </li>
                                 ))}
@@ -692,10 +717,21 @@ const Kiosk: React.FC = () => {
                         ) : (
                             <ul className="space-y-2.5">
                                 {todayPlanning.map((p) => (
-                                    <li key={p.id} className="flex items-center gap-3">
-                                        <span className="h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: p.family_member_color }} />
-                                        <span className="font-medium">{p.family_member_name}</span>
-                                        <span className="min-w-0 flex-1 truncate text-muted-foreground">{p.title}</span>
+                                    <li key={p.id} className="flex items-start gap-3">
+                                        <span className="mt-1.5 h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: planningMembers(p)[0]?.color }} />
+                                        <div className="min-w-0 flex-1">
+                                            <span className="block truncate font-medium">{p.title}</span>
+                                            {/* Round 1: TOUTES les personnes de l'horaire,
+                                                pastille + nom à la couleur de chacun, avec wrap. */}
+                                            <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                                {planningMembers(p).map((m) => (
+                                                    <span key={m.id} className="inline-flex items-center gap-1.5 text-caption">
+                                                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: m.color }} />
+                                                        {m.name}
+                                                    </span>
+                                                ))}
+                                            </span>
+                                        </div>
                                         <span className="shrink-0 tabular-nums text-muted-foreground">{formatTime(p.start_time)}–{formatTime(p.end_time)}</span>
                                     </li>
                                 ))}

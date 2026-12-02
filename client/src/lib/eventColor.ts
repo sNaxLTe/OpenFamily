@@ -160,3 +160,11 @@ export const softLabelStyle = (color: string, isDark: boolean): SoftLabelStyle =
         color: rgbToHex(textRgb),
     };
 };
+
+/**
+ * Round 1 H2 — une étiquette prénom prend LA COULEUR DU MEMBRE qui la porte
+ * (profil Family), pas la couleur du rdv ; repli sur la couleur du rdv quand
+ * le membre n'a pas de couleur.
+ */
+export const memberLabelColor = (memberColor: string | null | undefined, eventColor: string): string =>
+    memberColor && memberColor.trim() ? memberColor : eventColor;

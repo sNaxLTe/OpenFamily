@@ -37,7 +37,7 @@ describe('resolveEventColor (B2 — la couleur suit l\'assigné jusqu\'au choix 
     });
 });
 
-import { softLabelStyle } from './eventColor';
+import { memberLabelColor, softLabelStyle } from './eventColor';
 
 describe('softLabelStyle (H2)', () => {
     it('fond à ~30 % (alpha 4D) et texte dérivé de la même couleur', () => {
@@ -91,5 +91,17 @@ describe('softLabelStyle (H2)', () => {
         const ratio = (Math.max(lText, lBg) + 0.05) / (Math.min(lText, lBg) + 0.05);
         expect(ratio).toBeGreaterThanOrEqual(3);
         expect(bg).toBe('#ffffe0'); // fond plein, pas de transparence
+    });
+});
+
+describe('memberLabelColor (round 1 H2 — l\'étiquette prend la couleur du membre)', () => {
+    it('prend la couleur du membre quand elle existe', () => {
+        expect(memberLabelColor('#EC4899', '#3B82F6')).toBe('#EC4899');
+    });
+    it('repli sur la couleur du rdv si le membre n\'a pas de couleur', () => {
+        expect(memberLabelColor('', '#3B82F6')).toBe('#3B82F6');
+        expect(memberLabelColor('   ', '#3B82F6')).toBe('#3B82F6');
+        expect(memberLabelColor(null, '#3B82F6')).toBe('#3B82F6');
+        expect(memberLabelColor(undefined, '#3B82F6')).toBe('#3B82F6');
     });
 });

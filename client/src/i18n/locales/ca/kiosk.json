@@ -45,5 +45,17 @@
   },
   "screensaver": {
     "wake": "Toca la pantalla per tornar"
+  },
+  "week": "setmana {{week}}",
+  "overdue": "Endarrerit",
+  "sections": {
+    "title": "Seccions mostrades",
+    "hint": "Trieu què mostra la pantalla de paret, en aquest dispositiu i per aquest compte.",
+    "appointments": "Cites d'avui",
+    "tasks": "Tasques d'avui",
+    "meals": "Àpats d'avui",
+    "planning": "On és cadascú avui",
+    "shopping": "Llista de la compra",
+    "notes": "Notes de família"
   }
 }

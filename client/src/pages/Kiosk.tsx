@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
     Calendar, UtensilsCrossed, CheckSquare, Users, Maximize2, Minimize2, X, MapPin,
@@ -10,13 +10,17 @@ import { api } from '../lib/api';
 import { useHistoryAwareOverlay } from '../lib/useHistoryAwareOverlay';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { useAuth } from '../contexts/AuthContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { formatTime, intlLocale, weekStartsOn } from '../i18n/format';
 import { cn } from '../lib/utils';
+import { DEFAULT_EVENT_COLOR, resolveEventColor, softLabelStyle } from '../lib/eventColor';
 import FamilyNotes, { type FamilyNote } from '../components/app/FamilyNotes';
 import KioskScreensaver, { type ScreensaverStyle } from '../components/app/KioskScreensaver';
+import LocationLink from '../components/app/LocationLink';
+import { DEFAULT_KIOSK_SECTIONS, loadKioskSections, saveKioskSections, type KioskSectionKey, type KioskSections } from '../lib/kioskSections';
 
 interface Member { id: string; name: string; color: string }
-interface Appointment { id: string; occurrence_id?: string; title: string; start_time: string; end_time?: string; location?: string; family_members_data?: Member[] }
+interface Appointment { id: string; occurrence_id?: string; title: string; start_time: string; end_time?: string; location?: string; color?: string; family_member_ids?: string[]; family_members_data?: Member[] }
 interface Task { id: string; title: string; is_completed: boolean; priority?: string; due_date?: string; points?: number; assigned_to_members?: Member[] }
 interface MealPlan { id: string; date: string; meal_type: string; custom_meal?: string; recipe?: { name: string } }
 interface PlanningEntry { id: string; family_member_name: string; family_member_color: string; schedule_type: string; title: string; day_of_week: number; start_time: string; end_time: string; location?: string }
@@ -26,8 +30,23 @@ const MEAL_ORDER = ['Petit-déjeuner', 'Déjeuner', 'Dîner', 'Snack'];
 
 const isoDay = (d: Date) => ((d.getDay() + 6) % 7) + 1; // Mon=1 … Sun=7
 const pad = (n: number) => String(n).padStart(2, '0');
+/** ISO-8601 week number. */
+const isoWeek = (d: Date): number => {
+    const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const dayNum = (date.getUTCDay() + 6) % 7; // Mon=0 … Sun=6
+    date.setUTCDate(date.getUTCDate() - dayNum + 3); // Thursday of this week
+    const firstThursday = new Date(Date.UTC(date.getUTCFullYear(), 0, 4));
+    const firstDayNum = (firstThursday.getUTCDay() + 6) % 7;
+    firstThursday.setUTCDate(firstThursday.getUTCDate() - firstDayNum + 3);
+    return 1 + Math.round((date.getTime() - firstThursday.getTime()) / (7 * 864e5));
+};
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const hhmm = (iso: string) => formatTime(iso);
+/** A pending task whose due date is in the past shows the overdue badge. */
+const isOverdue = (task: Task): boolean => {
+    if (!task.due_date || task.is_completed) return false;
+    return task.due_date.slice(0, 10) < ymd(new Date());
+};
 
 // ── Per-device kiosk settings (localStorage — the right scope for a wall display) ──
 
@@ -144,27 +163,23 @@ const fetchWeather = async (loc: KioskLocation): Promise<WeatherState> => {
 
 interface GeoResult { id: number; name: string; latitude: number; longitude: number; admin1?: string; country?: string }
 
-// ── Photo background layer (gentle crossfade on mount) ──
+// ── Photo background layer ──
+// K2 e-ink: no crossfade — the photo swaps instantly (a transition on an
+// e-ink panel only causes ghosting).
 
-const PhotoLayer: React.FC<{ url: string }> = ({ url }) => {
-    const [visible, setVisible] = useState(false);
-    useEffect(() => {
-        // Double rAF so the opacity-0 frame is painted before the transition starts.
-        let raf2 = 0;
-        const raf1 = requestAnimationFrame(() => { raf2 = requestAnimationFrame(() => setVisible(true)); });
-        return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); };
-    }, []);
-    return (
-        <div
-            className="absolute inset-0 bg-cover bg-center transition-opacity duration-1000 ease-in-out"
-            style={{ backgroundImage: `url(${url})`, opacity: visible ? 1 : 0 }}
-        />
-    );
-};
+const PhotoLayer: React.FC<{ url: string }> = ({ url }) => (
+    <div
+        className="absolute inset-0 bg-cover bg-center"
+        style={{ backgroundImage: `url(${url})` }}
+    />
+);
 
 const Kiosk: React.FC = () => {
     const { t, i18n } = useTranslation(['kiosk', 'meals', 'notes', 'common']);
-    const { isModuleEnabled } = useAuth();
+    const { isModuleEnabled, user } = useAuth();
+    const { actualTheme } = useTheme();
+    const isDark = actualTheme === 'dark';
+    const navigate = useNavigate();
     const [now, setNow] = useState(new Date());
     const [appointments, setAppointments] = useState<Appointment[]>([]);
     const [tasks, setTasks] = useState<Task[]>([]);
@@ -177,6 +192,14 @@ const Kiosk: React.FC = () => {
     // Per-device settings + weather + photo background
     const [settings, setSettings] = useState<KioskSettings>(loadKioskSettings);
     const [settingsOpen, setSettingsOpen] = useState(false);
+    // K2: sections shown on the wall display — per device AND per account.
+    const [sections, setSections] = useState<KioskSections>(() => loadKioskSections(user?.id));
+    useEffect(() => {
+        setSections(loadKioskSections(user?.id));
+    }, [user?.id]);
+    useEffect(() => {
+        if (user?.id) saveKioskSections(user.id, sections);
+    }, [sections, user?.id]);
     // B1: settings overlay is protected — back/swipe-back consumed silently,
     // backdrop tap no longer closes; X or Escape only.
     useHistoryAwareOverlay(settingsOpen, () => setSettingsOpen(false), { closeOnPop: false });
@@ -204,11 +227,23 @@ const Kiosk: React.FC = () => {
     const [dismissedNotes, setDismissedNotes] = useState<{ id: string; content: string }[]>([]);
     const noteTimers = useRef(new Map<string, number>());
 
-    // Live clock (updates every 15s — enough to flip the minute)
+    // Live clock (K2: refreshed every minute — enough to flip the minute,
+    // and kind to an e-ink panel that repaints on every change)
     useEffect(() => {
-        const id = setInterval(() => setNow(new Date()), 15_000);
+        const id = setInterval(() => setNow(new Date()), 60_000);
         return () => clearInterval(id);
     }, []);
+
+    // K2: voluntary exit with Escape too (the X link stays); the settings
+    // overlay keeps its own Escape handler and B1 protection.
+    useEffect(() => {
+        if (settingsOpen) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') navigate('/');
+        };
+        window.addEventListener('keydown', onKey);
+        return () => window.removeEventListener('keydown', onKey);
+    }, [settingsOpen, navigate]);
 
     const loadAll = async () => {
         const today = new Date();
@@ -411,46 +446,52 @@ const Kiosk: React.FC = () => {
 
     const clock = formatTime(now);
     const dateLabel = new Intl.DateTimeFormat(intlLocale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(now);
+    // ISO week number, for the "which week is it" glance (K2 header).
+    const weekLabel = t('kiosk:week', { week: isoWeek(now) });
 
     const mealLabel = (v: string) => t(`meals:mealTypes.${v}`, { defaultValue: v });
 
     const photoActive = settings.photoBackground && photos.length > 0;
-    // Panels become translucent + blurred over the photo so they stay readable.
+    // K2 e-ink: solid panels, no blur, no transparency stacking, no transitions.
     const panelClass = cn(
         'rounded-card border p-6',
-        photoActive ? 'border-white/10 bg-card/80 backdrop-blur-md' : 'border-border bg-card'
+        photoActive ? 'border-white/20 bg-card' : 'border-border bg-card'
     );
+    // K2: top buttons are ≥ 44 px and static (no transition — e-ink).
     const topButtonClass = cn(
-        'rounded-input border p-2.5 transition-colors',
+        'flex min-h-11 min-w-11 items-center justify-center rounded-input border p-2.5',
         photoActive
-            ? 'border-white/20 bg-black/30 text-white/80 backdrop-blur-md hover:text-white'
-            : 'border-border bg-card text-muted-foreground hover:text-foreground hover:border-border-strong'
+            ? 'border-white/20 bg-black/50 text-white/80'
+            : 'border-border bg-card text-muted-foreground'
     );
 
     return (
         <div className="relative min-h-screen bg-background text-foreground">
-            {/* Immich photo background (soft, dimmed, behind everything) */}
+            {/* Immich photo background (dimmed, behind everything) — K2: solid
+                overlay, no gradient (e-ink ghosts on animated/gradient layers) */}
             {photoActive && (
                 <div className="fixed inset-0 z-0" aria-hidden="true">
                     {photos.map((p) => <PhotoLayer key={p.id} url={p.url} />)}
-                    <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-black/40 to-black/60" />
+                    <div className="absolute inset-0 bg-black/50" />
                 </div>
             )}
 
             <div className="relative z-10">
-            {/* Top bar */}
-            <header className="flex flex-wrap items-end justify-between gap-4 px-6 pt-6 lg:px-12 lg:pt-10">
+            {/* Top bar — K2: very large date + clock, readable from 1-2 m */}
+            <header className="flex flex-wrap items-end justify-between gap-4 px-6 pt-6 lg:px-10 lg:pt-8">
                 <div>
                     <div className={cn(
-                        'font-serif text-[clamp(3rem,9vw,7rem)] font-semibold leading-none tracking-tight tabular-nums',
-                        photoActive && 'text-white drop-shadow-md'
+                        'font-serif text-[clamp(2.75rem,8vw,6rem)] font-semibold leading-none tracking-tight tabular-nums',
+                        photoActive && 'text-white'
                     )}>
                         {clock}
                     </div>
                     <p className={cn(
-                        'mt-2 text-[clamp(1rem,2.2vw,1.6rem)] capitalize',
-                        photoActive ? 'text-white/85' : 'text-muted-foreground'
-                    )}>{dateLabel}</p>
+                        'mt-2 text-[clamp(1.1rem,2.4vw,1.75rem)] capitalize',
+                        photoActive ? 'text-white/90' : 'text-muted-foreground'
+                    )}>
+                        {dateLabel} · {weekLabel}
+                    </p>
                 </div>
 
                 {/* Weather — only when a location is configured and the API answered */}
@@ -509,9 +550,12 @@ const Kiosk: React.FC = () => {
                 </div>
             </header>
 
-            <main className="grid grid-cols-1 gap-5 px-6 pb-10 pt-6 lg:grid-cols-3 lg:gap-6 lg:px-12">
-                {/* Schedule — wide column */}
-                <section className={cn(panelClass, 'lg:col-span-2 lg:p-8')}>
+            {/* K2: configurable sections as large tiles — appointments and tasks
+                side by side on a tablet, stacked on a narrow screen. */}
+            <main className="grid grid-cols-1 gap-5 px-6 pb-10 pt-6 lg:grid-cols-[3fr_2fr] lg:gap-6 lg:px-10">
+                {/* Appointments of the day — wide column */}
+                {sections.appointments && (
+                <section className={cn(panelClass, 'lg:p-8')}>
                     <h2 className="mb-5 flex items-center gap-3 font-serif text-h1">
                         <Calendar className="h-7 w-7 text-primary" /> {t('kiosk:schedule')}
                     </h2>
@@ -519,34 +563,105 @@ const Kiosk: React.FC = () => {
                         <p className="py-10 text-center text-h2 text-muted-foreground">{t('kiosk:empty.appointments')}</p>
                     ) : (
                         <div className="divide-y divide-border">
-                            {todayAppointments.map((a) => (
-                                <div key={a.occurrence_id || a.id} className="grid grid-cols-[110px_1fr] items-baseline gap-4 py-4">
-                                    <div className="font-serif text-[clamp(1.4rem,2.4vw,2rem)] tabular-nums text-muted-foreground">
+                            {todayAppointments.map((a) => {
+                                // H2: the prénom labels take the appointment's color
+                                // (same rule as the calendar dot), in soft style.
+                                const aptColor = resolveEventColor({
+                                    color: a.color || DEFAULT_EVENT_COLOR,
+                                    colorTouched: Boolean(a.color),
+                                    memberIds: a.family_member_ids ?? a.family_members_data?.map((m) => m.id) ?? [],
+                                    members: a.family_members_data ?? [],
+                                });
+                                return (
+                                <div key={a.occurrence_id || a.id} className="grid grid-cols-[clamp(90px,10vw,130px)_1fr] items-baseline gap-4 py-4">
+                                    <div className="font-serif text-[clamp(1.6rem,3vw,2.4rem)] font-semibold tabular-nums text-foreground">
                                         {hhmm(a.start_time)}
                                     </div>
                                     <div className="min-w-0">
-                                        <p className="truncate text-[clamp(1.2rem,2.2vw,1.9rem)] font-semibold">{a.title}</p>
-                                        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-body text-muted-foreground">
-                                            {a.location && (
-                                                <span className="inline-flex items-center gap-1"><MapPin className="h-4 w-4" />{a.location}</span>
-                                            )}
+                                        <p className="truncate text-[clamp(1.25rem,2.4vw,2rem)] font-semibold">{a.title}</p>
+                                        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-body text-muted-foreground">
+                                            {a.location && <LocationLink address={a.location} />}
                                             {(a.family_members_data || []).map((m) => (
-                                                <span key={m.id} className="inline-flex items-center gap-1.5">
-                                                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: m.color }} />
+                                                <span
+                                                    key={m.id}
+                                                    className="inline-flex min-h-[26px] items-center rounded-pill border border-transparent px-2 py-0.5 text-micro font-semibold"
+                                                    style={softLabelStyle(aptColor, isDark)}
+                                                >
                                                     {m.name}
                                                 </span>
                                             ))}
                                         </div>
                                     </div>
                                 </div>
-                            ))}
+                                );
+                            })}
                         </div>
                     )}
                 </section>
+                )}
 
                 {/* Right column */}
                 <div className="flex flex-col gap-5 lg:gap-6">
+                    {/* Tasks of the day — tap to complete (large hit areas, no hover) */}
+                    {sections.tasks && (
+                    <section className={panelClass}>
+                        <h2 className="mb-3 flex items-center gap-2.5 font-serif text-h2">
+                            <CheckSquare className="h-6 w-6 text-primary" /> {t('kiosk:tasks')}
+                        </h2>
+                        {pendingTasks.length === 0 && doneTasks.length === 0 ? (
+                            <p className="py-4 text-center text-body text-muted-foreground">{t('kiosk:empty.tasks')}</p>
+                        ) : (
+                            <ul className="space-y-1">
+                                {doneTasks.map((d) => (
+                                    <li key={`done-${d.id}`} className="flex items-center gap-3 rounded-input bg-success/10 px-3 py-2.5 text-success">
+                                        <Check className="h-5 w-5 shrink-0" />
+                                        <span className="min-w-0 flex-1 truncate line-through">{d.title}</span>
+                                        <button
+                                            type="button"
+                                            onClick={() => undoTask(d.id)}
+                                            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-input px-2.5 py-1.5 text-caption font-medium underline-offset-2"
+                                        >
+                                            <Undo2 className="h-4 w-4" /> {t('kiosk:undo')}
+                                        </button>
+                                    </li>
+                                ))}
+                                {pendingTasks.map((task) => (
+                                    <li key={task.id}>
+                                        <button
+                                            type="button"
+                                            onClick={() => completeTask(task)}
+                                            className="flex min-h-11 w-full items-center gap-3 rounded-input px-3 py-2.5 text-left active:bg-surface-2"
+                                        >
+                                            <span className="h-5 w-5 shrink-0 rounded-full border-2 border-muted-foreground/50" />
+                                            <span className="min-w-0 flex-1 truncate text-[1.05rem]">{task.title}</span>
+                                            {isOverdue(task) && (
+                                                <span className="shrink-0 rounded-pill bg-danger/15 px-2 py-0.5 text-micro font-semibold text-danger">
+                                                    {t('kiosk:overdue')}
+                                                </span>
+                                            )}
+                                            {(task.points ?? 0) > 0 && (
+                                                <span className="shrink-0 text-caption text-amber-500">⭐ {task.points}</span>
+                                            )}
+                                            {(task.assigned_to_members || []).map((m) => (
+                                                // H2: the assignee's prénom label takes the member's color.
+                                                <span
+                                                    key={m.id}
+                                                    className="inline-flex min-h-[26px] shrink-0 items-center rounded-pill border border-transparent px-2 py-0.5 text-micro font-semibold"
+                                                    style={softLabelStyle(m.color || '#64748B', isDark)}
+                                                >
+                                                    {m.name}
+                                                </span>
+                                            ))}
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </section>
+                    )}
+
                     {/* Meals */}
+                    {sections.meals && (
                     <section className={panelClass}>
                         <h2 className="mb-4 flex items-center gap-2.5 font-serif text-h2">
                             <UtensilsCrossed className="h-6 w-6 text-primary" /> {t('kiosk:meals')}
@@ -564,8 +679,10 @@ const Kiosk: React.FC = () => {
                             </ul>
                         )}
                     </section>
+                    )}
 
                     {/* Who's where */}
+                    {sections.planning && (
                     <section className={panelClass}>
                         <h2 className="mb-4 flex items-center gap-2.5 font-serif text-h2">
                             <Users className="h-6 w-6 text-primary" /> {t('kiosk:whereabouts')}
@@ -585,55 +702,10 @@ const Kiosk: React.FC = () => {
                             </ul>
                         )}
                     </section>
-
-                    {/* Tasks — tap to complete (large hit areas, no hover needed) */}
-                    <section className={panelClass}>
-                        <h2 className="mb-3 flex items-center gap-2.5 font-serif text-h2">
-                            <CheckSquare className="h-6 w-6 text-primary" /> {t('kiosk:tasks')}
-                        </h2>
-                        {pendingTasks.length === 0 && doneTasks.length === 0 ? (
-                            <p className="py-4 text-center text-body text-muted-foreground">{t('kiosk:empty.tasks')}</p>
-                        ) : (
-                            <ul className="space-y-1">
-                                {doneTasks.map((d) => (
-                                    <li key={`done-${d.id}`} className="flex items-center gap-3 rounded-input bg-success/10 px-3 py-2.5 text-success">
-                                        <Check className="h-5 w-5 shrink-0" />
-                                        <span className="min-w-0 flex-1 truncate line-through">{d.title}</span>
-                                        <button
-                                            type="button"
-                                            onClick={() => undoTask(d.id)}
-                                            className="flex shrink-0 items-center gap-1.5 rounded-input px-2.5 py-1.5 text-caption font-medium underline-offset-2 active:underline"
-                                        >
-                                            <Undo2 className="h-4 w-4" /> {t('kiosk:undo')}
-                                        </button>
-                                    </li>
-                                ))}
-                                {pendingTasks.map((task) => (
-                                    <li key={task.id}>
-                                        <button
-                                            type="button"
-                                            onClick={() => completeTask(task)}
-                                            className="flex w-full items-center gap-3 rounded-input px-3 py-2.5 text-left transition-colors active:bg-surface-2"
-                                        >
-                                            <span className="h-5 w-5 shrink-0 rounded-full border-2 border-muted-foreground/50" />
-                                            <span className="min-w-0 flex-1 truncate">{task.title}</span>
-                                            {(task.points ?? 0) > 0 && (
-                                                <span className="shrink-0 text-caption text-amber-500">⭐ {task.points}</span>
-                                            )}
-                                            {(task.assigned_to_members || []).length > 0 && (
-                                                // Everyone the task is assigned to, not only the first.
-                                                <span className="max-w-[45%] shrink-0 truncate text-caption text-muted-foreground">
-                                                    {(task.assigned_to_members || []).map((m) => m.name).join(', ')}
-                                                </span>
-                                            )}
-                                        </button>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </section>
+                    )}
 
                     {/* Shopping — top unchecked items, tap to check off */}
+                    {sections.shopping && (
                     <section className={panelClass}>
                         <h2 className="mb-3 flex items-center gap-2.5 font-serif text-h2">
                             <ShoppingCart className="h-6 w-6 text-primary" /> {t('kiosk:shopping')}
@@ -649,7 +721,7 @@ const Kiosk: React.FC = () => {
                                         <button
                                             type="button"
                                             onClick={() => undoShoppingItem(d.id)}
-                                            className="flex shrink-0 items-center gap-1.5 rounded-input px-2.5 py-1.5 text-caption font-medium underline-offset-2 active:underline"
+                                            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-input px-2.5 py-1.5 text-caption font-medium underline-offset-2"
                                         >
                                             <Undo2 className="h-4 w-4" /> {t('kiosk:undo')}
                                         </button>
@@ -660,7 +732,7 @@ const Kiosk: React.FC = () => {
                                         <button
                                             type="button"
                                             onClick={() => checkShoppingItem(item)}
-                                            className="flex w-full items-center gap-3 rounded-input px-3 py-2.5 text-left transition-colors active:bg-surface-2"
+                                            className="flex min-h-11 w-full items-center gap-3 rounded-input px-3 py-2.5 text-left active:bg-surface-2"
                                         >
                                             <span className="h-5 w-5 shrink-0 rounded-[6px] border-2 border-muted-foreground/50" />
                                             <span className="min-w-0 flex-1 truncate">{item.name}</span>
@@ -675,11 +747,12 @@ const Kiosk: React.FC = () => {
                             </ul>
                         )}
                     </section>
+                    )}
                 </div>
 
                 {/* Family notes — post-its, shown only when there's something on the fridge */}
-                {isModuleEnabled('notes') && (visibleNotes.length > 0 || dismissedNotes.length > 0) && (
-                    <section className={cn(panelClass, 'lg:col-span-3')}>
+                {sections.notes && isModuleEnabled('notes') && (visibleNotes.length > 0 || dismissedNotes.length > 0) && (
+                    <section className={cn(panelClass, 'lg:col-span-2')}>
                         <h2 className="mb-5 flex items-center gap-3 font-serif text-h1">
                             <StickyNote className="h-7 w-7 text-primary" /> {t('notes:title')}
                         </h2>
@@ -690,7 +763,7 @@ const Kiosk: React.FC = () => {
                                 <button
                                     type="button"
                                     onClick={() => undoNote(d.id)}
-                                    className="flex shrink-0 items-center gap-1.5 rounded-input px-2.5 py-1.5 text-caption font-medium underline-offset-2 active:underline"
+                                    className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-input px-2.5 py-1.5 text-caption font-medium underline-offset-2"
                                 >
                                     <Undo2 className="h-4 w-4" /> {t('kiosk:undo')}
                                 </button>
@@ -705,7 +778,7 @@ const Kiosk: React.FC = () => {
             {/* Settings overlay (per-device) */}
             {settingsOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-                    <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
+                    <div className="absolute inset-0 bg-black/60" />
                     <div className="relative max-h-full w-full max-w-md overflow-y-auto rounded-card border border-border bg-card p-6 shadow-lg">
                         <div className="mb-5 flex items-center justify-between gap-3">
                             <h2 className="font-serif text-h2">{t('kiosk:displaySettings.title')}</h2>
@@ -713,14 +786,43 @@ const Kiosk: React.FC = () => {
                                 type="button"
                                 onClick={() => setSettingsOpen(false)}
                                 aria-label={t('kiosk:displaySettings.close')}
-                                className="rounded-input p-2 text-muted-foreground active:bg-surface-2"
+                                className="flex min-h-11 min-w-11 items-center justify-center rounded-input text-muted-foreground active:bg-surface-2"
                             >
                                 <X className="h-5 w-5" />
                             </button>
                         </div>
 
+                        {/* K2: which sections the display shows (per device + account) */}
+                        <div className="space-y-1">
+                            <p className="text-caption font-medium">{t('kiosk:sections.title')}</p>
+                            <p className="mb-2 text-micro text-muted-foreground">{t('kiosk:sections.hint')}</p>
+                            {(Object.keys(DEFAULT_KIOSK_SECTIONS) as KioskSectionKey[]).map((key) => (
+                                <div key={key} className="flex items-center justify-between gap-4 py-2">
+                                    <span className="text-body">{t(`kiosk:sections.${key}`)}</span>
+                                    <button
+                                        type="button"
+                                        role="switch"
+                                        aria-checked={sections[key]}
+                                        aria-label={t(`kiosk:sections.${key}`)}
+                                        onClick={() => setSections((s) => ({ ...s, [key]: !s[key] }))}
+                                        className={cn(
+                                            'relative h-7 w-12 shrink-0 rounded-full',
+                                            sections[key] ? 'bg-primary' : 'border border-border bg-surface-2'
+                                        )}
+                                    >
+                                        <span
+                                            className={cn(
+                                                'absolute top-1 h-5 w-5 rounded-full bg-white shadow',
+                                                sections[key] ? 'left-6' : 'left-1'
+                                            )}
+                                        />
+                                    </button>
+                                </div>
+                            ))}
+                        </div>
+
                         {/* Weather location */}
-                        <div className="space-y-2">
+                        <div className="mt-6 space-y-2">
                             <p className="text-caption font-medium">{t('kiosk:displaySettings.location')}</p>
                             {settings.location ? (
                                 <div className="flex items-center justify-between gap-3 rounded-input border border-border bg-surface-2 px-3 py-2.5">
@@ -792,7 +894,7 @@ const Kiosk: React.FC = () => {
                                         aria-pressed={settings.temperatureUnit === unit}
                                         onClick={() => setSettings((s) => ({ ...s, temperatureUnit: unit }))}
                                         className={cn(
-                                            'min-w-[3rem] rounded px-3 py-2 text-body transition-colors',
+                                            'min-w-[3rem] rounded px-3 py-2 text-body ',
                                             settings.temperatureUnit === unit
                                                 ? 'bg-primary-soft font-medium text-primary'
                                                 : 'text-muted-foreground active:bg-surface-2'
@@ -817,12 +919,12 @@ const Kiosk: React.FC = () => {
                                 aria-label={t('kiosk:displaySettings.photoBackground')}
                                 onClick={() => setSettings((s) => ({ ...s, photoBackground: !s.photoBackground }))}
                                 className={cn(
-                                    'relative h-7 w-12 shrink-0 rounded-full transition-colors',
+                                    'relative h-7 w-12 shrink-0 rounded-full ',
                                     settings.photoBackground ? 'bg-primary' : 'border border-border bg-surface-2'
                                 )}
                             >
                                 <span className={cn(
-                                    'absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all',
+                                    'absolute top-1 h-5 w-5 rounded-full bg-white shadow ',
                                     settings.photoBackground ? 'left-6' : 'left-1'
                                 )} />
                             </button>
@@ -844,7 +946,7 @@ const Kiosk: React.FC = () => {
                                         aria-pressed={settings.screensaverMinutes === minutes}
                                         onClick={() => setSettings((s) => ({ ...s, screensaverMinutes: minutes }))}
                                         className={cn(
-                                            'flex-1 whitespace-nowrap rounded px-2 py-2 text-body transition-colors',
+                                            'flex-1 whitespace-nowrap rounded px-2 py-2 text-body ',
                                             settings.screensaverMinutes === minutes
                                                 ? 'bg-primary-soft font-medium text-primary'
                                                 : 'text-muted-foreground active:bg-surface-2'
@@ -870,7 +972,7 @@ const Kiosk: React.FC = () => {
                                                 aria-pressed={settings.screensaverStyle === style}
                                                 onClick={() => setSettings((s) => ({ ...s, screensaverStyle: style }))}
                                                 className={cn(
-                                                    'flex-1 rounded px-3 py-2 text-body transition-colors',
+                                                    'flex-1 rounded px-3 py-2 text-body ',
                                                     settings.screensaverStyle === style
                                                         ? 'bg-primary-soft font-medium text-primary'
                                                         : 'text-muted-foreground active:bg-surface-2'

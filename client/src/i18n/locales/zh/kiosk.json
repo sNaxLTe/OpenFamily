@@ -45,5 +45,17 @@
   },
   "screensaver": {
     "wake": "触摸屏幕即可返回"
+  },
+  "week": "第 {{week}} 周",
+  "overdue": "已逾期",
+  "sections": {
+    "title": "显示的板块",
+    "hint": "选择此设备和此账户在壁挂屏上显示的内容。",
+    "appointments": "今日日程",
+    "tasks": "今日任务",
+    "meals": "今日餐食",
+    "planning": "今日去向",
+    "shopping": "购物清单",
+    "notes": "家庭便签"
   }
 }

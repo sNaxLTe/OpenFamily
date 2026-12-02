@@ -45,5 +45,17 @@
   },
   "screensaver": {
     "wake": "Berühre den Bildschirm, um zur Anzeige zurückzukehren"
+  },
+  "week": "KW {{week}}",
+  "overdue": "Überfällig",
+  "sections": {
+    "title": "Angezeigte Bereiche",
+    "hint": "Wähle, was die Wandanzeige auf diesem Gerät und für dieses Konto zeigt.",
+    "appointments": "Heutige Termine",
+    "tasks": "Heutige Aufgaben",
+    "meals": "Heutige Mahlzeiten",
+    "planning": "Wer ist heute wo",
+    "shopping": "Einkaufsliste",
+    "notes": "Familiennotizen"
   }
 }

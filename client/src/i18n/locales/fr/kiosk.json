@@ -45,5 +45,17 @@
   },
   "screensaver": {
     "wake": "Touchez l'écran pour retrouver l'affichage"
+  },
+  "week": "semaine {{week}}",
+  "overdue": "En retard",
+  "sections": {
+    "title": "Sections affichées",
+    "hint": "Choisissez ce que l'écran mural montre, sur cet appareil et pour ce compte.",
+    "appointments": "Rendez-vous du jour",
+    "tasks": "Tâches du jour",
+    "meals": "Repas du jour",
+    "planning": "Qui est où aujourd'hui",
+    "shopping": "Liste de courses",
+    "notes": "Notes de famille"
   }
 }

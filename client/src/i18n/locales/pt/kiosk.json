@@ -45,5 +45,17 @@
   },
   "screensaver": {
     "wake": "Toque na tela para voltar"
+  },
+  "week": "semana {{week}}",
+  "overdue": "Atrasado",
+  "sections": {
+    "title": "Secções mostradas",
+    "hint": "Escolha o que o ecrã de parede mostra neste dispositivo e nesta conta.",
+    "appointments": "Compromissos de hoje",
+    "tasks": "Tarefas de hoje",
+    "meals": "Refeições de hoje",
+    "planning": "Quem está onde hoje",
+    "shopping": "Lista de compras",
+    "notes": "Notas da família"
   }
 }

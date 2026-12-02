@@ -45,5 +45,17 @@
   },
   "screensaver": {
     "wake": "Touch the screen to bring the display back"
+  },
+  "week": "week {{week}}",
+  "overdue": "Overdue",
+  "sections": {
+    "title": "Displayed sections",
+    "hint": "Choose what the wall display shows, on this device and for this account.",
+    "appointments": "Today's appointments",
+    "tasks": "Today's tasks",
+    "meals": "Today's meals",
+    "planning": "Who's where today",
+    "shopping": "Shopping list",
+    "notes": "Family notes"
   }
 }

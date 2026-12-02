@@ -4,6 +4,7 @@ import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { api } from '../lib/api';
 import { DEFAULT_EVENT_COLOR, memberColor, resolveEventColor } from '../lib/eventColor';
 import { matchPrefixSuggestions } from '../lib/comboboxSuggestions';
+import { prefillTimeKeepDate } from '../lib/appointmentPrefill';
 import { useComboboxSuggestions } from '../lib/useComboboxSuggestions';
 import { apiBase } from '../lib/serverConfig';
 import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Edit2, Trash2, MapPin, Clock, CalendarPlus, Copy, Check, RefreshCw, Search, X, Cake } from 'lucide-react';
@@ -217,17 +218,23 @@ const Calendar: React.FC = () => {
     // Selecting a suggestion pre-fills times, reminders, assignee and color
     // (via B2's follow-the-assignee rule) — everything stays editable, nothing
     // is saved without an explicit submit.
+    // H1: the suggestion's TIMES are always taken, but its DATE never is —
+    // the date already in the form (the calendar day the creation started
+    // from, or the current default) always wins.
     const applySuggestion = (s: Appointment) => {
         setFormData((prev) => {
             // family_member_ids is the canonical key; family_members_data is the
             // enriched fallback for objects that only carry the member rows
             // (legacy/derived shapes) — same ids either way.
             const ids = s.family_member_ids ?? s.family_members_data?.map((m) => m.id) ?? [];
+            const nextStart = prefillTimeKeepDate(prev.start_time, s.start_time);
             return {
                 ...prev,
                 title: s.title,
-                start_time: s.start_time ? s.start_time.slice(0, 16) : prev.start_time,
-                end_time: s.end_time ? s.end_time.slice(0, 16) : prev.end_time,
+                start_time: nextStart,
+                // The end keeps its own date; if it had none, it follows the
+                // start's (new) date — never the source appointment's date.
+                end_time: prefillTimeKeepDate(prev.end_time, s.end_time, nextStart.slice(0, 10)),
                 reminder_minutes: reminderMinutesOf(s),
                 family_member_ids: ids,
                 color: colorTouched ? prev.color : memberColor(ids, familyMembers),

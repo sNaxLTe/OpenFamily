@@ -55,7 +55,28 @@
     "tasks": "Tasques d'avui",
     "meals": "Àpats d'avui",
     "planning": "On és cadascú avui",
+    "planningTomorrow": "On és cadascú demà",
     "shopping": "Llista de la compra",
-    "notes": "Notes de família"
-  }
+    "notes": "Notes de família",
+    "moveUp": "Puja «{{text}}» un lloc",
+    "moveDown": "Baixa «{{text}}» un lloc"
+  },
+  "scope": {
+    "label": "Abast de «{{section}}»",
+    "today": "Avui",
+    "week": "Aquesta setmana",
+    "month": "Aquest mes"
+  },
+  "scheduleScope": {
+    "today": "Programació d'avui",
+    "week": "Programació d'aquesta setmana",
+    "month": "Programació d'aquest mes"
+  },
+  "tasksScope": {
+    "today": "Tasques d'avui",
+    "week": "Tasques d'aquesta setmana",
+    "month": "Tasques d'aquest mes"
+  },
+  "todayGroup": "Avui",
+  "whereaboutsTomorrow": "On és cadascú demà"
 }

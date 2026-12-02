@@ -55,7 +55,28 @@
     "tasks": "Tarefas de hoje",
     "meals": "Refeições de hoje",
     "planning": "Quem está onde hoje",
+    "planningTomorrow": "Quem está onde amanhã",
     "shopping": "Lista de compras",
-    "notes": "Notas da família"
-  }
+    "notes": "Notas da família",
+    "moveUp": "Subir «{{text}}» um nível",
+    "moveDown": "Descer «{{text}}» um nível"
+  },
+  "scope": {
+    "label": "Abrangência de «{{section}}»",
+    "today": "Hoje",
+    "week": "Esta semana",
+    "month": "Este mês"
+  },
+  "scheduleScope": {
+    "today": "Agenda de hoje",
+    "week": "Agenda desta semana",
+    "month": "Agenda deste mês"
+  },
+  "tasksScope": {
+    "today": "Tarefas de hoje",
+    "week": "Tarefas desta semana",
+    "month": "Tarefas deste mês"
+  },
+  "todayGroup": "Hoje",
+  "whereaboutsTomorrow": "Quem está onde amanhã"
 }

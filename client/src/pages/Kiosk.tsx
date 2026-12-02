@@ -5,19 +5,22 @@ import {
     Calendar, UtensilsCrossed, CheckSquare, Users, Maximize2, Minimize2, X, MapPin,
     Settings as SettingsIcon, ShoppingCart, Check, Undo2, Search, StickyNote,
     Sun, Moon, CloudSun, CloudMoon, Cloud, CloudFog, CloudDrizzle, CloudRain, CloudSnow, CloudLightning,
+    ChevronUp, ChevronDown,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useHistoryAwareOverlay } from '../lib/useHistoryAwareOverlay';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
-import { formatTime, intlLocale, weekStartsOn } from '../i18n/format';
+import { dateLocale, formatTime, intlLocale, weekStartsOn } from '../i18n/format';
+import { format } from 'date-fns';
 import { cn } from '../lib/utils';
 import { DEFAULT_EVENT_COLOR, memberLabelColor, resolveEventColor, softLabelStyle } from '../lib/eventColor';
 import FamilyNotes, { type FamilyNote } from '../components/app/FamilyNotes';
 import KioskScreensaver, { type ScreensaverStyle } from '../components/app/KioskScreensaver';
 import LocationLink from '../components/app/LocationLink';
-import { DEFAULT_KIOSK_SECTIONS, loadKioskSections, saveKioskSections, type KioskSectionKey, type KioskSections } from '../lib/kioskSections';
+import { loadKioskConfig, saveKioskConfig, moveSection, type KioskConfig, type KioskSectionKey } from '../lib/kioskSections';
+import { KIOSK_SCOPES, groupByDay, scopeApiRange, taskInScope } from '../lib/kioskScope';
 import { planningMembers } from '../lib/planningMembers';
 
 interface Member { id: string; name: string; color: string }
@@ -207,14 +210,16 @@ const Kiosk: React.FC = () => {
     // Per-device settings + weather + photo background
     const [settings, setSettings] = useState<KioskSettings>(loadKioskSettings);
     const [settingsOpen, setSettingsOpen] = useState(false);
-    // K2: sections shown on the wall display — per device AND per account.
-    const [sections, setSections] = useState<KioskSections>(() => loadKioskSections(user?.id));
+    // K2/K3: sections shown, their order and their scopes — per device AND per
+    // account (localStorage openfamily.kioskSections.<userId>, format v2
+    // rétro-compatible avec l'ancienne clé plate).
+    const [kioskCfg, setKioskCfg] = useState<KioskConfig>(() => loadKioskConfig(user?.id));
     useEffect(() => {
-        setSections(loadKioskSections(user?.id));
+        setKioskCfg(loadKioskConfig(user?.id));
     }, [user?.id]);
     useEffect(() => {
-        if (user?.id) saveKioskSections(user.id, sections);
-    }, [sections, user?.id]);
+        if (user?.id) saveKioskConfig(user.id, kioskCfg);
+    }, [kioskCfg, user?.id]);
     // B1: settings overlay is protected — back/swipe-back consumed silently,
     // backdrop tap no longer closes; X or Escape only.
     useHistoryAwareOverlay(settingsOpen, () => setSettingsOpen(false), { closeOnPop: false });
@@ -260,12 +265,15 @@ const Kiosk: React.FC = () => {
         return () => window.removeEventListener('keydown', onKey);
     }, [settingsOpen, navigate]);
 
+    // K3: the appointments query window follows the section's scope.
+    const apptScopeRef = useRef(kioskCfg.scopes.appointments);
+    apptScopeRef.current = kioskCfg.scopes.appointments;
+
     const loadAll = async () => {
         const today = new Date();
         // Naive local bounds — appointment times are stored as local
         // "YYYY-MM-DDTHH:mm:ss" strings, so the window must not be UTC.
-        const start = `${ymd(today)}T00:00:00`;
-        const end = `${ymd(today)}T23:59:59`;
+        const { start, end } = scopeApiRange(apptScopeRef.current, today);
         const weekStart = new Date(today);
         weekStart.setDate(today.getDate() - ((today.getDay() - weekStartsOn() + 7) % 7));
         try {
@@ -292,7 +300,7 @@ const Kiosk: React.FC = () => {
         void loadAll();
         const id = setInterval(() => void loadAll(), 60_000); // refresh every minute
         return () => clearInterval(id);
-    }, []);
+    }, [kioskCfg.scopes.appointments]);
     useWebSocketUpdates('appointments', () => void loadAll());
     useWebSocketUpdates('tasks', () => void loadAll());
     useWebSocketUpdates('meal-plans', () => void loadAll());
@@ -437,11 +445,38 @@ const Kiosk: React.FC = () => {
         else void document.documentElement.requestFullscreen().catch(() => {});
     };
 
-    const todayAppointments = useMemo(
+    // K3: scopes of the two scopeable sections (indépendantes).
+    const apptScope = kioskCfg.scopes.appointments;
+    const taskScope = kioskCfg.scopes.tasks;
+
+    const sortedAppointments = useMemo(
         () => [...appointments].sort((a, b) => a.start_time.localeCompare(b.start_time)),
         [appointments]
     );
-    const pendingTasks = useMemo(() => tasks.filter((t) => !t.is_completed).slice(0, 8), [tasks]);
+    // Portée today → liste plate (rendu actuel) ; week/month → groupes par jour.
+    const appointmentGroups = useMemo(
+        () => (apptScope === 'today' ? null : groupByDay(sortedAppointments, (a) => a.start_time)),
+        [sortedAppointments, apptScope]
+    );
+
+    // Tâches dans la portée (retards toujours inclus) ; today → liste plate,
+    // week/month → groupe « En retard » d'abord, puis par jour d'échéance.
+    const scopedTasks = useMemo(
+        () => tasks.filter((t) => taskInScope(t, taskScope, new Date())),
+        [tasks, taskScope]
+    );
+    const pendingTasks = useMemo(
+        () => (taskScope === 'today' ? scopedTasks.slice(0, 8) : scopedTasks),
+        [scopedTasks, taskScope]
+    );
+    const taskGroups = useMemo(() => {
+        if (taskScope === 'today') return null;
+        const todayYmd = ymd(new Date());
+        const overdue = scopedTasks.filter((t) => t.due_date && t.due_date.slice(0, 10) < todayYmd);
+        const rest = scopedTasks.filter((t) => !t.due_date || t.due_date.slice(0, 10) >= todayYmd);
+        const byDay = groupByDay(rest, (t) => t.due_date || todayYmd);
+        return { overdue, byDay };
+    }, [scopedTasks, taskScope]);
     const pendingShopping = useMemo(() => shopping.filter((s) => !s.is_checked).slice(0, 6), [shopping]);
     const todayMeals = useMemo(
         () => [...meals].sort((a, b) => MEAL_ORDER.indexOf(a.meal_type) - MEAL_ORDER.indexOf(b.meal_type)),
@@ -449,6 +484,15 @@ const Kiosk: React.FC = () => {
     );
     const todayPlanning = useMemo(() => {
         const day = isoDay(new Date());
+        return planning
+            .filter((p) => p.day_of_week === day)
+            .sort((a, b) => a.start_time.localeCompare(b.start_time));
+    }, [planning]);
+    // K3 §4: « Qui est où demain » — même logique pour J+1.
+    const tomorrowPlanning = useMemo(() => {
+        const tomorrow = new Date();
+        tomorrow.setDate(tomorrow.getDate() + 1);
+        const day = isoDay(tomorrow);
         return planning
             .filter((p) => p.day_of_week === day)
             .sort((a, b) => a.start_time.localeCompare(b.start_time));
@@ -479,6 +523,291 @@ const Kiosk: React.FC = () => {
             ? 'border-white/20 bg-black/50 text-white/80'
             : 'border-border bg-card text-muted-foreground'
     );
+
+            {/* K2/K3: sections rendered in the persisted order — the first enabled
+                section takes the wide column on a tablet, the rest stack to its
+                right, all stacked on a narrow screen. */}
+            const orderedKeys = kioskCfg.order.filter(
+                (k) => kioskCfg.sections[k] && (k !== 'notes' || isModuleEnabled('notes'))
+            );
+            const wideKey = orderedKeys[0] ?? null;
+            const restKeys = orderedKeys.slice(1);
+
+            {/* En-tête de groupe jour lisible : « Aujourd'hui · mer. 2 déc. » ou « jeu. 10 déc. » */}
+            const dayHeader = (dateStr: string): string => {
+                const d = new Date(`${dateStr}T12:00:00`);
+                const label = format(d, 'EEE d MMM', { locale: dateLocale() });
+                return dateStr === ymd(new Date()) ? `${t('kiosk:todayGroup')} · ${label}` : label;
+            };
+
+            {/* Ligne rdv (tuile) — partagée entre portée jour (liste plate) et
+                semaine/mois (groupes par jour). */}
+            const appointmentRow = (a: Appointment) => {
+                // H2 round 1: couleur DU MEMBRE, repli couleur du rdv.
+                const aptColor = resolveEventColor({
+                    color: a.color || DEFAULT_EVENT_COLOR,
+                    colorTouched: Boolean(a.color),
+                    memberIds: a.family_member_ids ?? a.family_members_data?.map((m) => m.id) ?? [],
+                    members: a.family_members_data ?? [],
+                });
+                return (
+                    <div key={a.occurrence_id || a.id} className="grid grid-cols-[clamp(90px,10vw,130px)_1fr] items-baseline gap-4 py-3">
+                        <div className="font-serif text-[clamp(1.6rem,3vw,2.4rem)] font-semibold tabular-nums text-foreground">
+                            {hhmm(a.start_time)}
+                        </div>
+                        <div className="min-w-0">
+                            <p className="truncate text-[clamp(1.25rem,2.4vw,2rem)] font-semibold">{a.title}</p>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-body text-muted-foreground">
+                                {a.location && <LocationLink address={a.location} />}
+                                {(a.family_members_data || []).map((m) => (
+                                    <span
+                                        key={m.id}
+                                        className="inline-flex min-h-[26px] items-center rounded-pill border border-transparent px-2 py-0.5 text-micro font-semibold"
+                                        style={softLabelStyle(memberLabelColor(m.color, aptColor), isDark)}
+                                    >
+                                        {m.name}
+                                    </span>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                );
+            };
+
+            {/* Ligne tâche — titre pleine largeur, étiquettes membres en ligne
+                dédiée (round 1), badge retard, tap = cocher. */}
+            const taskRow = (task: Task) => (
+                <li key={task.id}>
+                    <button
+                        type="button"
+                        onClick={() => completeTask(task)}
+                        className="flex min-h-11 w-full flex-col items-stretch gap-1.5 rounded-input px-3 py-2.5 text-left active:bg-surface-2"
+                    >
+                        <span className="flex items-center gap-3">
+                            <span className="h-5 w-5 shrink-0 rounded-full border-2 border-muted-foreground/50" />
+                            <span className="min-w-0 flex-1 break-words text-[1.05rem] font-medium leading-snug">{task.title}</span>
+                            {isOverdue(task) && (
+                                <span className="shrink-0 rounded-pill bg-danger/15 px-2 py-0.5 text-micro font-semibold text-danger">
+                                    {t('kiosk:overdue')}
+                                </span>
+                            )}
+                            {(task.points ?? 0) > 0 && (
+                                <span className="shrink-0 text-caption text-amber-500">⭐ {task.points}</span>
+                            )}
+                        </span>
+                        {(task.assigned_to_members || []).length > 0 && (
+                            <span className="flex flex-wrap items-center gap-1 pl-8">
+                                {(task.assigned_to_members || []).map((m) => (
+                                    <span
+                                        key={m.id}
+                                        className="inline-flex min-h-[26px] items-center rounded-pill border border-transparent px-2 py-0.5 text-micro font-semibold"
+                                        style={softLabelStyle(m.color || '#64748B', isDark)}
+                                    >
+                                        {m.name}
+                                    </span>
+                                ))}
+                            </span>
+                        )}
+                    </button>
+                </li>
+            );
+
+            const doneTaskRows = doneTasks.map((d) => (
+                <li key={`done-${d.id}`} className="flex items-center gap-3 rounded-input bg-success/10 px-3 py-2.5 text-success">
+                    <Check className="h-5 w-5 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate line-through">{d.title}</span>
+                    <button
+                        type="button"
+                        onClick={() => undoTask(d.id)}
+                        className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-input px-2.5 py-1.5 text-caption font-medium underline-offset-2"
+                    >
+                        <Undo2 className="h-4 w-4" /> {t('kiosk:undo')}
+                    </button>
+                </li>
+            ));
+
+            {/* Planning d'un jour donné (multi-membres via planningMembers). */}
+            const planningSection = (entries: PlanningEntry[], titleKey: string) => (
+                <section className={panelClass}>
+                    <h2 className="mb-4 flex items-center gap-2.5 font-serif text-h2">
+                        <Users className="h-6 w-6 text-primary" /> {t(titleKey)}
+                    </h2>
+                    {entries.length === 0 ? (
+                        <p className="py-4 text-center text-body text-muted-foreground">{t('kiosk:empty.whereabouts')}</p>
+                    ) : (
+                        <ul className="space-y-2.5">
+                            {entries.map((p) => (
+                                <li key={p.id} className="flex items-start gap-3">
+                                    <span className="mt-1.5 h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: planningMembers(p)[0]?.color }} />
+                                    <div className="min-w-0 flex-1">
+                                        <span className="block truncate font-medium">{p.title}</span>
+                                        {/* Tous les membres de l'horaire, pastille + nom
+                                            à la couleur de chacun, avec wrap. */}
+                                        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                                            {planningMembers(p).map((m) => (
+                                                <span key={m.id} className="inline-flex items-center gap-1.5 text-caption">
+                                                    <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: m.color }} />
+                                                    {m.name}
+                                                </span>
+                                            ))}
+                                        </span>
+                                    </div>
+                                    <span className="shrink-0 tabular-nums text-muted-foreground">{formatTime(p.start_time)}–{formatTime(p.end_time)}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </section>
+            );
+
+            const sectionViews: Record<KioskSectionKey, React.ReactNode> = {
+                // K3: titre dynamique selon la portée (aujourd'hui / semaine / mois)
+                appointments: (
+                    <section className={cn(panelClass, 'lg:p-6')}>
+                        <h2 className="mb-4 flex items-center gap-3 font-serif text-h1">
+                            <Calendar className="h-7 w-7 text-primary" /> {t(`kiosk:scheduleScope.${apptScope}`)}
+                        </h2>
+                        {sortedAppointments.length === 0 ? (
+                            <p className="py-10 text-center text-h2 text-muted-foreground">{t('kiosk:empty.appointments')}</p>
+                        ) : appointmentGroups ? (
+                            // Portée semaine/mois : regroupé par jour, en-têtes de date.
+                            <div className="space-y-5">
+                                {appointmentGroups.map((g) => (
+                                    <div key={g.date}>
+                                        <h3 className="mb-2 text-caption font-semibold uppercase tracking-wide text-muted-foreground capitalize">
+                                            {dayHeader(g.date)}
+                                        </h3>
+                                        <div className="divide-y divide-border">{g.items.map(appointmentRow)}</div>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            <div className="divide-y divide-border">{sortedAppointments.map(appointmentRow)}</div>
+                        )}
+                    </section>
+                ),
+                tasks: (
+                    <section className={panelClass}>
+                        <h2 className="mb-3 flex items-center gap-2.5 font-serif text-h2">
+                            <CheckSquare className="h-6 w-6 text-primary" /> {t(`kiosk:tasksScope.${taskScope}`)}
+                        </h2>
+                        {pendingTasks.length === 0 && doneTasks.length === 0 ? (
+                            <p className="py-4 text-center text-body text-muted-foreground">{t('kiosk:empty.tasks')}</p>
+                        ) : taskGroups ? (
+                            // Portée semaine/mois : « En retard » d'abord, puis par jour d'échéance.
+                            <div className="space-y-4">
+                                {doneTaskRows.length > 0 && <ul className="space-y-1">{doneTaskRows}</ul>}
+                                {taskGroups.overdue.length > 0 && (
+                                    <div>
+                                        <h3 className="mb-2 text-caption font-semibold uppercase tracking-wide text-danger">
+                                            {t('kiosk:overdue')}
+                                        </h3>
+                                        <ul className="space-y-1">{taskGroups.overdue.map(taskRow)}</ul>
+                                    </div>
+                                )}
+                                {taskGroups.byDay.map((g) => (
+                                    <div key={g.date}>
+                                        <h3 className="mb-2 text-caption font-semibold uppercase tracking-wide text-muted-foreground capitalize">
+                                            {dayHeader(g.date)}
+                                        </h3>
+                                        <ul className="space-y-1">{g.items.map(taskRow)}</ul>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            <ul className="space-y-1">
+                                {doneTaskRows}
+                                {pendingTasks.map(taskRow)}
+                            </ul>
+                        )}
+                    </section>
+                ),
+                meals: (
+                    <section className={panelClass}>
+                        <h2 className="mb-4 flex items-center gap-2.5 font-serif text-h2">
+                            <UtensilsCrossed className="h-6 w-6 text-primary" /> {t('kiosk:meals')}
+                        </h2>
+                        {todayMeals.length === 0 ? (
+                            <p className="py-4 text-center text-body text-muted-foreground">{t('kiosk:empty.meals')}</p>
+                        ) : (
+                            <ul className="space-y-2.5">
+                                {todayMeals.map((m) => (
+                                    <li key={m.id} className="flex items-baseline justify-between gap-3">
+                                        <span className="text-caption uppercase tracking-wide text-muted-foreground">{mealLabel(m.meal_type)}</span>
+                                        <span className="min-w-0 flex-1 truncate text-right text-body font-medium">{m.recipe?.name || m.custom_meal}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </section>
+                ),
+                planning: planningSection(todayPlanning, 'kiosk:whereabouts'),
+                planningTomorrow: planningSection(tomorrowPlanning, 'kiosk:whereaboutsTomorrow'),
+                shopping: (
+                    <section className={panelClass}>
+                        <h2 className="mb-3 flex items-center gap-2.5 font-serif text-h2">
+                            <ShoppingCart className="h-6 w-6 text-primary" /> {t('kiosk:shopping')}
+                        </h2>
+                        {pendingShopping.length === 0 && doneShopping.length === 0 ? (
+                            <p className="py-4 text-center text-body text-muted-foreground">{t('kiosk:empty.shopping')}</p>
+                        ) : (
+                            <ul className="space-y-1">
+                                {doneShopping.map((d) => (
+                                    <li key={`done-${d.id}`} className="flex items-center gap-3 rounded-input bg-success/10 px-3 py-2.5 text-success">
+                                        <Check className="h-5 w-5 shrink-0" />
+                                        <span className="min-w-0 flex-1 truncate line-through">{d.name}</span>
+                                        <button
+                                            type="button"
+                                            onClick={() => undoShoppingItem(d.id)}
+                                            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-input px-2.5 py-1.5 text-caption font-medium underline-offset-2"
+                                        >
+                                            <Undo2 className="h-4 w-4" /> {t('kiosk:undo')}
+                                        </button>
+                                    </li>
+                                ))}
+                                {pendingShopping.map((item) => (
+                                    <li key={item.id}>
+                                        <button
+                                            type="button"
+                                            onClick={() => checkShoppingItem(item)}
+                                            className="flex min-h-11 w-full items-center gap-3 rounded-input px-3 py-2.5 text-left active:bg-surface-2"
+                                        >
+                                            <span className="h-5 w-5 shrink-0 rounded-[6px] border-2 border-muted-foreground/50" />
+                                            <span className="min-w-0 flex-1 truncate">{item.name}</span>
+                                            {item.quantity ? (
+                                                <span className="shrink-0 text-caption text-muted-foreground">
+                                                    {item.quantity}{item.unit ? ` ${item.unit}` : ''}
+                                                </span>
+                                            ) : null}
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </section>
+                ),
+                notes: (visibleNotes.length > 0 || dismissedNotes.length > 0) && (
+                    <section className={panelClass}>
+                        <h2 className="mb-4 flex items-center gap-3 font-serif text-h1">
+                            <StickyNote className="h-7 w-7 text-primary" /> {t('notes:title')}
+                        </h2>
+                        {dismissedNotes.map((d) => (
+                            <div key={`done-${d.id}`} className="mb-3 flex items-center gap-3 rounded-input bg-success/10 px-3 py-2.5 text-success">
+                                <Check className="h-5 w-5 shrink-0" />
+                                <span className="min-w-0 flex-1 truncate line-through">{d.content}</span>
+                                <button
+                                    type="button"
+                                    onClick={() => undoNote(d.id)}
+                                    className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-input px-2.5 py-1.5 text-caption font-medium underline-offset-2"
+                                >
+                                    <Undo2 className="h-4 w-4" /> {t('kiosk:undo')}
+                                </button>
+                            </div>
+                        ))}
+                        <FamilyNotes notes={visibleNotes} variant="kiosk" onDismiss={dismissNote} />
+                    </section>
+                ),
+            };
 
     return (
         <div className="relative min-h-screen bg-background text-foreground">
@@ -565,250 +894,18 @@ const Kiosk: React.FC = () => {
                 </div>
             </header>
 
-            {/* K2: configurable sections as large tiles — appointments and tasks
-                side by side on a tablet, stacked on a narrow screen. */}
-            <main className="grid grid-cols-1 gap-4 px-6 pb-6 pt-4 lg:grid-cols-[3fr_2fr] lg:gap-5 lg:px-10">
-                {/* Appointments of the day — wide column */}
-                {sections.appointments && (
-                <section className={cn(panelClass, 'lg:p-6')}>
-                    <h2 className="mb-4 flex items-center gap-3 font-serif text-h1">
-                        <Calendar className="h-7 w-7 text-primary" /> {t('kiosk:schedule')}
-                    </h2>
-                    {todayAppointments.length === 0 ? (
-                        <p className="py-10 text-center text-h2 text-muted-foreground">{t('kiosk:empty.appointments')}</p>
-                    ) : (
-                        <div className="divide-y divide-border">
-                            {todayAppointments.map((a) => {
-                                // H2: the prénom labels take the appointment's color
-                                // (same rule as the calendar dot), in soft style.
-                                const aptColor = resolveEventColor({
-                                    color: a.color || DEFAULT_EVENT_COLOR,
-                                    colorTouched: Boolean(a.color),
-                                    memberIds: a.family_member_ids ?? a.family_members_data?.map((m) => m.id) ?? [],
-                                    members: a.family_members_data ?? [],
-                                });
-                                return (
-                                <div key={a.occurrence_id || a.id} className="grid grid-cols-[clamp(90px,10vw,130px)_1fr] items-baseline gap-4 py-3">
-                                    <div className="font-serif text-[clamp(1.6rem,3vw,2.4rem)] font-semibold tabular-nums text-foreground">
-                                        {hhmm(a.start_time)}
-                                    </div>
-                                    <div className="min-w-0">
-                                        <p className="truncate text-[clamp(1.25rem,2.4vw,2rem)] font-semibold">{a.title}</p>
-                                        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-body text-muted-foreground">
-                                            {a.location && <LocationLink address={a.location} />}
-                                            {/* H2 round 1: couleur DU MEMBRE, repli couleur du rdv */}
-                                            {(a.family_members_data || []).map((m) => (
-                                                <span
-                                                    key={m.id}
-                                                    className="inline-flex min-h-[26px] items-center rounded-pill border border-transparent px-2 py-0.5 text-micro font-semibold"
-                                                    style={softLabelStyle(memberLabelColor(m.color, aptColor), isDark)}
-                                                >
-                                                    {m.name}
-                                                </span>
-                                            ))}
-                                        </div>
-                                    </div>
-                                </div>
-                                );
-                            })}
-                        </div>
-                    )}
-                </section>
-                )}
-
-                {/* Right column */}
-                <div className="flex flex-col gap-4 lg:gap-5">
-                    {/* Tasks of the day — tap to complete (large hit areas, no hover) */}
-                    {sections.tasks && (
-                    <section className={panelClass}>
-                        <h2 className="mb-3 flex items-center gap-2.5 font-serif text-h2">
-                            <CheckSquare className="h-6 w-6 text-primary" /> {t('kiosk:tasks')}
-                        </h2>
-                        {pendingTasks.length === 0 && doneTasks.length === 0 ? (
-                            <p className="py-4 text-center text-body text-muted-foreground">{t('kiosk:empty.tasks')}</p>
-                        ) : (
-                            <ul className="space-y-1">
-                                {doneTasks.map((d) => (
-                                    <li key={`done-${d.id}`} className="flex items-center gap-3 rounded-input bg-success/10 px-3 py-2.5 text-success">
-                                        <Check className="h-5 w-5 shrink-0" />
-                                        <span className="min-w-0 flex-1 truncate line-through">{d.title}</span>
-                                        <button
-                                            type="button"
-                                            onClick={() => undoTask(d.id)}
-                                            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-input px-2.5 py-1.5 text-caption font-medium underline-offset-2"
-                                        >
-                                            <Undo2 className="h-4 w-4" /> {t('kiosk:undo')}
-                                        </button>
-                                    </li>
-                                ))}
-                                {pendingTasks.map((task) => (
-                                    <li key={task.id}>
-                                        {/* Round 1: titre sur toute la largeur (jamais rogné
-                                            par les étiquettes), étiquettes des membres sur une
-                                            ligne dédiée dessous — zéro chevauchement même à 390 px. */}
-                                        <button
-                                            type="button"
-                                            onClick={() => completeTask(task)}
-                                            className="flex min-h-11 w-full flex-col items-stretch gap-1.5 rounded-input px-3 py-2.5 text-left active:bg-surface-2"
-                                        >
-                                            <span className="flex items-center gap-3">
-                                                <span className="h-5 w-5 shrink-0 rounded-full border-2 border-muted-foreground/50" />
-                                                <span className="min-w-0 flex-1 break-words text-[1.05rem] font-medium leading-snug">{task.title}</span>
-                                                {isOverdue(task) && (
-                                                    <span className="shrink-0 rounded-pill bg-danger/15 px-2 py-0.5 text-micro font-semibold text-danger">
-                                                        {t('kiosk:overdue')}
-                                                    </span>
-                                                )}
-                                                {(task.points ?? 0) > 0 && (
-                                                    <span className="shrink-0 text-caption text-amber-500">⭐ {task.points}</span>
-                                                )}
-                                            </span>
-                                            {(task.assigned_to_members || []).length > 0 && (
-                                                <span className="flex flex-wrap items-center gap-1 pl-8">
-                                                    {(task.assigned_to_members || []).map((m) => (
-                                                        // H2: the assignee's prénom label takes the member's color.
-                                                        <span
-                                                            key={m.id}
-                                                            className="inline-flex min-h-[26px] items-center rounded-pill border border-transparent px-2 py-0.5 text-micro font-semibold"
-                                                            style={softLabelStyle(m.color || '#64748B', isDark)}
-                                                        >
-                                                            {m.name}
-                                                        </span>
-                                                    ))}
-                                                </span>
-                                            )}
-                                        </button>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </section>
-                    )}
-
-                    {/* Meals */}
-                    {sections.meals && (
-                    <section className={panelClass}>
-                        <h2 className="mb-4 flex items-center gap-2.5 font-serif text-h2">
-                            <UtensilsCrossed className="h-6 w-6 text-primary" /> {t('kiosk:meals')}
-                        </h2>
-                        {todayMeals.length === 0 ? (
-                            <p className="py-4 text-center text-body text-muted-foreground">{t('kiosk:empty.meals')}</p>
-                        ) : (
-                            <ul className="space-y-2.5">
-                                {todayMeals.map((m) => (
-                                    <li key={m.id} className="flex items-baseline justify-between gap-3">
-                                        <span className="text-caption uppercase tracking-wide text-muted-foreground">{mealLabel(m.meal_type)}</span>
-                                        <span className="min-w-0 flex-1 truncate text-right text-body font-medium">{m.recipe?.name || m.custom_meal}</span>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </section>
-                    )}
-
-                    {/* Who's where */}
-                    {sections.planning && (
-                    <section className={panelClass}>
-                        <h2 className="mb-4 flex items-center gap-2.5 font-serif text-h2">
-                            <Users className="h-6 w-6 text-primary" /> {t('kiosk:whereabouts')}
-                        </h2>
-                        {todayPlanning.length === 0 ? (
-                            <p className="py-4 text-center text-body text-muted-foreground">{t('kiosk:empty.whereabouts')}</p>
-                        ) : (
-                            <ul className="space-y-2.5">
-                                {todayPlanning.map((p) => (
-                                    <li key={p.id} className="flex items-start gap-3">
-                                        <span className="mt-1.5 h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: planningMembers(p)[0]?.color }} />
-                                        <div className="min-w-0 flex-1">
-                                            <span className="block truncate font-medium">{p.title}</span>
-                                            {/* Round 1: TOUTES les personnes de l'horaire,
-                                                pastille + nom à la couleur de chacun, avec wrap. */}
-                                            <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-                                                {planningMembers(p).map((m) => (
-                                                    <span key={m.id} className="inline-flex items-center gap-1.5 text-caption">
-                                                        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: m.color }} />
-                                                        {m.name}
-                                                    </span>
-                                                ))}
-                                            </span>
-                                        </div>
-                                        <span className="shrink-0 tabular-nums text-muted-foreground">{formatTime(p.start_time)}–{formatTime(p.end_time)}</span>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </section>
-                    )}
-
-                    {/* Shopping — top unchecked items, tap to check off */}
-                    {sections.shopping && (
-                    <section className={panelClass}>
-                        <h2 className="mb-3 flex items-center gap-2.5 font-serif text-h2">
-                            <ShoppingCart className="h-6 w-6 text-primary" /> {t('kiosk:shopping')}
-                        </h2>
-                        {pendingShopping.length === 0 && doneShopping.length === 0 ? (
-                            <p className="py-4 text-center text-body text-muted-foreground">{t('kiosk:empty.shopping')}</p>
-                        ) : (
-                            <ul className="space-y-1">
-                                {doneShopping.map((d) => (
-                                    <li key={`done-${d.id}`} className="flex items-center gap-3 rounded-input bg-success/10 px-3 py-2.5 text-success">
-                                        <Check className="h-5 w-5 shrink-0" />
-                                        <span className="min-w-0 flex-1 truncate line-through">{d.name}</span>
-                                        <button
-                                            type="button"
-                                            onClick={() => undoShoppingItem(d.id)}
-                                            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-input px-2.5 py-1.5 text-caption font-medium underline-offset-2"
-                                        >
-                                            <Undo2 className="h-4 w-4" /> {t('kiosk:undo')}
-                                        </button>
-                                    </li>
-                                ))}
-                                {pendingShopping.map((item) => (
-                                    <li key={item.id}>
-                                        <button
-                                            type="button"
-                                            onClick={() => checkShoppingItem(item)}
-                                            className="flex min-h-11 w-full items-center gap-3 rounded-input px-3 py-2.5 text-left active:bg-surface-2"
-                                        >
-                                            <span className="h-5 w-5 shrink-0 rounded-[6px] border-2 border-muted-foreground/50" />
-                                            <span className="min-w-0 flex-1 truncate">{item.name}</span>
-                                            {item.quantity ? (
-                                                <span className="shrink-0 text-caption text-muted-foreground">
-                                                    {item.quantity}{item.unit ? ` ${item.unit}` : ''}
-                                                </span>
-                                            ) : null}
-                                        </button>
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </section>
-                    )}
-                </div>
-
-                {/* Family notes — post-its, shown only when there's something on the fridge */}
-                {sections.notes && isModuleEnabled('notes') && (visibleNotes.length > 0 || dismissedNotes.length > 0) && (
-                    <section className={cn(panelClass, 'lg:col-span-2')}>
-                        <h2 className="mb-4 flex items-center gap-3 font-serif text-h1">
-                            <StickyNote className="h-7 w-7 text-primary" /> {t('notes:title')}
-                        </h2>
-                        {dismissedNotes.map((d) => (
-                            <div key={`done-${d.id}`} className="mb-3 flex items-center gap-3 rounded-input bg-success/10 px-3 py-2.5 text-success">
-                                <Check className="h-5 w-5 shrink-0" />
-                                <span className="min-w-0 flex-1 truncate line-through">{d.content}</span>
-                                <button
-                                    type="button"
-                                    onClick={() => undoNote(d.id)}
-                                    className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-input px-2.5 py-1.5 text-caption font-medium underline-offset-2"
-                                >
-                                    <Undo2 className="h-4 w-4" /> {t('kiosk:undo')}
-                                </button>
-                            </div>
-                        ))}
-                        <FamilyNotes notes={visibleNotes} variant="kiosk" onDismiss={dismissNote} />
-                    </section>
+            <main className={cn(
+                'grid grid-cols-1 gap-4 px-6 pb-6 pt-4 lg:px-10',
+                restKeys.length > 0 ? 'lg:grid-cols-[3fr_2fr] lg:gap-5' : ''
+            )}>
+                {wideKey && sectionViews[wideKey]}
+                {restKeys.length > 0 && (
+                    <div className="flex flex-col gap-4 lg:gap-5">
+                        {restKeys.map((k) => <React.Fragment key={k}>{sectionViews[k]}</React.Fragment>)}
+                    </div>
                 )}
             </main>
+
             </div>
 
             {/* Settings overlay (per-device) */}
@@ -828,33 +925,98 @@ const Kiosk: React.FC = () => {
                             </button>
                         </div>
 
-                        {/* K2: which sections the display shows (per device + account) */}
+                        {/* K2/K3: which sections the display shows, in which order,
+                            and the scope of the two scopeable ones (per device + account) */}
                         <div className="space-y-1">
                             <p className="text-caption font-medium">{t('kiosk:sections.title')}</p>
                             <p className="mb-2 text-micro text-muted-foreground">{t('kiosk:sections.hint')}</p>
-                            {(Object.keys(DEFAULT_KIOSK_SECTIONS) as KioskSectionKey[]).map((key) => (
-                                <div key={key} className="flex items-center justify-between gap-4 py-2">
-                                    <span className="text-body">{t(`kiosk:sections.${key}`)}</span>
-                                    <button
-                                        type="button"
-                                        role="switch"
-                                        aria-checked={sections[key]}
-                                        aria-label={t(`kiosk:sections.${key}`)}
-                                        onClick={() => setSections((s) => ({ ...s, [key]: !s[key] }))}
-                                        className={cn(
-                                            'relative h-7 w-12 shrink-0 rounded-full',
-                                            sections[key] ? 'bg-primary' : 'border border-border bg-surface-2'
-                                        )}
-                                    >
-                                        <span
-                                            className={cn(
-                                                'absolute top-1 h-5 w-5 rounded-full bg-white shadow',
-                                                sections[key] ? 'left-6' : 'left-1'
+                            {(() => {
+                                // Flèches actives sur les sections affichées ; les bords sont
+                                // désactivés par rapport à la sous-suite des sections actives.
+                                const activeKeys = kioskCfg.order.filter((k) => kioskCfg.sections[k]);
+                                return kioskCfg.order.map((key) => {
+                                    const label = t(`kiosk:sections.${key}`);
+                                    const on = kioskCfg.sections[key];
+                                    const pos = activeKeys.indexOf(key);
+                                    const scopeable = key === 'appointments' || key === 'tasks';
+                                    return (
+                                        <div key={key} className="flex items-center gap-2 py-2">
+                                            <div className="min-w-0 flex-1">
+                                                <span className="text-body">{label}</span>
+                                                {/* K3: portée de la section (rdv / tâches), 3 options */}
+                                                {scopeable && on && (
+                                                    <span
+                                                        role="group"
+                                                        aria-label={t('kiosk:scope.label', { section: label })}
+                                                        className="mt-1.5 flex w-fit items-center gap-1 rounded-input border border-border p-0.5"
+                                                    >
+                                                        {KIOSK_SCOPES.map((sc) => (
+                                                            <button
+                                                                key={sc}
+                                                                type="button"
+                                                                aria-pressed={kioskCfg.scopes[key] === sc}
+                                                                onClick={() => setKioskCfg((c) => ({ ...c, scopes: { ...c.scopes, [key]: sc } }))}
+                                                                className={cn(
+                                                                    'min-h-11 whitespace-nowrap rounded px-3 py-1.5 text-caption font-medium',
+                                                                    kioskCfg.scopes[key] === sc
+                                                                        ? 'bg-primary-soft text-primary'
+                                                                        : 'text-muted-foreground active:bg-surface-2'
+                                                                )}
+                                                            >
+                                                                {t(`kiosk:scope.${sc}`)}
+                                                            </button>
+                                                        ))}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {/* K3: réordonnancement par flèches ↑↓ (≥ 44 px, pattern
+                                                Listes), sections actives seulement, pas de drag&drop. */}
+                                            {on && (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        aria-label={t('kiosk:sections.moveUp', { text: label })}
+                                                        title={t('kiosk:sections.moveUp', { text: label })}
+                                                        disabled={pos <= 0}
+                                                        onClick={() => setKioskCfg((c) => ({ ...c, order: moveSection(c.order, key, 'up') }))}
+                                                        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
+                                                    >
+                                                        <ChevronUp className="h-4 w-4" />
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        aria-label={t('kiosk:sections.moveDown', { text: label })}
+                                                        title={t('kiosk:sections.moveDown', { text: label })}
+                                                        disabled={pos < 0 || pos >= activeKeys.length - 1}
+                                                        onClick={() => setKioskCfg((c) => ({ ...c, order: moveSection(c.order, key, 'down') }))}
+                                                        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
+                                                    >
+                                                        <ChevronDown className="h-4 w-4" />
+                                                    </button>
+                                                </>
                                             )}
-                                        />
-                                    </button>
-                                </div>
-                            ))}
+                                            <button
+                                                type="button"
+                                                role="switch"
+                                                aria-checked={on}
+                                                aria-label={label}
+                                                onClick={() => setKioskCfg((c) => ({ ...c, sections: { ...c.sections, [key]: !on } }))}
+                                                className={cn(
+                                                    'relative h-7 w-12 shrink-0 rounded-full',
+                                                    on ? 'bg-primary' : 'border border-border bg-surface-2'
+                                                )}
+                                            >
+                                                <span
+                                                    className={cn(
+                                                        'absolute top-1 h-5 w-5 rounded-full bg-white shadow',
+                                                        on ? 'left-6' : 'left-1'
+                                                    )}
+                                                />
+                                            </button>
+                                        </div>
+                                    );
+                                });
+                            })()}
                         </div>
 
                         {/* Weather location */}

@@ -55,7 +55,28 @@
     "tasks": "Heutige Aufgaben",
     "meals": "Heutige Mahlzeiten",
     "planning": "Wer ist heute wo",
+    "planningTomorrow": "Wer ist morgen wo",
     "shopping": "Einkaufsliste",
-    "notes": "Familiennotizen"
-  }
+    "notes": "Familiennotizen",
+    "moveUp": "„{{text}}“ eine Stufe nach oben",
+    "moveDown": "„{{text}}“ eine Stufe nach unten"
+  },
+  "scope": {
+    "label": "Zeitraum von „{{section}}“",
+    "today": "Heute",
+    "week": "Diese Woche",
+    "month": "Diesen Monat"
+  },
+  "scheduleScope": {
+    "today": "Heutiger Ablauf",
+    "week": "Ablauf dieser Woche",
+    "month": "Ablauf dieses Monats"
+  },
+  "tasksScope": {
+    "today": "Heutige Aufgaben",
+    "week": "Aufgaben dieser Woche",
+    "month": "Aufgaben dieses Monats"
+  },
+  "todayGroup": "Heute",
+  "whereaboutsTomorrow": "Wer ist morgen wo"
 }

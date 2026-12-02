@@ -55,7 +55,28 @@
     "tasks": "今日任务",
     "meals": "今日餐食",
     "planning": "今日去向",
+    "planningTomorrow": "明天谁在哪儿",
     "shopping": "购物清单",
-    "notes": "家庭便签"
-  }
+    "notes": "家庭便签",
+    "moveUp": "将「{{text}}」上移一项",
+    "moveDown": "将「{{text}}」下移一项"
+  },
+  "scope": {
+    "label": "「{{section}}」的范围",
+    "today": "今天",
+    "week": "本周",
+    "month": "本月"
+  },
+  "scheduleScope": {
+    "today": "今日安排",
+    "week": "本周安排",
+    "month": "本月安排"
+  },
+  "tasksScope": {
+    "today": "今日任务",
+    "week": "本周任务",
+    "month": "本月任务"
+  },
+  "todayGroup": "今天",
+  "whereaboutsTomorrow": "明天谁在哪儿"
 }

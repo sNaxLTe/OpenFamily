@@ -55,7 +55,28 @@
     "tasks": "Today's tasks",
     "meals": "Today's meals",
     "planning": "Who's where today",
+    "planningTomorrow": "Who's where tomorrow",
     "shopping": "Shopping list",
-    "notes": "Family notes"
-  }
+    "notes": "Family notes",
+    "moveUp": "Move “{{text}}” up one step",
+    "moveDown": "Move “{{text}}” down one step"
+  },
+  "scope": {
+    "label": "Scope of “{{section}}”",
+    "today": "Today",
+    "week": "This week",
+    "month": "This month"
+  },
+  "scheduleScope": {
+    "today": "Today's schedule",
+    "week": "This week's schedule",
+    "month": "This month's schedule"
+  },
+  "tasksScope": {
+    "today": "Today's tasks",
+    "week": "This week's tasks",
+    "month": "This month's tasks"
+  },
+  "todayGroup": "Today",
+  "whereaboutsTomorrow": "Who's where tomorrow"
 }

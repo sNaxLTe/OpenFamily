@@ -67,13 +67,14 @@ const LocationLink: React.FC<{ address: string; className?: string }> = ({ addre
         document.addEventListener('mousedown', onDoc);
         document.addEventListener('touchstart', onDoc);
         window.addEventListener('keydown', onKey);
-        window.addEventListener('scroll', () => setMenuOpen(false), true);
+        // The menu is position:fixed (coords read at open time), so a page
+        // scroll does NOT detach it — no scroll-close needed (a scroll-into-view
+        // right after the tap must not close it instantly).
         window.addEventListener('resize', () => setMenuOpen(false));
         return () => {
             document.removeEventListener('mousedown', onDoc);
             document.removeEventListener('touchstart', onDoc);
             window.removeEventListener('keydown', onKey);
-            window.removeEventListener('scroll', () => setMenuOpen(false), true);
             window.removeEventListener('resize', () => setMenuOpen(false));
         };
     }, [menuOpen]);

@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { useAuth } from '../contexts/AuthContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { useCategories } from '../hooks/useCategories';
+import { softLabelStyle } from '../lib/eventColor';
 import { api } from '../lib/api';
 import { Plus, CheckSquare, Square, Trash2, Edit2, Filter, TrendingUp, Star, Hourglass, Check, X } from 'lucide-react';
 import { Card, CardContent, Button, Dialog, Input, Select, Textarea, DatePicker, Badge, useToast } from '../components/ui';
@@ -146,6 +148,8 @@ interface TaskStats {
 const Tasks: React.FC = () => {
     const { t } = useTranslation(['tasks', 'common']);
     const { user } = useAuth();
+    const { actualTheme } = useTheme();
+    const isDark = actualTheme === 'dark';
     const { categories } = useCategories();
     const { showToast } = useToast();
     // Child accounts cannot grant points or approve chores.
@@ -742,16 +746,14 @@ const Tasks: React.FC = () => {
                                                             {t('tasks:due', { date: format(parseISO(task.due_date), 'dd MMM yyyy', { locale: dateLocale() }) })}
                                                         </Badge>
                                                     )}
+                                                {/* H2: l'étiquette de l'assigné prend sa couleur
+                                                    (fond 30 %, texte ajusté au thème). */}
                                                 {(task.assigned_to_members || []).map((member) => (
                                                         <Badge
                                                             key={member.id}
-                                                            variant="primary"
-                                                            className="flex items-center gap-1"
+                                                            variant="secondary"
+                                                            style={softLabelStyle(member.color || '#64748B', isDark)}
                                                         >
-                                                            <div
-                                                                className="w-2 h-2 rounded-full"
-                                                                style={{ backgroundColor: member.color }}
-                                                            />
                                                             {member.name}
                                                         </Badge>
                                                     ))}

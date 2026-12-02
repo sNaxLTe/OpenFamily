@@ -5,12 +5,15 @@ interface BadgeProps {
     children: React.ReactNode;
     variant?: 'default' | 'primary' | 'success' | 'warning' | 'danger' | 'secondary';
     className?: string;
+    /** Inline style wins over the variant's colors (H2 soft labels). */
+    style?: React.CSSProperties;
 }
 
 export const Badge: React.FC<BadgeProps> = ({
     children,
     variant = 'default',
     className,
+    style,
 }) => {
     const variantClasses = {
         default: 'bg-surface-2 text-foreground border-border',
@@ -23,6 +26,7 @@ export const Badge: React.FC<BadgeProps> = ({
 
     return (
         <span
+            style={style}
             className={cn(
                 'inline-flex min-h-[24px] items-center whitespace-nowrap rounded-pill border px-2.5 py-0.5 text-micro font-medium',
                 variantClasses[variant],

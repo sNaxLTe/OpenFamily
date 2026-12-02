@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { api } from '../lib/api';
-import { DEFAULT_EVENT_COLOR, memberColor, resolveEventColor } from '../lib/eventColor';
+import { DEFAULT_EVENT_COLOR, memberColor, resolveEventColor, softLabelStyle } from '../lib/eventColor';
 import { matchPrefixSuggestions } from '../lib/comboboxSuggestions';
 import { prefillTimeKeepDate } from '../lib/appointmentPrefill';
 import { useComboboxSuggestions } from '../lib/useComboboxSuggestions';
@@ -13,6 +13,7 @@ import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSam
 import { dateLocale, formatTime, orderIsoWeekdays, weekStartsOn } from '../i18n/format';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { useTheme } from '../contexts/ThemeContext';
 import { useCategories } from '../hooks/useCategories';
 import ReminderPicker, { reminderMinutesOf } from '../components/app/ReminderPicker';
 import ExternalCalendars from '../components/app/ExternalCalendars';
@@ -164,6 +165,8 @@ const isLinkedToBudget = (appointment: Appointment) =>
 const Calendar: React.FC = () => {
     const { t } = useTranslation(['calendar', 'budget', 'common']);
     const { user } = useAuth();
+    const { actualTheme } = useTheme();
+    const isDark = actualTheme === 'dark';
     const { categories } = useCategories();
     // Budget writes are parent-only on the server; children never see the option.
     const canBudgetEdit = Boolean(user?.is_owner) || (user?.role ?? '').toLowerCase() !== 'enfant';
@@ -1143,8 +1146,19 @@ const Calendar: React.FC = () => {
                                         </div>
                                         {(apt.family_members_data || []).length > 0 && apt.kind !== 'birthday' && (
                                             <div className="mt-2 flex flex-wrap gap-1">
+                                                {/* H2: chaque étiquette prénom prend la couleur du rdv
+                                                    (identique au point du calendrier), en « soft ». */}
                                                 {(apt.family_members_data || []).map((m) => (
-                                                    <Badge key={m.id} variant="primary">
+                                                    <Badge
+                                                        key={m.id}
+                                                        variant="secondary"
+                                                        style={softLabelStyle(resolveEventColor({
+                                                            color: apt.color || DEFAULT_EVENT_COLOR,
+                                                            colorTouched: Boolean(apt.color),
+                                                            memberIds: apt.family_member_ids ?? apt.family_members_data?.map((mm) => mm.id) ?? [],
+                                                            members: familyMembers,
+                                                        }), isDark)}
+                                                    >
                                                         {m.name}
                                                     </Badge>
                                                 ))}

@@ -40,7 +40,8 @@
   "settings": {
     "title": "Pantalla quiosco",
     "subtitle": "Una pantalla completa y de solo lectura para una tableta de pared o pantalla de cocina: calendario, comidas, tareas y ubicaciones de hoy.",
-    "open": "Abrir pantalla quiosco"
+    "open": "Abrir pantalla quiosco",
+    "disabled": "Módulo desactivado: reactívalo en la tarjeta «Módulos» de esta página."
   },
   "screensaver": {
     "wake": "Toca la pantalla para volver"

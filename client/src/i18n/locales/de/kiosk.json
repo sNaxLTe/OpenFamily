@@ -40,7 +40,8 @@
   "settings": {
     "title": "Kiosk-Anzeige",
     "subtitle": "Eine schreibgeschützte Vollbildanzeige für ein Wand-Tablet oder einen Kühlschrank-Bildschirm: heutige Termine, Mahlzeiten, Aufgaben und wer wo ist.",
-    "open": "Kiosk-Anzeige öffnen"
+    "open": "Kiosk-Anzeige öffnen",
+    "disabled": "Modul deaktiviert — aktiviere es in der Karte „Module“ auf dieser Seite."
   },
   "screensaver": {
     "wake": "Berühre den Bildschirm, um zur Anzeige zurückzukehren"

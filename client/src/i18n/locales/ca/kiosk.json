@@ -40,7 +40,8 @@
   "settings": {
     "title": "Pantalla d'exposició",
     "subtitle": "Una pantalla completa i de només lectura per a una tauleta de paret o una pantalla de nevera: mostra el calendari d’avui, els àpats, les tasques i on és cadascú.",
-    "open": "Obre la pantalla del quiosc"
+    "open": "Obre la pantalla del quiosc",
+    "disabled": "Mòdul desactivat: reactiveu-lo a la targeta «Mòduls» d’aquesta pàgina."
   },
   "screensaver": {
     "wake": "Toca la pantalla per tornar"

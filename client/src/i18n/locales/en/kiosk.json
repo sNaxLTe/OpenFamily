@@ -40,7 +40,8 @@
   "settings": {
     "title": "Kiosk display",
     "subtitle": "A full-screen, read-only display for a wall tablet or fridge screen: today's calendar, meals, tasks and who's where.",
-    "open": "Open kiosk display"
+    "open": "Open kiosk display",
+    "disabled": "Module disabled — switch it back on in the “Modules” card on this page."
   },
   "screensaver": {
     "wake": "Touch the screen to bring the display back"

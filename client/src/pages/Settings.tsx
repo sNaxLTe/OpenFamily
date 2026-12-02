@@ -705,7 +705,7 @@ const Settings: React.FC = () => {
     const [avatarLoading, setAvatarLoading] = useState(false);
     const [avatarError, setAvatarError] = useState('');
 
-    const { user, updateCurrency, updateProfile } = useAuth();
+    const { user, updateCurrency, updateProfile, isModuleEnabled } = useAuth();
     const { isSupported, permission, isSubscribed, isLoading: notifLoading, subscribe, unsubscribe } = useNotifications();
     const isParent = Boolean(user?.is_owner) || (user?.role ?? '').toLowerCase() !== 'enfant';
 
@@ -923,12 +923,19 @@ const Settings: React.FC = () => {
                         <div className="flex-1">
                             <h3 className="text-caption font-semibold text-foreground">{t('kiosk:settings.title')}</h3>
                             <p className="mt-1 text-micro text-muted-foreground">{t('kiosk:settings.subtitle')}</p>
-                            <Link to="/kiosk">
-                                <Button variant="secondary" size="sm" className="mt-4">
-                                    <MonitorPlay className="mr-2 h-4 w-4" />
-                                    {t('kiosk:settings.open')}
-                                </Button>
-                            </Link>
+                            {/* K1: never offer a dead entry — when the family switched the
+                                kiosk module off, /kiosk redirects to the dashboard, so the
+                                open button is hidden and a hint points at the Modules card. */}
+                            {isModuleEnabled('kiosk') ? (
+                                <Link to="/kiosk">
+                                    <Button variant="secondary" size="sm" className="mt-4">
+                                        <MonitorPlay className="mr-2 h-4 w-4" />
+                                        {t('kiosk:settings.open')}
+                                    </Button>
+                                </Link>
+                            ) : (
+                                <p className="mt-4 text-micro text-muted-foreground">{t('kiosk:settings.disabled')}</p>
+                            )}
                         </div>
                     </div>
                 </CardContent>

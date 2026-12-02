@@ -40,7 +40,8 @@
   "settings": {
     "title": "Modo Quiosque / Tela da Casa",
     "subtitle": "Painel interativo em tela cheia para tablets de parede ou telas da geladeira: compromissos, refeições, tarefas do dia e localização da família.",
-    "open": "Abrir modo quiosque"
+    "open": "Abrir modo quiosque",
+    "disabled": "Módulo desativado — ative-o novamente no cartão «Módulos» desta página."
   },
   "screensaver": {
     "wake": "Toque na tela para voltar"

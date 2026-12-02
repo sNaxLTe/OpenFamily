@@ -73,7 +73,8 @@
     "endAfterStart": "La hora de fin debe ser posterior a la de inicio.",
     "save": "No se puede guardar este evento.",
     "delete": "No se puede eliminar este evento.",
-    "budgetAmountInvalid": "Introduce un importe de presupuesto válido."
+    "budgetAmountInvalid": "Introduce un importe de presupuesto válido.",
+    "locationTooLong": "El lugar es demasiado largo (máx. 500 caracteres)."
   },
   "recurrenceScope": {
     "editTitle": "Editar evento recurrente",
@@ -171,5 +172,16 @@
     "notice": "Este cumpleaños viene de la fecha de nacimiento indicada en la página Familia.",
     "openFamily": "Abrir la página Familia"
   },
-  "openDay": "Abrir {{date}}"
+  "openDay": "Abrir {{date}}",
+  "location": {
+    "openWith": "Abrir «{{address}}» en una app de mapas",
+    "openWithLabel": "Abrir en…",
+    "apps": {
+      "googleMaps": "Google Maps",
+      "applePlans": "Apple Plans",
+      "waze": "Waze"
+    },
+    "copy": "Copiar dirección",
+    "copied": "Dirección copiada"
+  }
 }

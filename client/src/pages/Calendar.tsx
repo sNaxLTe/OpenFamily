@@ -7,7 +7,7 @@ import { matchPrefixSuggestions } from '../lib/comboboxSuggestions';
 import { prefillTimeKeepDate } from '../lib/appointmentPrefill';
 import { useComboboxSuggestions } from '../lib/useComboboxSuggestions';
 import { apiBase } from '../lib/serverConfig';
-import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Edit2, Trash2, MapPin, Clock, CalendarPlus, Copy, Check, RefreshCw, Search, X, Cake } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Edit2, Trash2, Clock, CalendarPlus, Copy, Check, RefreshCw, Search, X, Cake } from 'lucide-react';
 import { Card, CardContent, Button, Dialog, Input, Textarea, Badge, Select, DatePicker } from '../components/ui';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameMonth, isSameDay, isToday, addMonths, subMonths, addDays, startOfWeek, endOfWeek, startOfDay, endOfDay } from 'date-fns';
 import { dateLocale, formatTime, orderIsoWeekdays, weekStartsOn } from '../i18n/format';
@@ -16,6 +16,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
 import { useCategories } from '../hooks/useCategories';
 import ReminderPicker, { reminderMinutesOf } from '../components/app/ReminderPicker';
+import LocationLink from '../components/app/LocationLink';
 import ExternalCalendars from '../components/app/ExternalCalendars';
 
 interface Appointment {
@@ -1137,10 +1138,10 @@ const Calendar: React.FC = () => {
                                             {apt.kind === 'birthday' && apt.birthday && (
                                                 <div>{t('calendar:birthday.age', { count: apt.birthday.age })}</div>
                                             )}
+                                            {/* H3: l'adresse est cliquable (menu Maps/Plans/Waze + copier) */}
                                             {apt.location && (
                                                 <div className="flex items-center gap-1">
-                                                    <MapPin className="w-4 h-4" />
-                                                    {apt.location}
+                                                    <LocationLink address={apt.location} />
                                                 </div>
                                             )}
                                         </div>
@@ -1651,14 +1652,25 @@ const Calendar: React.FC = () => {
                                     new Date(b.start_time).getTime()
                             )
                             .map((apt) => (
-                                <button
+                                // div role="button" (not a <button>): the H3 location
+                                // link inside holds its own buttons — nested <button>
+                                // would be invalid HTML.
+                                <div
                                     key={apt.occurrence_id || apt.id}
-                                    type="button"
+                                    role="button"
+                                    tabIndex={0}
                                     onClick={() => {
                                         setDayAction(null);
                                         handleEdit(apt);
                                     }}
-                                    className="flex w-full items-start gap-3 rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-nexus-background"
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                            e.preventDefault();
+                                            setDayAction(null);
+                                            handleEdit(apt);
+                                        }
+                                    }}
+                                    className="flex w-full cursor-pointer items-start gap-3 rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-nexus-background"
                                 >
                                     <span
                                         className="mt-1 h-4 w-4 flex-shrink-0 rounded-full border border-border"
@@ -1674,7 +1686,8 @@ const Calendar: React.FC = () => {
                                                 {apt.end_time &&
                                                     ` - ${formatTime(apt.end_time)}`}
                                             </span>
-                                            {apt.location && <span>{apt.location}</span>}
+                                            {/* H3: adresse cliquable aussi dans le panneau du jour */}
+                                            {apt.location && <LocationLink address={apt.location} />}
                                         </div>
                                         {apt.description && (
                                             <p className="mt-1 line-clamp-2 text-body-sm text-muted-foreground">
@@ -1682,7 +1695,7 @@ const Calendar: React.FC = () => {
                                             </p>
                                         )}
                                     </div>
-                                </button>
+                                </div>
                             ))}
 
                         <div className="flex flex-col gap-2 pt-2 sm:flex-row">

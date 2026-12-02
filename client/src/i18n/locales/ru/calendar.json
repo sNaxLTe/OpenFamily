@@ -73,7 +73,8 @@
     "endAfterStart": "Время окончания должно быть позже времени начала.",
     "save": "Не удалось сохранить событие.",
     "delete": "Не удалось удалить событие.",
-    "budgetAmountInvalid": "Введите корректную сумму."
+    "budgetAmountInvalid": "Введите корректную сумму.",
+    "locationTooLong": "Место слишком длинное (макс. 500 символов)."
   },
   "recurrenceScope": {
     "editTitle": "Изменить повторяющееся событие",
@@ -175,5 +176,16 @@
     "notice": "Этот день рождения берётся из даты рождения на странице «Семья».",
     "openFamily": "Открыть страницу «Семья»"
   },
-  "openDay": "Открыть {{date}}"
+  "openDay": "Открыть {{date}}",
+  "location": {
+    "openWith": "Открыть «{{address}}» в приложении карт",
+    "openWithLabel": "Открыть в…",
+    "apps": {
+      "googleMaps": "Google Maps",
+      "applePlans": "Apple Plans",
+      "waze": "Waze"
+    },
+    "copy": "Копировать адрес",
+    "copied": "Адрес скопирован"
+  }
 }

@@ -2,7 +2,7 @@ import { birthdayAppointments, isBirthdayId } from '../lib/birthdays';
 import { Router } from 'express';
 import { query } from '../db';
 import { authMiddleware, AuthRequest } from '../middleware/auth';
-import { toNullIfEmpty } from '../lib/normalize';
+import { LocationTooLongError, normalizeLocation, toNullIfEmpty } from '../lib/normalize';
 import { broadcast } from '../lib/broadcaster';
 import { familyTimeZone, instantInZone } from '../lib/timeZone';
 import {
@@ -284,7 +284,7 @@ router.post('/', async (req: AuthRequest, res) => {
                 toNullIfEmpty(description),
                 startTime,
                 toNullIfEmpty(end_time),
-                toNullIfEmpty(location),
+                normalizeLocation(location),
                 JSON.stringify(memberIds),
                 reminderFlags.reminder_30min,
                 reminderFlags.reminder_1hour,
@@ -302,6 +302,9 @@ router.post('/', async (req: AuthRequest, res) => {
         broadcast(req.userId!, { type: 'update', entity: 'appointments', action: 'created' });
         res.json({ success: true, data: enriched });
     } catch (error) {
+        if (error instanceof LocationTooLongError) {
+            return res.status(400).json({ success: false, error: error.message });
+        }
         if (error instanceof Error && error.message === 'INVALID_MEMBER') {
             return res.status(400).json({ success: false, error: 'Family member not found' });
         }
@@ -377,7 +380,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
         }
 
         if (location !== undefined) {
-            pushUpdate('location', toNullIfEmpty(location));
+            pushUpdate('location', normalizeLocation(location));
         }
 
         if (family_member_ids !== undefined) {
@@ -450,6 +453,9 @@ router.put('/:id', async (req: AuthRequest, res) => {
         broadcast(req.userId!, { type: 'update', entity: 'appointments', action: 'updated' });
         res.json({ success: true, data: enriched });
     } catch (error) {
+        if (error instanceof LocationTooLongError) {
+            return res.status(400).json({ success: false, error: error.message });
+        }
         if (error instanceof Error && error.message === 'INVALID_MEMBER') {
             return res.status(400).json({ success: false, error: 'Family member not found' });
         }

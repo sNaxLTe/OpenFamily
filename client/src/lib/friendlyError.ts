@@ -17,6 +17,7 @@ const KNOWN: Array<[RegExp, string]> = [
     [/^Invalid (name|icon)$/i, 'lists:errors.invalidName'],
     [/^Invalid text$/i, 'lists:errors.invalidText'],
     [/^Invalid (category|from|to|name)$/i, 'lists:errors.invalidCategory'],
+    [/^location must be at most \d+ characters$/i, 'calendar:errors.locationTooLong'],
 ];
 
 export const friendlyApiError = (

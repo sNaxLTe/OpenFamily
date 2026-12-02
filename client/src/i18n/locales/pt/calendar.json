@@ -73,7 +73,8 @@
     "endAfterStart": "A hora de término deve ser após a hora de início.",
     "save": "Não foi possível salvar este compromisso.",
     "delete": "Não foi possível excluir este compromisso.",
-    "budgetAmountInvalid": "Insira um valor válido."
+    "budgetAmountInvalid": "Insira um valor válido.",
+    "locationTooLong": "O local é demasiado longo (máx. 500 caracteres)."
   },
   "recurrenceScope": {
     "editTitle": "Editar compromisso recorrente",
@@ -171,5 +172,16 @@
     "notice": "Este aniversário vem da data de nascimento informada na página Família.",
     "openFamily": "Abrir a página Família"
   },
-  "openDay": "Abrir {{date}}"
+  "openDay": "Abrir {{date}}",
+  "location": {
+    "openWith": "Abrir «{{address}}» numa app de mapas",
+    "openWithLabel": "Abrir em…",
+    "apps": {
+      "googleMaps": "Google Maps",
+      "applePlans": "Apple Plans",
+      "waze": "Waze"
+    },
+    "copy": "Copiar endereço",
+    "copied": "Endereço copiado"
+  }
 }

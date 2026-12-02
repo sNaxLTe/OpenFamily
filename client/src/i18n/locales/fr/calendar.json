@@ -73,7 +73,8 @@
     "endAfterStart": "L'heure de fin doit être après l'heure de début.",
     "save": "Impossible d'enregistrer ce rendez-vous.",
     "delete": "Impossible de supprimer ce rendez-vous.",
-    "budgetAmountInvalid": "Saisissez un montant valide."
+    "budgetAmountInvalid": "Saisissez un montant valide.",
+    "locationTooLong": "Le lieu est trop long (500 caractères max)."
   },
   "recurrenceScope": {
     "editTitle": "Modifier le rendez-vous récurrent",
@@ -171,5 +172,16 @@
     "notice": "Cet anniversaire vient de la date de naissance indiquée sur la page Famille.",
     "openFamily": "Ouvrir la page Famille"
   },
-  "openDay": "Ouvrir le {{date}}"
+  "openDay": "Ouvrir le {{date}}",
+  "location": {
+    "openWith": "Ouvrir « {{address}} » dans une app de cartographie",
+    "openWithLabel": "Ouvrir dans…",
+    "apps": {
+      "googleMaps": "Google Maps",
+      "applePlans": "Apple Plans",
+      "waze": "Waze"
+    },
+    "copy": "Copier l'adresse",
+    "copied": "Adresse copiée"
+  }
 }

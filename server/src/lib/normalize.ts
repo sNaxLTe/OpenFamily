@@ -89,3 +89,28 @@ export const toOptionalNumber = (value: unknown): number | null => {
     const parsed = typeof value === 'number' ? value : Number(value);
     return Number.isFinite(parsed) ? parsed : null;
 };
+
+/** H3: a appointment location is free text, trimmed and capped. */
+export const MAX_LOCATION_LENGTH = 500;
+
+export class LocationTooLongError extends Error {
+    constructor() {
+        super(`location must be at most ${MAX_LOCATION_LENGTH} characters`);
+        this.name = 'LocationTooLongError';
+    }
+}
+
+/**
+ * Normalise un lieu de rendez-vous : trim, null/'' → null (effacé), et lève
+ * LocationTooLongError au-delà de MAX_LOCATION_LENGTH (la route répond 400).
+ * `undefined` reste undefined (champ absent = inchangé côté PUT).
+ */
+export const normalizeLocation = (value: unknown): string | null | undefined => {
+    if (value === undefined) return undefined;
+    if (value === null) return null;
+    if (typeof value !== 'string') return null;
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    if (trimmed.length > MAX_LOCATION_LENGTH) throw new LocationTooLongError();
+    return trimmed;
+};

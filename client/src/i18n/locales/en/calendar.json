@@ -73,7 +73,8 @@
     "endAfterStart": "The end time must be after the start time.",
     "save": "Unable to save this appointment.",
     "delete": "Unable to delete this appointment.",
-    "budgetAmountInvalid": "Enter a valid budget amount."
+    "budgetAmountInvalid": "Enter a valid budget amount.",
+    "locationTooLong": "The location is too long (500 characters max)."
   },
   "recurrenceScope": {
     "editTitle": "Edit recurring appointment",
@@ -171,5 +172,16 @@
     "notice": "This birthday comes from the date of birth on the Family page.",
     "openFamily": "Open the Family page"
   },
-  "openDay": "Open {{date}}"
+  "openDay": "Open {{date}}",
+  "location": {
+    "openWith": "Open “{{address}}” in a maps app",
+    "openWithLabel": "Open in…",
+    "apps": {
+      "googleMaps": "Google Maps",
+      "applePlans": "Apple Plans",
+      "waze": "Waze"
+    },
+    "copy": "Copy address",
+    "copied": "Address copied"
+  }
 }

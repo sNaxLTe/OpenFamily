@@ -73,7 +73,8 @@
     "endAfterStart": "结束时间必须晚于开始时间。",
     "save": "无法保存此日程。",
     "delete": "无法删除此日程。",
-    "budgetAmountInvalid": "请输入有效的金额。"
+    "budgetAmountInvalid": "请输入有效的金额。",
+    "locationTooLong": "地点过长（最多 500 个字符）。"
   },
   "recurrenceScope": {
     "editTitle": "修改重复日程",
@@ -169,5 +170,16 @@
     "notice": "这个生日来自“家庭”页面中填写的出生日期。",
     "openFamily": "打开“家庭”页面"
   },
-  "openDay": "打开 {{date}}"
+  "openDay": "打开 {{date}}",
+  "location": {
+    "openWith": "在地图应用中打开“{{address}}”",
+    "openWithLabel": "打开方式…",
+    "apps": {
+      "googleMaps": "Google 地图",
+      "applePlans": "Apple 地图",
+      "waze": "Waze"
+    },
+    "copy": "复制地址",
+    "copied": "地址已复制"
+  }
 }

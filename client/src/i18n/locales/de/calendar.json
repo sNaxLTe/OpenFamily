@@ -73,7 +73,8 @@
     "endAfterStart": "Das Ende muss nach dem Beginn liegen.",
     "save": "Dieser Termin konnte nicht gespeichert werden.",
     "delete": "Dieser Termin konnte nicht gelöscht werden.",
-    "budgetAmountInvalid": "Gib einen gültigen Budgetbetrag ein."
+    "budgetAmountInvalid": "Gib einen gültigen Budgetbetrag ein.",
+    "locationTooLong": "Der Ort ist zu lang (max. 500 Zeichen)."
   },
   "recurrenceScope": {
     "editTitle": "Wiederkehrenden Termin bearbeiten",
@@ -171,5 +172,16 @@
     "notice": "Dieser Geburtstag stammt aus dem Geburtsdatum auf der Seite Familie.",
     "openFamily": "Seite Familie öffnen"
   },
-  "openDay": "{{date}} öffnen"
+  "openDay": "{{date}} öffnen",
+  "location": {
+    "openWith": "„{{address}}“ in einer Karten-App öffnen",
+    "openWithLabel": "Öffnen in…",
+    "apps": {
+      "googleMaps": "Google Maps",
+      "applePlans": "Apple Plans",
+      "waze": "Waze"
+    },
+    "copy": "Adresse kopieren",
+    "copied": "Adresse kopiert"
+  }
 }

@@ -73,7 +73,8 @@
     "endAfterStart": "L'hora de finalització ha de ser posterior a l'hora d'inici.",
     "save": "No s'ha pogut desar aquesta cita.",
     "delete": "No s'ha pogut suprimir aquesta cita.",
-    "budgetAmountInvalid": "Introdueix un import de pressupost vàlid."
+    "budgetAmountInvalid": "Introdueix un import de pressupost vàlid.",
+    "locationTooLong": "El lloc és massa llarg (500 caràcters màx.)."
   },
   "recurrenceScope": {
     "editTitle": "Edita la cita recurrent",
@@ -171,5 +172,16 @@
     "notice": "Aquest aniversari ve de la data de naixement indicada a la pàgina Família.",
     "openFamily": "Obre la pàgina Família"
   },
-  "openDay": "Obrir {{date}}"
+  "openDay": "Obrir {{date}}",
+  "location": {
+    "openWith": "Obre «{{address}}» en una app de mapes",
+    "openWithLabel": "Obre a…",
+    "apps": {
+      "googleMaps": "Google Maps",
+      "applePlans": "Apple Plans",
+      "waze": "Waze"
+    },
+    "copy": "Copia l'adreça",
+    "copied": "Adreça copiada"
+  }
 }

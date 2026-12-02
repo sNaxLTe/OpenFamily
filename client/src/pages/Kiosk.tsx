@@ -940,79 +940,83 @@ const Kiosk: React.FC = () => {
                                     const pos = activeKeys.indexOf(key);
                                     const scopeable = key === 'appointments' || key === 'tasks';
                                     return (
-                                        <div key={key} className="flex items-center gap-2 py-2">
-                                            <div className="min-w-0 flex-1">
-                                                <span className="text-body">{label}</span>
-                                                {/* K3: portée de la section (rdv / tâches), 3 options */}
-                                                {scopeable && on && (
-                                                    <span
-                                                        role="group"
-                                                        aria-label={t('kiosk:scope.label', { section: label })}
-                                                        className="mt-1.5 flex w-fit items-center gap-1 rounded-input border border-border p-0.5"
-                                                    >
-                                                        {KIOSK_SCOPES.map((sc) => (
-                                                            <button
-                                                                key={sc}
-                                                                type="button"
-                                                                aria-pressed={kioskCfg.scopes[key] === sc}
-                                                                onClick={() => setKioskCfg((c) => ({ ...c, scopes: { ...c.scopes, [key]: sc } }))}
-                                                                className={cn(
-                                                                    'min-h-11 whitespace-nowrap rounded px-3 py-1.5 text-caption font-medium',
-                                                                    kioskCfg.scopes[key] === sc
-                                                                        ? 'bg-primary-soft text-primary'
-                                                                        : 'text-muted-foreground active:bg-surface-2'
-                                                                )}
-                                                            >
-                                                                {t(`kiosk:scope.${sc}`)}
-                                                            </button>
-                                                        ))}
-                                                    </span>
+                                        /* Fix round 2: [↑] [↓] [titre + switch] sur UNE ligne,
+                                           sélecteur de portée sur sa propre rangée dessous —
+                                           zéro chevauchement à toute largeur. */
+                                        <div key={key} className="py-2">
+                                            <div className="flex items-center gap-2">
+                                                {/* K3: réordonnancement par flèches ↑↓ (≥ 44 px, pattern
+                                                    Listes), sections actives seulement, pas de drag&drop. */}
+                                                {on && (
+                                                    <>
+                                                        <button
+                                                            type="button"
+                                                            aria-label={t('kiosk:sections.moveUp', { text: label })}
+                                                            title={t('kiosk:sections.moveUp', { text: label })}
+                                                            disabled={pos <= 0}
+                                                            onClick={() => setKioskCfg((c) => ({ ...c, order: moveSection(c.order, key, 'up') }))}
+                                                            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
+                                                        >
+                                                            <ChevronUp className="h-4 w-4" />
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            aria-label={t('kiosk:sections.moveDown', { text: label })}
+                                                            title={t('kiosk:sections.moveDown', { text: label })}
+                                                            disabled={pos < 0 || pos >= activeKeys.length - 1}
+                                                            onClick={() => setKioskCfg((c) => ({ ...c, order: moveSection(c.order, key, 'down') }))}
+                                                            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
+                                                        >
+                                                            <ChevronDown className="h-4 w-4" />
+                                                        </button>
+                                                    </>
                                                 )}
-                                            </div>
-                                            {/* K3: réordonnancement par flèches ↑↓ (≥ 44 px, pattern
-                                                Listes), sections actives seulement, pas de drag&drop. */}
-                                            {on && (
-                                                <>
-                                                    <button
-                                                        type="button"
-                                                        aria-label={t('kiosk:sections.moveUp', { text: label })}
-                                                        title={t('kiosk:sections.moveUp', { text: label })}
-                                                        disabled={pos <= 0}
-                                                        onClick={() => setKioskCfg((c) => ({ ...c, order: moveSection(c.order, key, 'up') }))}
-                                                        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
-                                                    >
-                                                        <ChevronUp className="h-4 w-4" />
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        aria-label={t('kiosk:sections.moveDown', { text: label })}
-                                                        title={t('kiosk:sections.moveDown', { text: label })}
-                                                        disabled={pos < 0 || pos >= activeKeys.length - 1}
-                                                        onClick={() => setKioskCfg((c) => ({ ...c, order: moveSection(c.order, key, 'down') }))}
-                                                        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-full hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-30"
-                                                    >
-                                                        <ChevronDown className="h-4 w-4" />
-                                                    </button>
-                                                </>
-                                            )}
-                                            <button
-                                                type="button"
-                                                role="switch"
-                                                aria-checked={on}
-                                                aria-label={label}
-                                                onClick={() => setKioskCfg((c) => ({ ...c, sections: { ...c.sections, [key]: !on } }))}
-                                                className={cn(
-                                                    'relative h-7 w-12 shrink-0 rounded-full',
-                                                    on ? 'bg-primary' : 'border border-border bg-surface-2'
-                                                )}
-                                            >
-                                                <span
+                                                <span className="min-w-0 flex-1 truncate text-body">{label}</span>
+                                                <button
+                                                    type="button"
+                                                    role="switch"
+                                                    aria-checked={on}
+                                                    aria-label={label}
+                                                    onClick={() => setKioskCfg((c) => ({ ...c, sections: { ...c.sections, [key]: !on } }))}
                                                     className={cn(
-                                                        'absolute top-1 h-5 w-5 rounded-full bg-white shadow',
-                                                        on ? 'left-6' : 'left-1'
+                                                        'relative h-7 w-12 shrink-0 rounded-full',
+                                                        on ? 'bg-primary' : 'border border-border bg-surface-2'
                                                     )}
-                                                />
-                                            </button>
+                                                >
+                                                    <span
+                                                        className={cn(
+                                                            'absolute top-1 h-5 w-5 rounded-full bg-white shadow',
+                                                            on ? 'left-6' : 'left-1'
+                                                        )}
+                                                    />
+                                                </button>
+                                            </div>
+                                            {/* K3: portée de la section (rdv / tâches) — rangée
+                                                dédiée sous le titre, jamais à côté des flèches. */}
+                                            {scopeable && on && (
+                                                <div
+                                                    role="group"
+                                                    aria-label={t('kiosk:scope.label', { section: label })}
+                                                    className="mt-2 flex flex-wrap items-center gap-1 rounded-input border border-border p-0.5"
+                                                >
+                                                    {KIOSK_SCOPES.map((sc) => (
+                                                        <button
+                                                            key={sc}
+                                                            type="button"
+                                                            aria-pressed={kioskCfg.scopes[key] === sc}
+                                                            onClick={() => setKioskCfg((c) => ({ ...c, scopes: { ...c.scopes, [key]: sc } }))}
+                                                            className={cn(
+                                                                'min-h-11 flex-1 whitespace-nowrap rounded px-3 py-1.5 text-caption font-medium',
+                                                                kioskCfg.scopes[key] === sc
+                                                                    ? 'bg-primary-soft text-primary'
+                                                                    : 'text-muted-foreground active:bg-surface-2'
+                                                            )}
+                                                        >
+                                                            {t(`kiosk:scope.${sc}`)}
+                                                        </button>
+                                                    ))}
+                                                </div>
+                                            )}
                                         </div>
                                     );
                                 });

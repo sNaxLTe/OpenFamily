@@ -454,7 +454,7 @@ const Kiosk: React.FC = () => {
     const photoActive = settings.photoBackground && photos.length > 0;
     // K2 e-ink: solid panels, no blur, no transparency stacking, no transitions.
     const panelClass = cn(
-        'rounded-card border p-6',
+        'rounded-card border p-5',
         photoActive ? 'border-white/20 bg-card' : 'border-border bg-card'
     );
     // K2: top buttons are ≥ 44 px and static (no transition — e-ink).
@@ -478,16 +478,16 @@ const Kiosk: React.FC = () => {
 
             <div className="relative z-10">
             {/* Top bar — K2: very large date + clock, readable from 1-2 m */}
-            <header className="flex flex-wrap items-end justify-between gap-4 px-6 pt-6 lg:px-10 lg:pt-8">
+            <header className="flex flex-wrap items-end justify-between gap-4 px-6 pt-4 lg:px-10 lg:pt-6">
                 <div>
                     <div className={cn(
-                        'font-serif text-[clamp(2.75rem,8vw,6rem)] font-semibold leading-none tracking-tight tabular-nums',
+                        'font-serif text-[clamp(2.5rem,7vw,5rem)] font-semibold leading-none tracking-tight tabular-nums',
                         photoActive && 'text-white'
                     )}>
                         {clock}
                     </div>
                     <p className={cn(
-                        'mt-2 text-[clamp(1.1rem,2.4vw,1.75rem)] capitalize',
+                        'mt-1.5 text-[clamp(1rem,2vw,1.5rem)] capitalize',
                         photoActive ? 'text-white/90' : 'text-muted-foreground'
                     )}>
                         {dateLabel} · {weekLabel}
@@ -552,11 +552,11 @@ const Kiosk: React.FC = () => {
 
             {/* K2: configurable sections as large tiles — appointments and tasks
                 side by side on a tablet, stacked on a narrow screen. */}
-            <main className="grid grid-cols-1 gap-5 px-6 pb-10 pt-6 lg:grid-cols-[3fr_2fr] lg:gap-6 lg:px-10">
+            <main className="grid grid-cols-1 gap-4 px-6 pb-6 pt-4 lg:grid-cols-[3fr_2fr] lg:gap-5 lg:px-10">
                 {/* Appointments of the day — wide column */}
                 {sections.appointments && (
-                <section className={cn(panelClass, 'lg:p-8')}>
-                    <h2 className="mb-5 flex items-center gap-3 font-serif text-h1">
+                <section className={cn(panelClass, 'lg:p-6')}>
+                    <h2 className="mb-4 flex items-center gap-3 font-serif text-h1">
                         <Calendar className="h-7 w-7 text-primary" /> {t('kiosk:schedule')}
                     </h2>
                     {todayAppointments.length === 0 ? (
@@ -573,7 +573,7 @@ const Kiosk: React.FC = () => {
                                     members: a.family_members_data ?? [],
                                 });
                                 return (
-                                <div key={a.occurrence_id || a.id} className="grid grid-cols-[clamp(90px,10vw,130px)_1fr] items-baseline gap-4 py-4">
+                                <div key={a.occurrence_id || a.id} className="grid grid-cols-[clamp(90px,10vw,130px)_1fr] items-baseline gap-4 py-3">
                                     <div className="font-serif text-[clamp(1.6rem,3vw,2.4rem)] font-semibold tabular-nums text-foreground">
                                         {hhmm(a.start_time)}
                                     </div>
@@ -601,7 +601,7 @@ const Kiosk: React.FC = () => {
                 )}
 
                 {/* Right column */}
-                <div className="flex flex-col gap-5 lg:gap-6">
+                <div className="flex flex-col gap-4 lg:gap-5">
                     {/* Tasks of the day — tap to complete (large hit areas, no hover) */}
                     {sections.tasks && (
                     <section className={panelClass}>
@@ -753,7 +753,7 @@ const Kiosk: React.FC = () => {
                 {/* Family notes — post-its, shown only when there's something on the fridge */}
                 {sections.notes && isModuleEnabled('notes') && (visibleNotes.length > 0 || dismissedNotes.length > 0) && (
                     <section className={cn(panelClass, 'lg:col-span-2')}>
-                        <h2 className="mb-5 flex items-center gap-3 font-serif text-h1">
+                        <h2 className="mb-4 flex items-center gap-3 font-serif text-h1">
                             <StickyNote className="h-7 w-7 text-primary" /> {t('notes:title')}
                         </h2>
                         {dismissedNotes.map((d) => (

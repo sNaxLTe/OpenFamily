@@ -116,7 +116,8 @@ export async function syncMealie(
                     cookTime: parseDurationMinutes(recipe.performTime) ?? parseDurationMinutes(recipe.cookTime),
                     servings: recipe.recipeServings || null,
                     imageUrl: recipe.image ? `${baseUrl}/api/media/recipes/${recipe.slug}/images/min-original.webp` : null,
-                });
+                    tags: (recipe.tags || []).map((tag) => tag.name).filter(Boolean),
+                }, 'mealie');
                 if (outcome !== 'skipped') imported++;
             } catch {
                 errors++;

@@ -295,7 +295,7 @@ router.delete('/:id', async (req: AuthRequest, res) => {
         const { id } = req.params;
 
         const result = await query(
-            'DELETE FROM recipes WHERE id = $1 AND user_id = $2 RETURNING id',
+            'DELETE FROM recipes WHERE id = $1 AND user_id = $2 RETURNING id, name, source',
             [id, req.userId]
         );
 
@@ -303,10 +303,46 @@ router.delete('/:id', async (req: AuthRequest, res) => {
             return res.status(404).json({ success: false, error: 'Recipe not found' });
         }
 
+        // A synced recipe the family removed: remember its name so the next
+        // sync does not bring it back (checked in lib/recipeSync).
+        const deleted = result.rows[0];
+        if (deleted.source) {
+            await query(
+                `INSERT INTO recipe_sync_deletions (user_id, source, name)
+                 VALUES ($1, $2, $3)
+                 ON CONFLICT (user_id, source, name) DO NOTHING`,
+                [req.userId, deleted.source, deleted.name]
+            );
+        }
+
         broadcast(req.userId!, { type: 'update', entity: 'recipes', action: 'deleted' });
         res.json({ success: true, message: 'Recipe deleted' });
     } catch (error) {
         console.error('Delete recipe error:', error);
+        res.status(500).json({ success: false, error: 'Internal server error' });
+    }
+});
+
+// Detach a synced recipe: it becomes a manual recipe, the sync no longer
+// owns it (no tag refresh, no fill). Deleting it afterwards is not remembered
+// as a sync deletion, so a later sync may recreate it under the same name.
+router.put('/:id/detach', async (req: AuthRequest, res) => {
+    try {
+        const { id } = req.params;
+
+        const result = await query(
+            'UPDATE recipes SET source = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1 AND user_id = $2 RETURNING id',
+            [id, req.userId]
+        );
+
+        if (result.rows.length === 0) {
+            return res.status(404).json({ success: false, error: 'Recipe not found' });
+        }
+
+        broadcast(req.userId!, { type: 'update', entity: 'recipes', action: 'updated' });
+        res.json({ success: true, message: 'Recipe detached' });
+    } catch (error) {
+        console.error('Detach recipe error:', error);
         res.status(500).json({ success: false, error: 'Internal server error' });
     }
 });

@@ -102,7 +102,8 @@ export async function syncTandoor(
                     cookTime: recipe.waiting_time || null,
                     servings: recipe.servings || null,
                     imageUrl: recipe.image || null,
-                });
+                    tags: (recipe.keywords || []).map((keyword) => keyword.name).filter(Boolean),
+                }, 'tandoor');
                 if (outcome !== 'skipped') imported++;
             } catch {
                 errors++;

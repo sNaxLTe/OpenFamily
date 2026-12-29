@@ -15,6 +15,7 @@ import budgetRoutes from './routes/budget';
 import familyRoutes from './routes/family';
 import dashboardRoutes from './routes/dashboard';
 import planningRoutes from './routes/planning';
+import holidaysRoutes from './routes/holidays';
 import dataTransferRoutes from './routes/dataTransfer';
 import notificationsRoutes from './routes/notifications';
 import familyInvitesRoutes from './routes/familyInvites';
@@ -213,6 +214,7 @@ app.use('/api/recipes/import-url', outboundRateLimiter);
 // A barcode lookup asks Open Food Facts.
 app.use('/api/pantry/lookup', outboundRateLimiter);
 app.use('/api/integrations', outboundRateLimiter);
+app.use('/api/holidays/import', outboundRateLimiter);
 // Only the test call is sent on demand; the others are merged by the dispatcher.
 app.use('/api/webhooks/:id/test', outboundRateLimiter);
 app.use('/api/auth/oidc', oidcRoutes);
@@ -239,6 +241,7 @@ app.use('/api/budget', budgetRoutes);
 app.use('/api/family', familyRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/planning', planningRoutes);
+app.use('/api/holidays', holidaysRoutes);
 app.use('/api/data', dataTransferRoutes);
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/invites', familyInvitesRoutes);

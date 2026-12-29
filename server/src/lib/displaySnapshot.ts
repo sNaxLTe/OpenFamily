@@ -2,6 +2,8 @@ import { addDays, dayInZone, familyTimeZone, isoWeekdayOf } from './timeZone';
 import { query } from '../db';
 import { listAppointments } from '../routes/appointments';
 import { parseDisabledModules } from '../routes/userSettings';
+import { getPublicHolidays } from './publicHolidays';
+import { getEntryHolidayState } from './holidayScope';
 
 // What a display link shows: the family's day, read once from the database.
 // It is the kiosk's content (today's appointments, meals, who is where, tasks,
@@ -33,6 +35,9 @@ export interface DisplaySnapshot {
     /** Local "YYYY-MM-DD". */
     today: string;
     tomorrow: string;
+    /** Raw official labels for the text-only e-ink banners (no wash). */
+    schoolHolidayLabels: { today: string[]; tomorrow: string[] };
+    publicHolidayNames: { today: string[]; tomorrow: string[] };
     /** Optional modules the family switched off are left out of the page. */
     modules: { meals: boolean; planning: boolean; notes: boolean };
     appointmentsToday: DisplayAppointment[];
@@ -92,11 +97,14 @@ export const loadDisplaySnapshot = async (userId: string, now: Date = new Date()
     const today = dayInZone(now, timeZone);
     const tomorrow = addDays(today, 1);
 
-    const owner = await query('SELECT disabled_modules FROM users WHERE id = $1', [userId]);
+    const owner = await query('SELECT disabled_modules, school_zone FROM users WHERE id = $1', [userId]);
     const disabled = new Set(parseDisabledModules(owner.rows[0]?.disabled_modules));
     const modules = { meals: !disabled.has('meals'), planning: !disabled.has('planning'), notes: !disabled.has('notes') };
+    const schoolZone = ['A', 'B', 'C'].includes(owner.rows[0]?.school_zone) ? owner.rows[0].school_zone : 'B';
+    const years = [...new Set([Number(today.slice(0, 4)), Number(tomorrow.slice(0, 4))])];
+    const publicByYear = new Map(years.map((year) => [year, getPublicHolidays(year)]));
 
-    const [appointmentsToday, appointmentsTomorrow, members, meals, planning, tasks, taskCount, shopping, shoppingCount, notes] = await Promise.all([
+    const [appointmentsToday, appointmentsTomorrow, members, meals, planning, tasks, taskCount, shopping, shoppingCount, notes, schoolRanges] = await Promise.all([
         dayAppointments(userId, today),
         dayAppointments(userId, tomorrow),
         query('SELECT id, name FROM family_members WHERE user_id = $1', [userId]),
@@ -112,7 +120,8 @@ export const loadDisplaySnapshot = async (userId: string, now: Date = new Date()
             ? query(
                 // The same entries the planning shows for this weekday: the weekly
                 // ones, minus the dates they were cancelled for, plus the one-offs.
-                `SELECT se.title, se.start_time, se.end_time, fm.name AS member_name, fm.color AS member_color,
+                `SELECT se.title, se.start_time, se.end_time, se.holiday_scope, se.skip_public_holidays,
+                        fm.name AS member_name, fm.color AS member_color,
                         COALESCE((
                             SELECT json_agg(json_build_object('name', m.name, 'color', m.color)
                                             ORDER BY (m.id = se.family_member_id) DESC, m.name)
@@ -157,15 +166,36 @@ export const loadDisplaySnapshot = async (userId: string, now: Date = new Date()
                 [userId, localDateTime(now), DISPLAY_LIMITS.notes],
             )
             : null,
+        query(
+            `SELECT to_char(start_date, 'YYYY-MM-DD') AS start_date,
+                    to_char(end_date, 'YYYY-MM-DD') AS end_date,
+                    label, zone
+             FROM school_holidays
+             WHERE user_id = $1 AND zone = $2
+               AND start_date <= $3::date AND end_date >= $4::date`,
+            [userId, schoolZone, tomorrow, today],
+        ),
     ]);
 
     const memberNames = new Map<string, string>(members.rows.map((row: { id: string; name: string }) => [row.id, row.name]));
+    const labelsForDay = (day: string) => ({
+        school: [...new Set(schoolRanges.rows
+            .filter((range: { start_date: string; end_date: string }) => range.start_date <= day && range.end_date >= day)
+            .map((range: { label: string }) => range.label))],
+        public: (publicByYear.get(Number(day.slice(0, 4))) ?? [])
+            .filter((holiday) => holiday.date === day)
+            .map((holiday) => holiday.name),
+    });
+    const todayLabels = labelsForDay(today);
+    const tomorrowLabels = labelsForDay(tomorrow);
 
     return {
         generatedAt: now,
         timeZone,
         today,
         tomorrow,
+        schoolHolidayLabels: { today: todayLabels.school, tomorrow: tomorrowLabels.school },
+        publicHolidayNames: { today: todayLabels.public, tomorrow: tomorrowLabels.public },
         modules,
         appointmentsToday,
         appointmentsTomorrow,
@@ -176,9 +206,16 @@ export const loadDisplaySnapshot = async (userId: string, now: Date = new Date()
             }))
             .filter((meal: { name: string }) => meal.name !== '')
             .sort((a: { type: string }, b: { type: string }) => MEAL_ORDER.indexOf(a.type) - MEAL_ORDER.indexOf(b.type)),
-        planning: (planning?.rows ?? []).map((row: {
-            title: string; start_time: string; end_time: string; member_name: string; member_color: string; participants: unknown;
-        }) => {
+        planning: (planning?.rows ?? [])
+            .filter((row: any) => getEntryHolidayState(
+                row,
+                today,
+                publicByYear.get(Number(today.slice(0, 4))) ?? [],
+                schoolRanges.rows,
+            ) === 'active')
+            .map((row: {
+                title: string; start_time: string; end_time: string; member_name: string; member_color: string; participants: unknown;
+            }) => {
             const participants = toMembers(row.participants);
             return {
                 title: row.title,

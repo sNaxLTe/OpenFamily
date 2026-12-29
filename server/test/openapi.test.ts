@@ -73,6 +73,10 @@ describe('the OpenAPI document', () => {
             expect(operation.tags?.length, `${method} ${route}`).toBe(1);
         }
     });
+
+    it('documents the school-holiday update conflict', () => {
+        expect(document.paths['/api/holidays/school/{id}'].put.responses[409]).toBeDefined();
+    });
 });
 
 describe('every operation in the document', () => {
@@ -154,6 +158,17 @@ describe('the fields the document promises', () => {
         );
         const planning = await request(app).get('/api/planning').set(bearer());
         expect(missing('PlanningEntry', planning.body.data[0])).toEqual([]);
+
+        const holidayBundle = await request(app).get('/api/holidays?year=2026').set(bearer());
+        expect(holidayBundle.status).toBe(200);
+        expect(missing('HolidayBundle', holidayBundle.body.data)).toEqual([]);
+        expect(missing('PublicHoliday', holidayBundle.body.data.publicHolidays[0])).toEqual([]);
+
+        const manualRange = await request(app).post('/api/holidays/school').set(bearer()).send({
+            label: 'Vacances test', start_date: '2026-12-19', end_date: '2027-01-03', zone: 'B',
+        });
+        expect(manualRange.status).toBe(200);
+        expect(missing('SchoolHoliday', manualRange.body.data)).toEqual([]);
     });
 
     it('accepts what the input schemas describe', async () => {

@@ -19,6 +19,10 @@ import { useCategories } from '../hooks/useCategories';
 import ReminderPicker, { reminderMinutesOf } from '../components/app/ReminderPicker';
 import LocationLink from '../components/app/LocationLink';
 import ExternalCalendars from '../components/app/ExternalCalendars';
+import { useHolidays } from '../hooks/useHolidays';
+import { naiveDay, publicHolidayOn, schoolHolidaysOn } from '../lib/holidays';
+import { segmentRanges } from '../lib/holidaySegments';
+import { HolidayBanner, useShortHolidayName } from '../components/app/HolidayDayBadges';
 
 interface Appointment {
     id: string;
@@ -165,7 +169,7 @@ const isLinkedToBudget = (appointment: Appointment) =>
     Boolean(appointment.linked_budget_entry_id || appointment.linked_recurring_expense_id);
 
 const Calendar: React.FC = () => {
-    const { t } = useTranslation(['calendar', 'budget', 'common']);
+    const { t } = useTranslation(['calendar', 'budget', 'common', 'holidays']);
     const { user } = useAuth();
     const { actualTheme } = useTheme();
     const isDark = actualTheme === 'dark';
@@ -178,6 +182,14 @@ const Calendar: React.FC = () => {
     const [budgetCategory, setBudgetCategory] = useState('Maison');
     const [budgetIsExpense, setBudgetIsExpense] = useState(true);
     const [currentDate, setCurrentDate] = useState(new Date());
+    // The month grid includes leading/trailing days from adjacent months: at
+    // New Year it can touch two calendar years, and both need their holidays.
+    const holidayState = useHolidays([
+        startOfWeek(startOfMonth(currentDate), { weekStartsOn: weekStartsOn() }).getFullYear(),
+        endOfWeek(endOfMonth(currentDate), { weekStartsOn: weekStartsOn() }).getFullYear(),
+    ]);
+    const { publicHolidays, schoolHolidays } = holidayState;
+    const shortHolidayName = useShortHolidayName();
     const [appointments, setAppointments] = useState<Appointment[]>([]);
     // Feature 8: the "upcoming" list reads a rolling 60-day window from today (G3),
     // separate from the month grid's own query.
@@ -832,6 +844,18 @@ const Calendar: React.FC = () => {
     const calendarStart = startOfWeek(monthStart, { weekStartsOn: weekStartsOn() });
     const calendarEnd = endOfWeek(monthEnd, { weekStartsOn: weekStartsOn() });
     const calendarDays = eachDayOfInterval({ start: calendarStart, end: calendarEnd });
+    const calendarWeeks: Date[][] = [];
+    for (let index = 0; index < calendarDays.length; index += 7) {
+        calendarWeeks.push(calendarDays.slice(index, index + 7));
+    }
+    const calendarWeekKeys = calendarWeeks.map((week) => week.map((day) => format(day, 'yyyy-MM-dd')));
+    const appointmentSegments = segmentRanges(appointments, calendarWeekKeys);
+
+    const isSingleDayAppointment = (apt: Appointment): boolean => {
+        const start = naiveDay(apt.start_time);
+        const end = apt.end_time ? naiveDay(apt.end_time) : start;
+        return Boolean(start && end && start === end);
+    };
 
     const getAppointmentsForDay = (date: Date) => {
         return appointments.filter((apt) => {
@@ -885,6 +909,11 @@ const Calendar: React.FC = () => {
             {error ? (
                 <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
                     {error}
+                </div>
+            ) : null}
+            {holidayState.error ? (
+                <div role="alert" className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                    {t('holidays:error')}
                 </div>
             ) : null}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -1040,95 +1069,206 @@ const Calendar: React.FC = () => {
                             </div>
                         ))}
 
-                        {/* Calendar days */}
-                        {calendarDays.map((day, index) => {
-                            const dayAppointments = getAppointmentsForDay(day);
-                            const isCurrentMonth = isSameMonth(day, currentDate);
-                            const isTodayDate = isToday(day);
+                        {/* Calendar days, chunked into weeks for continuous multi-day bars. */}
+                        <div className="col-span-7 space-y-1 sm:space-y-2">
+                            {calendarWeeks.map((week, weekIndex) => {
+                                const weekSegments = appointmentSegments.filter((segment) => segment.weekIndex === weekIndex);
+                                const bars = weekSegments.filter((segment) => segment.kind === 'bar');
+                                const laneCount = bars.reduce((count, segment) => Math.max(count, segment.lane + 1), 0);
+                                return (
+                                    <div key={weekIndex} className="relative grid grid-cols-7 gap-1 sm:gap-2">
+                                        {week.map((day, dayIndex) => {
+                                            const dayIso = format(day, 'yyyy-MM-dd');
+                                            const dayAppointments = getAppointmentsForDay(day);
+                                            const singleDayAppointments = dayAppointments.filter(isSingleDayAppointment);
+                                            const dayBars = bars.filter((segment) =>
+                                                segment.startColumn <= dayIndex && segment.endColumn >= dayIndex);
+                                            const isCurrentMonth = isSameMonth(day, currentDate);
+                                            const isTodayDate = isToday(day);
+                                            const vacationRanges = schoolHolidaysOn(dayIso, schoolHolidays);
+                                            const publicHoliday = publicHolidayOn(dayIso, publicHolidays);
+                                            const vacationStarts = vacationRanges.some((range) => range.start_date === dayIso);
+                                            const isVacation = isCurrentMonth && vacationRanges.length > 0;
+                                            const ariaLabel = [
+                                                t('calendar:openDay', { date: format(day, 'd MMMM', { locale: dateLocale() }) }),
+                                                publicHoliday ? shortHolidayName(publicHoliday) : '',
+                                                isVacation ? t('holidays:schoolHolidays') : '',
+                                            ].filter(Boolean).join(' · ');
 
-                            return (
-                                <div
-                                    key={index}
-                                    role="button"
-                                    tabIndex={isCurrentMonth ? 0 : -1}
-                                    onClick={() => isCurrentMonth && handleCalendarDayClick(day, dayAppointments)}
-                                    onKeyDown={(e) => {
-                                        if (isCurrentMonth && (e.key === 'Enter' || e.key === ' ')) {
-                                            e.preventDefault();
-                                            handleCalendarDayClick(day, dayAppointments);
-                                        }
-                                    }}
-                                    aria-label={t('calendar:openDay', { date: format(day, 'd MMMM', { locale: dateLocale() }) })}
-                                    className={`
-                                        min-h-[52px] sm:min-h-[100px] p-1 sm:p-2 border rounded-lg cursor-pointer transition-all
-                                        ${isCurrentMonth ? 'bg-card hover:bg-nexus-background' : 'bg-surface-2 opacity-50'}
-                                        ${isTodayDate ? 'border-nexus-blue border-2' : 'border-border'}
-                                        ${!isCurrentMonth && 'cursor-default'}
-                                    `}
-                                >
-                                    <div className="flex items-center justify-center sm:justify-between mb-1">
-                                        <span
-                                            className={`text-body-sm font-medium ${isTodayDate
-                                                ? 'bg-nexus-blue text-white w-6 h-6 rounded-full flex items-center justify-center'
-                                                : isCurrentMonth
-                                                    ? 'text-foreground'
-                                                    : 'text-muted-foreground'
-                                                }`}
-                                        >
-                                            {format(day, 'd')}
-                                        </span>
-                                    </div>
-                                    {/* On a phone a cell is 50px wide: coloured dots, and a tap
-                                        on the day lists its events. */}
-                                    {dayAppointments.length > 0 && (
-                                        <div className="flex flex-wrap items-center justify-center gap-0.5 sm:hidden" aria-hidden>
-                                            {dayAppointments.slice(0, 4).map((apt) => (
-                                                <span
-                                                    key={apt.occurrence_id || apt.id}
-                                                    className="h-1.5 w-1.5 rounded-full"
-                                                    style={{ backgroundColor: apt.color || DEFAULT_EVENT_COLOR }}
-                                                />
-                                            ))}
-                                            {dayAppointments.length > 4 && (
-                                                <span className="text-[9px] leading-none text-muted-foreground">+{dayAppointments.length - 4}</span>
-                                            )}
-                                        </div>
-                                    )}
-                                    <div className="hidden space-y-1 sm:block">
-                                        {dayAppointments.slice(0, 3).map((apt) => (
-                                            <div
-                                                key={apt.occurrence_id || apt.id}
-                                                onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    handleEdit(apt);
-                                                }}
-                                                className="text-[10px] p-1 rounded truncate hover:shadow-sm transition-shadow"
-                                                style={{
-                                                    backgroundColor: `${apt.color || DEFAULT_EVENT_COLOR}20`,
-                                                    borderLeft: `3px solid ${apt.color || DEFAULT_EVENT_COLOR}`,
-                                                }}
-                                            >
-                                                <div className="font-medium truncate">
-                                                    {apt.kind === 'birthday' && <Cake className="mr-0.5 inline h-3 w-3 align-[-2px]" aria-hidden="true" />}
-                                                    {apt.title}
-                                                </div>
-                                                {/* A birthday lasts the day: it has no hour to show. */}
-                                                {apt.kind !== 'birthday' && (
-                                                    <div className="text-muted-foreground">
-                                                        {formatTime(apt.start_time)}
+                                            return (
+                                                <div
+                                                    key={dayIso}
+                                                    role="button"
+                                                    tabIndex={isCurrentMonth ? 0 : -1}
+                                                    onClick={() => isCurrentMonth && handleCalendarDayClick(day, dayAppointments)}
+                                                    onKeyDown={(e) => {
+                                                        if (isCurrentMonth && (e.key === 'Enter' || e.key === ' ')) {
+                                                            e.preventDefault();
+                                                            handleCalendarDayClick(day, dayAppointments);
+                                                        }
+                                                    }}
+                                                    aria-label={ariaLabel}
+                                                    className={`relative min-h-[52px] sm:min-h-[100px] p-1 sm:p-2 border rounded-lg cursor-pointer transition-all
+                                                        ${isCurrentMonth ? 'bg-card hover:bg-nexus-background' : 'bg-surface-2 opacity-50'}
+                                                        ${isTodayDate ? 'border-nexus-blue ring-2 ring-nexus-blue' : 'border-border'}
+                                                        ${!isCurrentMonth && 'cursor-default'}`}
+                                                    style={{
+                                                        backgroundColor: isVacation
+                                                            ? (isDark ? '#1F272E' : '#EDF0F3')
+                                                            : undefined,
+                                                    }}
+                                                >
+                                                    <div className="mb-1 flex h-6 items-center justify-center sm:justify-between">
+                                                        <span
+                                                            className={`text-body-sm ${publicHoliday
+                                                                ? 'font-bold text-primary'
+                                                                : isTodayDate
+                                                                    ? 'flex h-6 w-6 items-center justify-center rounded-full bg-nexus-blue font-medium text-white'
+                                                                    : isCurrentMonth
+                                                                        ? 'font-medium text-foreground'
+                                                                        : 'font-medium text-muted-foreground'}`}
+                                                        >
+                                                            {format(day, 'd')}
+                                                        </span>
+                                                        {(publicHoliday || vacationStarts) && (
+                                                            <span className="ml-1 hidden flex-col items-end text-[8px] leading-tight sm:flex">
+                                                                {publicHoliday && (
+                                                                    <span className="max-w-20 truncate font-semibold text-primary">
+                                                                        {shortHolidayName(publicHoliday)}
+                                                                    </span>
+                                                                )}
+                                                                {vacationStarts && (
+                                                                    <span className="max-w-20 truncate text-muted-foreground">
+                                                                        {t('holidays:schoolHolidays')}
+                                                                    </span>
+                                                                )}
+                                                            </span>
+                                                        )}
                                                     </div>
-                                                )}
-                                            </div>
-                                        ))}
-                                        {dayAppointments.length > 3 && (
-                                            <div className="text-[10px] text-muted-foreground text-center">
-                                                {t('calendar:moreOthers', { count: dayAppointments.length - 3 })}
-                                            </div>
-                                        )}
+
+                                                    {/* Reserve the desktop bar lanes without moving tap targets. */}
+                                                    <div className="hidden sm:block" style={{ height: laneCount * 18 }} aria-hidden />
+
+                                                    {/* Phone: simple events are dots, max 3 then +N. */}
+                                                    {singleDayAppointments.length > 0 && (
+                                                        <div className="flex flex-wrap items-center justify-center gap-0.5 sm:hidden" aria-hidden>
+                                                            {singleDayAppointments.slice(0, 3).map((apt) => (
+                                                                <span
+                                                                    key={apt.occurrence_id || apt.id}
+                                                                    className="h-1.5 w-1.5 rounded-full"
+                                                                    style={{ backgroundColor: apt.color || DEFAULT_EVENT_COLOR }}
+                                                                />
+                                                            ))}
+                                                            {singleDayAppointments.length > 3 && (
+                                                                <span className="text-[9px] leading-none text-muted-foreground">
+                                                                    +{singleDayAppointments.length - 3}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    )}
+
+                                                    {/* Desktop: existing simple-event chips, max 3 then +N. */}
+                                                    <div className="hidden space-y-1 sm:block">
+                                                        {singleDayAppointments.slice(0, 3).map((apt) => (
+                                                            <div
+                                                                key={apt.occurrence_id || apt.id}
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    handleEdit(apt);
+                                                                }}
+                                                                className="truncate rounded p-1 text-[10px] transition-shadow hover:shadow-sm"
+                                                                style={{
+                                                                    backgroundColor: `${apt.color || DEFAULT_EVENT_COLOR}20`,
+                                                                    borderLeft: `3px solid ${apt.color || DEFAULT_EVENT_COLOR}`,
+                                                                }}
+                                                            >
+                                                                <div className="truncate font-medium">
+                                                                    {apt.kind === 'birthday' && <Cake className="mr-0.5 inline h-3 w-3 align-[-2px]" aria-hidden="true" />}
+                                                                    {apt.title}
+                                                                </div>
+                                                                {apt.kind !== 'birthday' && (
+                                                                    <div className="text-muted-foreground">{formatTime(apt.start_time)}</div>
+                                                                )}
+                                                            </div>
+                                                        ))}
+                                                        {singleDayAppointments.length > 3 && (
+                                                            <div className="text-center text-[10px] text-muted-foreground">
+                                                                {t('calendar:moreOthers', { count: singleDayAppointments.length - 3 })}
+                                                            </div>
+                                                        )}
+                                                    </div>
+
+                                                    {/* Phone: one fine 4px bar per multi-day segment. */}
+                                                    {dayBars.length > 0 && (
+                                                        <>
+                                                            <div className="sm:hidden" style={{ height: dayBars.length * 6 }} aria-hidden />
+                                                            <div className="absolute inset-x-1 bottom-1 flex flex-col gap-[2px] sm:hidden" aria-hidden>
+                                                                {dayBars.map((segment) => {
+                                                                    const startDay = naiveDay(segment.event.start_time);
+                                                                    const endDay = segment.event.end_time
+                                                                        ? naiveDay(segment.event.end_time)
+                                                                        : startDay;
+                                                                    const roundStart = startDay === dayIso ? 2 : 0;
+                                                                    const roundEnd = endDay === dayIso ? 2 : 0;
+                                                                    return (
+                                                                        <span
+                                                                            key={segment.key}
+                                                                            className="block h-1 w-full"
+                                                                            style={{
+                                                                                backgroundColor: segment.event.color || DEFAULT_EVENT_COLOR,
+                                                                                borderRadius: `${roundStart}px ${roundEnd}px ${roundEnd}px ${roundStart}px`,
+                                                                            }}
+                                                                        />
+                                                                    );
+                                                                })}
+                                                            </div>
+                                                        </>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+
+                                        {/* Desktop continuous bar layer. Bars are visual only: the
+                                            existing day cell remains the single large tap target.
+                                            top = border (1) + sm:p-2 (8) + fixed h-6 header (24)
+                                            + mb-1 (4), exactly the in-flow lane reserve offset.
+                                            Today uses a ring, not a wider border, so all cells
+                                            keep the same offset. */}
+                                        <div
+                                            className="pointer-events-none absolute inset-x-0 hidden sm:block"
+                                            style={{ top: 37, height: laneCount * 18 }}
+                                            aria-hidden
+                                        >
+                                            {bars.map((segment) => {
+                                                const color = segment.event.color || DEFAULT_EVENT_COLOR;
+                                                const labelStyle = softLabelStyle(color, isDark);
+                                                const span = segment.endColumn - segment.startColumn + 1;
+                                                return (
+                                                    <div
+                                                        key={segment.key}
+                                                        className="absolute flex items-center overflow-hidden px-2 text-[10px] font-medium"
+                                                        style={{
+                                                            ...labelStyle,
+                                                            left: `calc(${segment.startColumn} * (100% / 7 + 0.5rem / 7))`,
+                                                            width: `calc(${span} * (100% / 7 + 0.5rem / 7) - 0.5rem)`,
+                                                            top: segment.lane * 18,
+                                                            height: 16,
+                                                            borderLeft: `3px ${segment.continuesBefore ? 'dashed' : 'solid'} ${color}`,
+                                                            borderRight: `3px ${segment.continuesAfter ? 'dashed' : 'solid'} ${color}`,
+                                                            borderRadius: `${segment.continuesBefore ? 0 : 7}px ${segment.continuesAfter ? 0 : 7}px ${segment.continuesAfter ? 0 : 7}px ${segment.continuesBefore ? 0 : 7}px`,
+                                                        }}
+                                                    >
+                                                        {segment.continuesBefore && <span className="mr-1">…</span>}
+                                                        <span className="truncate">{segment.event.title}</span>
+                                                        {segment.continuesAfter && <span className="ml-1">…</span>}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
                                     </div>
-                                </div>
-                            );
-                        })}
+                                );
+                            })}
+                        </div>
                     </div>
                 </CardContent>
             </Card>
@@ -1679,6 +1819,11 @@ const Calendar: React.FC = () => {
             >
                 {dayAction ? (
                     <div className="space-y-3">
+                        <HolidayBanner
+                            date={format(dayAction.date, 'yyyy-MM-dd')}
+                            publicHolidays={publicHolidays}
+                            schoolHolidays={schoolHolidays}
+                        />
                         {dayAction.appointments
                             .slice()
                             .sort(

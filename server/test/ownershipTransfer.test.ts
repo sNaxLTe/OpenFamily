@@ -68,7 +68,7 @@ describe('what the code says a family owns', () => {
 });
 
 describe('transferring a family', () => {
-    it('moves the notes, integrations, AI settings, followed calendars and Kakeibo months', async () => {
+    it('moves the notes, integrations, AI settings, followed calendars, Kakeibo months and school holidays', async () => {
         const id = owner.user.id;
         await query("INSERT INTO family_notes (user_id, author_name, content) VALUES ($1, 'Alex', 'Buy stamps')", [id]);
         await query("INSERT INTO integrations (family_id, type, base_url) VALUES ($1, 'mealie', 'http://mealie.test')", [id]);
@@ -83,6 +83,11 @@ describe('transferring a family', () => {
             [id, subscription.rows[0].id],
         );
         await query('INSERT INTO kakeibo_months (user_id, month, year, savings_goal) VALUES ($1, 11, 2026, 200)', [id]);
+        await query(
+            `INSERT INTO school_holidays (user_id, start_date, end_date, label, zone)
+             VALUES ($1, '2026-10-17', '2026-11-01', 'Toussaint', 'B')`,
+            [id],
+        );
 
         expect((await transfer()).status).toBe(200);
 
@@ -97,6 +102,7 @@ describe('transferring a family', () => {
         expect(await count('ai_settings')).toBe(1);
         expect(await count('calendar_subscriptions')).toBe(1);
         expect(await count('kakeibo_months')).toBe(1);
+        expect(await count('school_holidays')).toBe(1);
 
         // And the family reads them as before, through its new owner.
         const session = await newOwnerSession();
@@ -108,16 +114,16 @@ describe('transferring a family', () => {
         expect(integrations.body.data.map((entry: { type: string }) => entry.type)).toEqual(['mealie']);
     });
 
-    it('moves the family-wide settings kept on the owner: modules, categories, Kakeibo pillars', async () => {
+    it('moves the family-wide settings kept on the owner: modules, categories, Kakeibo pillars and school zone', async () => {
         await query(
             `UPDATE users SET disabled_modules = '["budget"]', custom_categories = '{"shopping":["Bio"]}',
-                              kakeibo_pillars = '{"Loisirs":"wants"}' WHERE id = $1`,
+                              kakeibo_pillars = '{"Loisirs":"wants"}', school_zone = 'C' WHERE id = $1`,
             [owner.user.id],
         );
         expect((await transfer()).status).toBe(200);
 
         const rows = await query(
-            'SELECT id, disabled_modules, custom_categories, kakeibo_pillars FROM users WHERE id = ANY($1::uuid[])',
+            'SELECT id, disabled_modules, custom_categories, kakeibo_pillars, school_zone FROM users WHERE id = ANY($1::uuid[])',
             [[owner.user.id, member.id]],
         );
         const byId = new Map(rows.rows.map((row: { id: string }) => [row.id, row]));
@@ -125,8 +131,11 @@ describe('transferring a family', () => {
             disabled_modules: '["budget"]',
             custom_categories: '{"shopping":["Bio"]}',
             kakeibo_pillars: '{"Loisirs":"wants"}',
+            school_zone: 'C',
         });
-        expect(byId.get(owner.user.id)).toMatchObject({ disabled_modules: '[]', custom_categories: null, kakeibo_pillars: null });
+        expect(byId.get(owner.user.id)).toMatchObject({
+            disabled_modules: '[]', custom_categories: null, kakeibo_pillars: null, school_zone: 'B',
+        });
 
         const me = await request(app).get('/api/auth/me').set(bearer(await newOwnerSession()));
         expect(me.body.data.user.disabled_modules).toEqual(['budget']);

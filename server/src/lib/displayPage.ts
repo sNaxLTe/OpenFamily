@@ -112,6 +112,8 @@ html{font-size:calc(3.1vh*var(--s))}
 body{margin:0;background:#fff;color:#000;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans","DejaVu Sans",Arial,sans-serif;line-height:1.3}
 .page{height:100vh;padding:1.1rem 1.5rem .7rem;display:flex;flex-direction:column;overflow:hidden}
 header{flex:none;border-bottom:.16rem solid #000;padding-bottom:.45rem;margin-bottom:.8rem}
+.notices{margin-top:.35rem;font-size:.82rem;font-weight:700;line-height:1.25}
+.notices div+div{margin-top:.12rem}
 h1{margin:0;font-size:2.1rem;line-height:1.1;font-weight:800}
 h1::first-letter{text-transform:uppercase}
 h2{margin:0 0 .3rem;padding-bottom:.15rem;border-bottom:.07rem solid #000;font-size:.82rem;font-weight:800;text-transform:uppercase;letter-spacing:.07em;display:flex;justify-content:space-between}
@@ -258,6 +260,15 @@ export const renderDisplayPage = (snapshot: DisplaySnapshot, options: DisplayOpt
         .map((name) => side[name]())
         .join('');
     const columns = [main, others ? `<div class="col">${others}</div>` : ''].filter(Boolean);
+    const noticeItems = [
+        ...snapshot.schoolHolidayLabels.today.map((label) => `${strings.schoolHolidays} · ${label}`),
+        ...snapshot.publicHolidayNames.today.map((name) => `${strings.publicHoliday} · ${name}`),
+        ...snapshot.schoolHolidayLabels.tomorrow.map((label) => `${strings.tomorrow} · ${strings.schoolHolidays} · ${label}`),
+        ...snapshot.publicHolidayNames.tomorrow.map((name) => `${strings.tomorrow} · ${strings.publicHoliday} · ${name}`),
+    ];
+    const notices = noticeItems.length > 0
+        ? `<div class="notices">${noticeItems.map((item) => `<div>${escapeHtml(item)}</div>`).join('')}</div>`
+        : '';
 
     return '<!doctype html>\n'
         + `<html lang="${options.language}" style="--s:${options.scale}">\n<head>\n`
@@ -268,7 +279,7 @@ export const renderDisplayPage = (snapshot: DisplaySnapshot, options: DisplayOpt
         + (options.refreshSeconds > 0 ? `<meta http-equiv="refresh" content="${options.refreshSeconds}">\n` : '')
         + '<title>OpenFamily</title>\n'
         + `<style>${CSS}</style>\n</head>\n<body>\n<div class="page">\n`
-        + `<header><h1>${escapeHtml(dateFormat.format(snapshot.generatedAt))}</h1></header>\n`
+        + `<header><h1>${escapeHtml(dateFormat.format(snapshot.generatedAt))}</h1>${notices}</header>\n`
         + `<main class="cols${columns.length < 2 ? ' single' : ''}">${columns.join('\n')}</main>\n`
         + `<footer><span>OpenFamily</span><span>${escapeHtml(strings.updated.replace('{time}', nowFormat.format(snapshot.generatedAt)))}</span></footer>\n`
         + '</div>\n</body>\n</html>\n';

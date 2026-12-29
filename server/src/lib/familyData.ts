@@ -32,6 +32,8 @@ export const FAMILY_TABLES: ReadonlyArray<{ table: string; column: string }> = [
     { table: 'appointments', column: 'user_id' },
     { table: 'calendar_subscriptions', column: 'user_id' },
     { table: 'schedule_entries', column: 'user_id' },
+    // Lot V: imported and manual school holiday ranges follow the family.
+    { table: 'school_holidays', column: 'user_id' },
     { table: 'recipes', column: 'user_id' },
     // Sync deletion tombstones (snax/0001, lot M) follow the recipes: left
     // with the former owner, a resync by the new owner would resurrect the
@@ -67,6 +69,7 @@ export const FAMILY_USER_COLUMNS: ReadonlyArray<{ column: string; reset: string 
     { column: 'kakeibo_pillars', reset: 'NULL' },
     { column: 'calendar_token', reset: 'NULL' },
     { column: 'timezone', reset: 'NULL' },
+    { column: 'school_zone', reset: "'B'" },
 ];
 
 /**

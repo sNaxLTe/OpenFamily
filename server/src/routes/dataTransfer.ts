@@ -74,7 +74,10 @@ const IMPORT_COLUMNS: Record<string, ReadonlySet<string>> = {
     schedule_entries: new Set([
         'id', 'family_member_id', 'schedule_type', 'title', 'day_of_week',
         'start_time', 'end_time', 'specific_date', 'location', 'notes',
-        'created_at', 'updated_at',
+        'holiday_scope', 'skip_public_holidays', 'created_at', 'updated_at',
+    ]),
+    school_holidays: new Set([
+        'id', 'start_date', 'end_date', 'label', 'zone', 'created_at',
     ]),
     reward_transactions: new Set([
         'id', 'member_id', 'task_id', 'points', 'type', 'note', 'created_at',
@@ -125,6 +128,7 @@ const FAMILY_SETTINGS_COLUMNS = new Set([
     'disabled_modules',
     'custom_categories',
     'kakeibo_pillars',
+    'school_zone',
 ]);
 
 type PortableRow = Record<string, unknown>;
@@ -173,6 +177,13 @@ const sanitizeMemberArray = (
 // exactly as migration core/0001-budget-recurrence does for existing data, so
 // an old backup restores to the same schedule as an upgraded installation.
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const isRealDateOnly = (value: unknown): value is string => {
+    if (typeof value !== 'string' || !DATE_ONLY.test(value)) return false;
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+};
 
 const clampedDay = (year: number, month: number, day: number): string => {
     const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -266,6 +277,7 @@ router.get('/export', requireParent, async (req: AuthRequest, res) => {
             scheduleEntries,
             scheduleEntryMembers,
             scheduleEntryExceptions,
+            schoolHolidays,
             rewardTransactions,
             rewardSettings,
             rewardGoals,
@@ -278,7 +290,7 @@ router.get('/export', requireParent, async (req: AuthRequest, res) => {
             pantryItems,
         ] = await Promise.all([
             query(
-                `SELECT currency, disabled_modules, custom_categories, kakeibo_pillars
+                `SELECT currency, disabled_modules, custom_categories, kakeibo_pillars, school_zone
                  FROM users WHERE id = $1`,
                 [userId]
             ),
@@ -327,6 +339,14 @@ router.get('/export', requireParent, async (req: AuthRequest, res) => {
                  WHERE se.user_id = $1`,
                 [userId]
             ),
+            query(
+                `SELECT id,
+                        to_char(start_date, 'YYYY-MM-DD') AS start_date,
+                        to_char(end_date, 'YYYY-MM-DD') AS end_date,
+                        label, zone, created_at
+                 FROM school_holidays WHERE user_id = $1`,
+                [userId]
+            ),
             query('SELECT * FROM reward_transactions WHERE user_id = $1', [userId]),
             query('SELECT * FROM reward_settings WHERE user_id = $1', [userId]),
             query('SELECT * FROM reward_goals WHERE user_id = $1', [userId]),
@@ -367,6 +387,7 @@ router.get('/export', requireParent, async (req: AuthRequest, res) => {
             schedule_entries: scheduleEntries.rows,
             schedule_entry_members: scheduleEntryMembers.rows,
             schedule_entry_exceptions: scheduleEntryExceptions.rows,
+            school_holidays: schoolHolidays.rows,
             reward_transactions: rewardTransactions.rows,
             reward_settings: rewardSettings.rows,
             reward_goals: rewardGoals.rows,
@@ -479,6 +500,9 @@ router.post('/import', requireParent, importBodyParser, async (req: AuthRequest,
         for (const key of ['custom_categories', 'kakeibo_pillars'] as const) {
             const value = settings[key];
             if (value === null || typeof value === 'string') cleaned[key] = value;
+        }
+        if (typeof settings.school_zone === 'string' && ['A', 'B', 'C'].includes(settings.school_zone)) {
+            cleaned.school_zone = settings.school_zone;
         }
 
         const keys = Object.keys(cleaned).filter((key) => FAMILY_SETTINGS_COLUMNS.has(key));
@@ -738,9 +762,28 @@ router.post('/import', requireParent, importBodyParser, async (req: AuthRequest,
 
         await importRows('schedule_entries', importData.schedule_entries, (row) => {
             const memberId = sourceId(row.family_member_id);
-            return memberId && familyMemberIds.has(memberId) ? row : null;
+            if (!memberId || !familyMemberIds.has(memberId)) return null;
+            if (row.holiday_scope !== 'always' && row.holiday_scope !== 'term_only'
+                && row.holiday_scope !== 'holidays_only') {
+                row.holiday_scope = 'always';
+            }
+            row.skip_public_holidays = row.skip_public_holidays === true;
+            return row;
         });
         await importScheduleChildren();
+        await importRows('school_holidays', importData.school_holidays, (row) => {
+            if (row.id !== undefined && (typeof row.id !== 'string' || !UUID.test(row.id))) return null;
+            if (typeof row.label !== 'string' || !row.label.trim() || row.label.trim().length > 255) return null;
+            if (!isRealDateOnly(row.start_date) || !isRealDateOnly(row.end_date)
+                || row.end_date < row.start_date) return null;
+            if (row.zone !== 'A' && row.zone !== 'B' && row.zone !== 'C') return null;
+            row.label = row.label.trim();
+            if (row.created_at !== undefined
+                && (typeof row.created_at !== 'string' || Number.isNaN(Date.parse(row.created_at)))) {
+                row.created_at = null;
+            }
+            return row;
+        });
 
         await importRows('meal_plans', importData.meal_plans, (row) => {
             const recipeId = sourceId(row.recipe_id);

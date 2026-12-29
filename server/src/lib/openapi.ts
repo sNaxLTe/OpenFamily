@@ -211,6 +211,71 @@ export const buildOpenApiDocument = (): Record<string, unknown> => ({
                 responses: { 200: ok('The entries.', { type: 'array', items: ref('PlanningEntry') }), ...errors(401) },
             },
         },
+        '/api/holidays': {
+            get: {
+                summary: 'Read public and school holidays for a year',
+                tags: ['Planning'],
+                parameters: [{ name: 'year', in: 'query', schema: { type: 'integer', minimum: 1583, maximum: 4099 } }],
+                responses: { 200: ok('The holiday bundle for the family zone.', ref('HolidayBundle')), ...errors(400, 401) },
+            },
+        },
+        '/api/holidays/zone': {
+            put: {
+                summary: 'Change the family school zone',
+                tags: ['Planning'],
+                requestBody: body(ref('SchoolZoneInput')),
+                responses: {
+                    200: ok('The new zone.', { type: 'object', properties: { zone: ref('SchoolZone') } }),
+                    ...errors(400, 401, 403),
+                },
+            },
+        },
+        '/api/holidays/school': {
+            get: {
+                summary: 'List every manual and imported school holiday range',
+                tags: ['Planning'],
+                responses: { 200: ok('The family ranges.', { type: 'array', items: ref('SchoolHoliday') }), ...errors(401) },
+            },
+            post: {
+                summary: 'Add a manual school holiday range',
+                tags: ['Planning'],
+                requestBody: body(ref('SchoolHolidayInput')),
+                responses: { 200: ok('The saved range.', ref('SchoolHoliday')), ...errors(400, 401, 403) },
+            },
+        },
+        '/api/holidays/school/{id}': {
+            put: {
+                summary: 'Change a school holiday range',
+                tags: ['Planning'],
+                description: 'Send only the fields to change.',
+                parameters: [idParam],
+                requestBody: body(ref('SchoolHolidayInput')),
+                responses: {
+                    200: ok('The range after the change.', ref('SchoolHoliday')),
+                    ...errors(400, 401, 403, 404),
+                    409: { description: 'An identical school holiday range already exists.' },
+                },
+            },
+            delete: {
+                summary: 'Delete a school holiday range',
+                tags: ['Planning'],
+                parameters: [idParam],
+                responses: { 200: { description: 'Deleted.' }, ...errors(401, 403, 404) },
+            },
+        },
+        '/api/holidays/import': {
+            post: {
+                summary: 'Import a school year from the official French calendar',
+                tags: ['Planning'],
+                description: 'Additive and idempotent: manual ranges are never deleted. Upstream failures return 502 before any write.',
+                requestBody: body(ref('SchoolHolidayImportInput')),
+                responses: {
+                    200: ok('The import counts and selected zone.', ref('SchoolHolidayImportResult')),
+                    ...errors(400, 401, 403),
+                    502: { description: 'The official service failed or returned no usable range.' },
+                },
+            },
+        },
         '/api/notes': {
             get: {
                 summary: 'List the family notes',
@@ -505,6 +570,69 @@ export const buildOpenApiDocument = (): Record<string, unknown> => ({
                     family_member_name: { type: 'string' },
                     family_member_color: { type: 'string' },
                     location: nullable('string'),
+                    holiday_scope: { type: 'string', enum: ['always', 'term_only', 'holidays_only'] },
+                    skip_public_holidays: { type: 'boolean' },
+                },
+            },
+            SchoolZone: { type: 'string', enum: ['A', 'B', 'C'] },
+            PublicHoliday: {
+                type: 'object',
+                required: ['date', 'name'],
+                properties: {
+                    date: { type: 'string', format: 'date' },
+                    name: { type: 'string' },
+                },
+            },
+            SchoolHoliday: {
+                type: 'object',
+                properties: {
+                    id: uuid,
+                    start_date: { type: 'string', format: 'date' },
+                    end_date: { type: 'string', format: 'date' },
+                    label: { type: 'string', maxLength: 255 },
+                    zone: ref('SchoolZone'),
+                    created_at: { type: 'string', format: 'date-time' },
+                },
+            },
+            SchoolHolidayInput: {
+                type: 'object',
+                description: 'POST requires label/start_date/end_date; PUT accepts only the fields to change. zone defaults to the family zone.',
+                properties: {
+                    label: { type: 'string', maxLength: 255 },
+                    start_date: { type: 'string', format: 'date' },
+                    end_date: { type: 'string', format: 'date' },
+                    zone: ref('SchoolZone'),
+                },
+            },
+            SchoolZoneInput: {
+                type: 'object',
+                required: ['zone'],
+                properties: { zone: ref('SchoolZone') },
+            },
+            HolidayBundle: {
+                type: 'object',
+                required: ['publicHolidays', 'schoolHolidays', 'zone'],
+                properties: {
+                    publicHolidays: { type: 'array', items: ref('PublicHoliday') },
+                    schoolHolidays: { type: 'array', items: ref('SchoolHoliday') },
+                    zone: ref('SchoolZone'),
+                },
+            },
+            SchoolHolidayImportInput: {
+                type: 'object',
+                required: ['schoolYear'],
+                properties: {
+                    schoolYear: { type: 'string', pattern: '^[0-9]{4}-[0-9]{4}$', examples: ['2026-2027'] },
+                    zone: ref('SchoolZone'),
+                },
+            },
+            SchoolHolidayImportResult: {
+                type: 'object',
+                properties: {
+                    imported: { type: 'integer', minimum: 0 },
+                    created: { type: 'integer', minimum: 0 },
+                    schoolYear: { type: 'string' },
+                    zone: ref('SchoolZone'),
                 },
             },
             Note: {

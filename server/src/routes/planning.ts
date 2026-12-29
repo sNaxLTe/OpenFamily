@@ -9,6 +9,39 @@ router.use(authMiddleware);
 
 const ALLOWED_SCHEDULE_TYPES = new Set(['work', 'school', 'study', 'activity', 'other']);
 
+// Lot V (snax/0002): when an entry runs relative to school holidays. The set
+// matches the column's CHECK constraint exactly, so anything else is rejected
+// here with a 400 instead of surfacing as a 500 from Postgres.
+const ALLOWED_HOLIDAY_SCOPES = new Set(['always', 'term_only', 'holidays_only']);
+
+/** Returns the scope when it is one of the three exact literals, else null. */
+const parseHolidayScope = (value: unknown): string | null =>
+    (typeof value === 'string' && ALLOWED_HOLIDAY_SCOPES.has(value) ? value : null);
+
+/** Returns the flag when it is a real boolean, else null (false is valid). */
+const parseSkipPublicHolidays = (value: unknown): boolean | null =>
+    (typeof value === 'boolean' ? value : null);
+
+/**
+ * Lot V: reads holiday_scope / skip_public_holidays off a create-style body.
+ * Absent fields fall back to the migration defaults ('always' / false), so
+ * clients older than snax/0002 keep their exact current behaviour; provided
+ * fields must be valid. Returns an error message when a provided value is not.
+ */
+const parseHolidayFields = (body: any): { scope: string; skip: boolean } | { error: string } => {
+    const scope = body?.holiday_scope === undefined ? 'always' : parseHolidayScope(body.holiday_scope);
+    if (scope === null) {
+        return { error: "holiday_scope must be one of 'always', 'term_only', 'holidays_only'" };
+    }
+    const skip = body?.skip_public_holidays === undefined
+        ? false
+        : parseSkipPublicHolidays(body.skip_public_holidays);
+    if (skip === null) {
+        return { error: 'skip_public_holidays must be a boolean' };
+    }
+    return { scope, skip };
+};
+
 const normalizeTime = (value: unknown): string | null => {
     if (typeof value !== 'string') {
         return null;
@@ -196,6 +229,9 @@ const mapEntryRow = (row: any) => ({
     specific_date: row.specific_date ? (typeof row.specific_date === 'string' ? row.specific_date.slice(0, 10) : row.specific_date.toISOString().slice(0, 10)) : null,
     location: row.location,
     notes: row.notes,
+    // Lot V: fallbacks keep rows written before snax/0002 on the old behaviour.
+    holiday_scope: row.holiday_scope || 'always',
+    skip_public_holidays: row.skip_public_holidays ?? false,
     created_at: row.created_at,
     updated_at: row.updated_at,
 });
@@ -297,13 +333,19 @@ router.post('/', async (req: AuthRequest, res) => {
 
         const specificDate = toNullIfEmpty(req.body.specific_date) as string | null;
 
+        const holidayFields = parseHolidayFields(req.body);
+        if ('error' in holidayFields) {
+            return res.status(400).json({ success: false, error: holidayFields.error });
+        }
+
         await ensureMembersBelongToUser(participantIds, req.userId!);
         await ensureNoOverlap(req.userId!, participantIds, parsedDay, startTime, endTime, specificDate);
 
         const inserted = await query(
             `INSERT INTO schedule_entries (
-                user_id, family_member_id, schedule_type, title, day_of_week, start_time, end_time, specific_date, location, notes
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                user_id, family_member_id, schedule_type, title, day_of_week, start_time, end_time, specific_date, location, notes,
+                holiday_scope, skip_public_holidays
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
             RETURNING id`,
             [
                 req.userId,
@@ -316,6 +358,8 @@ router.post('/', async (req: AuthRequest, res) => {
                 specificDate,
                 toNullIfEmpty(location),
                 toNullIfEmpty(notes),
+                holidayFields.scope,
+                holidayFields.skip,
             ]
         );
 
@@ -382,6 +426,11 @@ router.post('/bulk', async (req: AuthRequest, res) => {
 
         if (timeToMinutes(endTime) === timeToMinutes(startTime)) {
             return res.status(400).json({ success: false, error: 'start_time and end_time cannot be the same' });
+        }
+
+        const holidayFields = parseHolidayFields(req.body);
+        if ('error' in holidayFields) {
+            return res.status(400).json({ success: false, error: holidayFields.error });
         }
 
         await ensureMembersBelongToUser(participantIds, req.userId!);
@@ -483,8 +532,10 @@ router.post('/bulk', async (req: AuthRequest, res) => {
                          end_time = $6,
                          specific_date = $7,
                          location = $8,
-                         notes = $9
-                     WHERE id = $10 AND user_id = $11`,
+                         notes = $9,
+                         holiday_scope = $10,
+                         skip_public_holidays = $11
+                     WHERE id = $12 AND user_id = $13`,
                     [
                         memberId,
                         cleanedType,
@@ -495,6 +546,8 @@ router.post('/bulk', async (req: AuthRequest, res) => {
                         specificDate,
                         toNullIfEmpty(location),
                         toNullIfEmpty(notes),
+                        holidayFields.scope,
+                        holidayFields.skip,
                         sourceEntry.id,
                         req.userId,
                     ]
@@ -507,8 +560,9 @@ router.post('/bulk', async (req: AuthRequest, res) => {
 
             const inserted = await client.query(
                 `INSERT INTO schedule_entries (
-                    user_id, family_member_id, schedule_type, title, day_of_week, start_time, end_time, specific_date, location, notes
-                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+                    user_id, family_member_id, schedule_type, title, day_of_week, start_time, end_time, specific_date, location, notes,
+                    holiday_scope, skip_public_holidays
+                ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
                 RETURNING id`,
                 [
                     req.userId,
@@ -521,6 +575,8 @@ router.post('/bulk', async (req: AuthRequest, res) => {
                     specificDate,
                     toNullIfEmpty(location),
                     toNullIfEmpty(notes),
+                    holidayFields.scope,
+                    holidayFields.skip,
                 ]
             );
 
@@ -642,6 +698,25 @@ router.put('/:id', async (req: AuthRequest, res) => {
             ? toNullIfEmpty(req.body.specific_date) as string | null
             : (current.specific_date ? (typeof current.specific_date === 'string' ? current.specific_date.slice(0, 10) : current.specific_date.toISOString().slice(0, 10)) : null);
 
+        // Lot V: same partial-update contract as the other fields — an absent
+        // field keeps the stored value, a provided one must be valid.
+        const holidayScope = req.body.holiday_scope !== undefined
+            ? parseHolidayScope(req.body.holiday_scope)
+            : (current.holiday_scope || 'always');
+        if (holidayScope === null) {
+            return res.status(400).json({
+                success: false,
+                error: "holiday_scope must be one of 'always', 'term_only', 'holidays_only'",
+            });
+        }
+
+        const skipPublicHolidays = req.body.skip_public_holidays !== undefined
+            ? parseSkipPublicHolidays(req.body.skip_public_holidays)
+            : (current.skip_public_holidays ?? false);
+        if (skipPublicHolidays === null) {
+            return res.status(400).json({ success: false, error: 'skip_public_holidays must be a boolean' });
+        }
+
         await ensureMembersBelongToUser(participantIds, req.userId!);
         await ensureNoOverlap(req.userId!, participantIds, parsedDay, startTime, endTime, specificDate, id);
 
@@ -655,8 +730,10 @@ router.put('/:id', async (req: AuthRequest, res) => {
                  end_time = $6,
                  specific_date = $7,
                  location = $8,
-                 notes = $9
-             WHERE id = $10 AND user_id = $11`,
+                 notes = $9,
+                 holiday_scope = $10,
+                 skip_public_holidays = $11
+             WHERE id = $12 AND user_id = $13`,
             [
                 memberId,
                 cleanedType,
@@ -667,6 +744,8 @@ router.put('/:id', async (req: AuthRequest, res) => {
                 specificDate,
                 req.body.location !== undefined ? toNullIfEmpty(req.body.location) : current.location,
                 req.body.notes !== undefined ? toNullIfEmpty(req.body.notes) : current.notes,
+                holidayScope,
+                skipPublicHolidays,
                 id,
                 req.userId,
             ]

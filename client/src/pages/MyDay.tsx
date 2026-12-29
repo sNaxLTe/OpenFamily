@@ -37,6 +37,8 @@ import {
 } from '../lib/myDay';
 import { Badge, Button, Card, CardContent } from '../components/ui';
 import LocationLink from '../components/app/LocationLink';
+import { useHolidays } from '../hooks/useHolidays';
+import { HolidayBanner } from '../components/app/HolidayDayBadges';
 
 /**
  * Lot T1 — « Mon jour » (My day), personal v1.
@@ -61,7 +63,7 @@ import LocationLink from '../components/app/LocationLink';
  */
 
 const MyDay: React.FC = () => {
-    const { t } = useTranslation(['myDay', 'common', 'calendar']);
+    const { t } = useTranslation(['myDay', 'common', 'calendar', 'holidays']);
     const { user, isModuleEnabled } = useAuth();
     const { actualTheme } = useTheme();
     const isDark = actualTheme === 'dark';
@@ -73,6 +75,8 @@ const MyDay: React.FC = () => {
     const [loading, setLoading] = React.useState(true);
     const [error, setError] = React.useState('');
     const [now, setNow] = React.useState(() => new Date());
+    const holidayState = useHolidays([now.getFullYear()]);
+    const { publicHolidays, schoolHolidays } = holidayState;
 
     const userId = user?.id;
     // The existing ?new=1 deep links are parent-only. Never show a child a
@@ -379,6 +383,18 @@ const MyDay: React.FC = () => {
                     {t('myDay:greeting', { name: displayName })}
                 </p>
             </header>
+
+            {holidayState.error && (
+                <p role="alert" className="rounded-card border border-destructive/30 bg-destructive/10 px-4 py-3 text-caption text-destructive">
+                    {t('holidays:error')}
+                </p>
+            )}
+
+            <HolidayBanner
+                date={format(now, 'yyyy-MM-dd')}
+                publicHolidays={publicHolidays}
+                schoolHolidays={schoolHolidays}
+            />
 
             {error && (
                 <p

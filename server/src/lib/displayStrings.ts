@@ -13,6 +13,8 @@ export interface DisplayStrings {
     tasks: string;
     shopping: string;
     notes: string;
+    schoolHolidays: string;
+    publicHoliday: string;
     allDay: string;
     /** "{time}" is replaced by a clock time. */
     until: string;
@@ -38,6 +40,8 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         tasks: 'Tâches',
         shopping: 'Courses',
         notes: 'Mots de la famille',
+        schoolHolidays: 'Vacances scolaires',
+        publicHoliday: 'Jour férié',
         allDay: 'Toute la journée',
         until: 'jusqu\'à {time}',
         more: '+{n} de plus',
@@ -57,6 +61,8 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         tasks: 'Tasks',
         shopping: 'Shopping',
         notes: 'Family notes',
+        schoolHolidays: 'School holidays',
+        publicHoliday: 'Public holiday',
         allDay: 'All day',
         until: 'until {time}',
         more: '+{n} more',
@@ -76,6 +82,8 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         tasks: 'Tarefas',
         shopping: 'Compras',
         notes: 'Notas da família',
+        schoolHolidays: 'Férias escolares',
+        publicHoliday: 'Feriado',
         allDay: 'Dia inteiro',
         until: 'até {time}',
         more: '+{n} a mais',
@@ -95,6 +103,8 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         tasks: 'Задачи',
         shopping: 'Покупки',
         notes: 'Семейные заметки',
+        schoolHolidays: 'Школьные каникулы',
+        publicHoliday: 'Праздничный день',
         allDay: 'Весь день',
         until: 'до {time}',
         more: 'ещё {n}',
@@ -114,6 +124,8 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         tasks: 'Tareas',
         shopping: 'Compras',
         notes: 'Notas familiares',
+        schoolHolidays: 'Vacaciones escolares',
+        publicHoliday: 'Día festivo',
         allDay: 'Todo el día',
         until: 'hasta {time}',
         more: '+{n} más',
@@ -133,6 +145,8 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         tasks: 'Tasques',
         shopping: 'Compres',
         notes: 'Notes familiars',
+        schoolHolidays: 'Vacances escolars',
+        publicHoliday: 'Dia festiu',
         allDay: 'Tot el dia',
         until: 'fins a les {time}',
         more: '+{n} més',
@@ -152,6 +166,8 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         tasks: '任务',
         shopping: '购物',
         notes: '家庭便签',
+        schoolHolidays: '学校假期',
+        publicHoliday: '公共假日',
         allDay: '全天',
         until: '至 {time}',
         more: '还有 {n} 项',
@@ -171,6 +187,8 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         tasks: 'Aufgaben',
         shopping: 'Einkaufen',
         notes: 'Familiennotizen',
+        schoolHolidays: 'Schulferien',
+        publicHoliday: 'Feiertag',
         allDay: 'Ganztägig',
         until: 'bis {time}',
         more: '+{n} weitere',

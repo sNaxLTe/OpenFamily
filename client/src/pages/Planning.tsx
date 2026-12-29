@@ -10,6 +10,7 @@ import {
     ChevronRight,
     Edit2,
     GraduationCap,
+    Palmtree,
     Pin,
     Plus,
     Repeat,
@@ -22,6 +23,15 @@ import { useTranslation } from 'react-i18next';
 import { dateLocale, formatTime, offsetForIsoWeekday, orderIsoWeekdays, weekStartsOn } from '../i18n/format';
 import { api } from '../lib/api';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
+import { useHolidays } from '../hooks/useHolidays';
+import { HolidayDayBadges } from '../components/app/HolidayDayBadges';
+import HolidaySettings from '../components/app/HolidaySettings';
+import {
+    appointmentDayPresence,
+    getPlanningEntryHolidayState,
+    naiveDay,
+    type AppointmentDayPresence,
+} from '../lib/holidays';
 import { Button, Card, CardContent, CardHeader, CardTitle, Dialog, Input, Select, Textarea } from '../components/ui';
 
 interface FamilyMember {
@@ -58,6 +68,10 @@ interface PlanningEntry {
     specific_date?: string | null;
     location?: string;
     notes?: string;
+    /** When the entry runs relative to school holidays. Missing → 'always'. */
+    holiday_scope?: HolidayScope;
+    /** Also suspends the entry on public holidays, whatever the scope. Missing → false. */
+    skip_public_holidays?: boolean;
 }
 
 /** An appointment shown alongside the planning, read-only. */
@@ -79,8 +93,23 @@ interface PlanningBulkResult {
     conflicts: Array<{ day_of_week: number; conflict_ids: string[] }>;
 }
 
+/** An appointment read on one concrete day, with its position in its range. */
+interface DayAppointment {
+    appointment: WeekAppointment;
+    presence: AppointmentDayPresence;
+}
+
+type HolidayScope = 'always' | 'term_only' | 'holidays_only';
+
 const WEEKDAYS = [1, 2, 3, 4, 5];
 const FULL_WEEK = [1, 2, 3, 4, 5, 6, 7];
+
+/** The holiday-scope radio pills of the editor, in display order. */
+const HOLIDAY_SCOPES: Array<{ value: HolidayScope; labelKey: string }> = [
+    { value: 'always', labelKey: 'holidays:scopeAlways' },
+    { value: 'term_only', labelKey: 'holidays:scopeTermOnly' },
+    { value: 'holidays_only', labelKey: 'holidays:scopeHolidaysOnly' },
+];
 
 const sortDays = (values: number[]) => [...values].sort((a, b) => a - b);
 
@@ -96,7 +125,7 @@ const defaultTypeFromRole = (role?: string) => {
 };
 
 const Planning: React.FC = () => {
-    const { t } = useTranslation(['planning', 'common']);
+    const { t } = useTranslation(['planning', 'common', 'holidays']);
     const navigate = useNavigate();
     const daysLong = t('common:days', { returnObjects: true }) as string[];
     const daysShort = t('common:daysShort', { returnObjects: true }) as string[];
@@ -126,6 +155,7 @@ const Planning: React.FC = () => {
     const [notice, setNotice] = useState('');
     const [dialogOpen, setDialogOpen] = useState(false);
     const [editingEntry, setEditingEntry] = useState<PlanningEntry | null>(null);
+    const [holidaySettingsOpen, setHolidaySettingsOpen] = useState(false);
 
     const [appointments, setAppointments] = useState<WeekAppointment[]>([]);
 
@@ -139,12 +169,22 @@ const Planning: React.FC = () => {
         end_time: '17:00',
         location: '',
         notes: '',
+        holiday_scope: 'always' as HolidayScope,
+        skip_public_holidays: false,
     });
 
     const firstDay = weekStartsOn();
     const weekStart = useMemo(() => startOfWeek(weekAnchor, { weekStartsOn: firstDay }), [weekAnchor, firstDay]);
     // Columns follow the visible first day; day values stay ISO (Monday = 1).
     const orderedDays = useMemo(() => orderIsoWeekdays(DAYS), [DAYS, firstDay]);
+    // Holiday ranges for every year the visible week touches: a week that
+    // crosses New Year needs both years, not only the one it starts in.
+    const holidayYears = useMemo(
+        () => [weekStart.getFullYear(), addDays(weekStart, 6).getFullYear()],
+        [weekStart]
+    );
+    const holidayState = useHolidays(holidayYears);
+    const { publicHolidays, schoolHolidays } = holidayState;
 
     useEffect(() => {
         const bootstrap = async () => {
@@ -279,6 +319,8 @@ const Planning: React.FC = () => {
             end_time: '17:00',
             location: '',
             notes: '',
+            holiday_scope: 'always',
+            skip_public_holidays: false,
         });
     };
 
@@ -308,6 +350,11 @@ const Planning: React.FC = () => {
             end_time: formatTime(entry.end_time),
             location: entry.location || '',
             notes: entry.notes || '',
+            // Entries written before holiday scopes existed carry neither field.
+            holiday_scope: entry.holiday_scope === 'term_only' || entry.holiday_scope === 'holidays_only'
+                ? entry.holiday_scope
+                : 'always',
+            skip_public_holidays: entry.skip_public_holidays === true,
         });
         setDialogOpen(true);
     };
@@ -403,6 +450,10 @@ const Planning: React.FC = () => {
             end_time: formData.end_time,
             location: formData.location || null,
             notes: formData.notes || null,
+            // Lot V: sent on single and bulk saves alike; a server that
+            // predates them ignores them, a current one records them.
+            holiday_scope: formData.holiday_scope,
+            skip_public_holidays: formData.skip_public_holidays,
         };
 
         try {
@@ -478,14 +529,16 @@ const Planning: React.FC = () => {
             });
     }, [entries, selectedMemberId, selectedType]);
 
-    /** Appointments of the week, grouped by weekday (1 = Monday). */
+    /**
+     * Appointments of the week, grouped by weekday (1 = Monday). A multi-day
+     * appointment appears on EVERY day it covers, not only its start day:
+     * each column reads it through appointmentDayPresence on its own concrete
+     * date, so the card can show where the day sits inside the range.
+     */
     const appointmentsByDay = useMemo(() => {
-        const groups = new Map<number, WeekAppointment[]>();
+        const groups = new Map<number, DayAppointment[]>();
 
         for (const appointment of appointments) {
-            const start = new Date(appointment.start_time);
-            if (Number.isNaN(start.getTime())) continue;
-
             // An appointment with nobody assigned concerns the whole family, so
             // it stays visible whichever member is being filtered on. Only the
             // ones explicitly assigned to other people are hidden.
@@ -494,17 +547,20 @@ const Planning: React.FC = () => {
                 continue;
             }
 
-            // getDay is 0 on Sunday; the planning counts Monday as 1.
-            const day = start.getDay() || 7;
-            groups.set(day, [...(groups.get(day) || []), appointment]);
+            orderedDays.forEach((day, index) => {
+                const dayIso = format(addDays(weekStart, index), 'yyyy-MM-dd');
+                const presence = appointmentDayPresence(appointment, dayIso);
+                if (!presence) return;
+                groups.set(day.value, [...(groups.get(day.value) || []), { appointment, presence }]);
+            });
         }
 
         for (const list of groups.values()) {
-            list.sort((a, b) => a.start_time.localeCompare(b.start_time));
+            list.sort((a, b) => a.appointment.start_time.localeCompare(b.appointment.start_time));
         }
 
         return groups;
-    }, [appointments, selectedMemberId]);
+    }, [appointments, selectedMemberId, orderedDays, weekStart]);
 
     const entryTypeBadge = (type: PlanningEntry['schedule_type']) => {
         if (type === 'work') {
@@ -557,6 +613,11 @@ const Planning: React.FC = () => {
                     {error}
                 </div>
             ) : null}
+            {holidayState.error ? (
+                <div role="alert" className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                    {t('holidays:error')}
+                </div>
+            ) : null}
             {notice ? (
                 <div className="rounded-input border border-primary/30 bg-primary-soft px-4 py-3 text-caption text-primary">
                     {notice}
@@ -570,17 +631,30 @@ const Planning: React.FC = () => {
                         {t('planning:subtitle')}
                     </p>
                 </div>
-                <Button
-                    onClick={() => {
-                        setError('');
-                        setNotice('');
-                        resetForm(1);
-                        setDialogOpen(true);
-                    }}
-                >
-                    <Plus className="mr-2 h-4 w-4" />
-                    {t('planning:newEntry')}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                    {/* Children open the same dialog: HolidaySettings itself
+                        falls back to a read-only list for them. */}
+                    <Button
+                        variant="secondary"
+                        className="min-h-11"
+                        onClick={() => setHolidaySettingsOpen(true)}
+                    >
+                        <Palmtree className="mr-2 h-4 w-4" />
+                        {t('holidays:manage')}
+                    </Button>
+                    <Button
+                        className="min-h-11"
+                        onClick={() => {
+                            setError('');
+                            setNotice('');
+                            resetForm(1);
+                            setDialogOpen(true);
+                        }}
+                    >
+                        <Plus className="mr-2 h-4 w-4" />
+                        {t('planning:newEntry')}
+                    </Button>
+                </div>
             </div>
 
             <Card>
@@ -633,10 +707,25 @@ const Planning: React.FC = () => {
             <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr))' }}>
                 {orderedDays.map((day, index) => {
                     const dateForHeader = addDays(weekStart, index);
-                    const dayEntries = visibleEntries.filter((entry) => entry.day_of_week === day.value);
                     // The concrete date this column stands for, used to tell a
-                    // skipped occurrence from the series it belongs to.
+                    // skipped occurrence from the series it belongs to, and to
+                    // read the holiday ranges that apply to this day.
                     const dayIso = format(dateForHeader, 'yyyy-MM-dd');
+                    // Entries whose holiday scope excludes this day are absent;
+                    // suspended ones stay visible, dimmed and labelled, like a
+                    // manually skipped occurrence.
+                    const dayEntries = visibleEntries
+                        .filter((entry) => entry.day_of_week === day.value)
+                        .map((entry) => ({
+                            entry,
+                            // Until the requested years have loaded (or after a
+                            // first-load error), keep the legacy unfiltered
+                            // behaviour rather than inventing holiday states.
+                            holidayState: holidayState.ready
+                                ? getPlanningEntryHolidayState(entry, dayIso, publicHolidays, schoolHolidays)
+                                : 'active',
+                        }))
+                        .filter((item) => item.holidayState !== 'outside-scope');
                     const dayAppointments = appointmentsByDay.get(day.value) || [];
                     return (
                         <Card key={day.value} hover={false} className="sm:min-h-[220px]">
@@ -652,11 +741,18 @@ const Planning: React.FC = () => {
                                         variant="ghost"
                                         size="sm"
                                         onClick={() => handleAddForDay(day.value)}
-                                        className="h-8 px-2"
+                                        className="min-h-11 min-w-11 px-2"
                                     >
                                         <Plus className="h-3.5 w-3.5" />
                                     </Button>
                                 </div>
+                                <HolidayDayBadges
+                                    date={dayIso}
+                                    publicHolidays={publicHolidays}
+                                    schoolHolidays={schoolHolidays}
+                                    showNames={false}
+                                    className="mt-1.5"
+                                />
                             </CardHeader>
                             <CardContent className="space-y-2 pt-0">
                                 {dayEntries.length === 0 && dayAppointments.length === 0 ? (
@@ -668,13 +764,17 @@ const Planning: React.FC = () => {
                                         {t('planning:add')}
                                     </button>
                                 ) : (
-                                    dayEntries.map((entry) => {
+                                    dayEntries.map(({ entry, holidayState }) => {
                                         const typeMeta = entryTypeBadge(entry.schedule_type);
                                         const TypeIcon = typeMeta.icon;
                                         // A weekly entry can be called off for this date alone. A one-off
                                         // has nothing to subtract from, so it is deleted instead.
                                         const isSeries = !entry.specific_date;
                                         const skipped = (entry.excluded_dates || []).includes(dayIso);
+                                        // Holiday rules suspend an entry without touching the series:
+                                        // same dimmed, struck-through look as a skipped occurrence.
+                                        const suspended = holidayState === 'suspended-school' || holidayState === 'suspended-public';
+                                        const dimmed = skipped || suspended;
                                         const people = entry.participants?.length
                                             ? entry.participants
                                             : [{
@@ -686,12 +786,12 @@ const Planning: React.FC = () => {
                                         return (
                                             <div
                                                 key={entry.id}
-                                                className={`overflow-hidden rounded-input border border-border bg-card shadow-surface ${skipped ? 'opacity-45' : ''}`}
+                                                className={`overflow-hidden rounded-input border border-border bg-card shadow-surface ${dimmed ? 'opacity-45' : ''}`}
                                                 style={{ borderLeftColor: entry.family_member_color, borderLeftWidth: 3 }}
                                             >
                                                 <div className="p-2.5">
                                                     {/* Time */}
-                                                    <p className={`flex items-center gap-1 whitespace-nowrap text-micro font-semibold leading-tight text-foreground ${skipped ? 'line-through' : ''}`}>
+                                                    <p className={`flex items-center gap-1 whitespace-nowrap text-micro font-semibold leading-tight text-foreground ${dimmed ? 'line-through' : ''}`}>
                                                         {entry.specific_date
                                                             ? <Pin className="h-3 w-3 flex-shrink-0 text-amber-500" />
                                                             : <Repeat className="h-3 w-3 flex-shrink-0 text-muted-foreground/60" />}
@@ -703,10 +803,19 @@ const Planning: React.FC = () => {
                                                         )}
                                                     </p>
                                                     {/* Title */}
-                                                    <p className={`mt-1 break-words text-caption font-medium leading-snug text-foreground ${skipped ? 'line-through' : ''}`}>
+                                                    <p className={`mt-1 break-words text-caption font-medium leading-snug text-foreground ${dimmed ? 'line-through' : ''}`}>
                                                         {entry.title}
                                                     </p>
-                                                    {/* Participants, then actions: 32px targets, usable with a finger */}
+                                                    {/* Why the entry is suspended: a neutral label,
+                                                        never color alone. */}
+                                                    {suspended ? (
+                                                        <p className="mt-1 text-micro text-muted-foreground">
+                                                            {holidayState === 'suspended-school'
+                                                                ? t('holidays:suspendedSchool')
+                                                                : t('holidays:suspendedPublic')}
+                                                        </p>
+                                                    ) : null}
+                                                    {/* Participants, then actions: 44px targets, usable with a finger */}
                                                     {/* Who, in full; the buttons go under the names
                                                         when a narrow column has no room for both. */}
                                                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-1">
@@ -734,7 +843,7 @@ const Planning: React.FC = () => {
                                                                     type="button"
                                                                     title={skipped ? t('planning:occurrence.restore') : t('planning:occurrence.skip')}
                                                                     aria-label={skipped ? t('planning:occurrence.restore') : t('planning:occurrence.skip')}
-                                                                    className="flex h-8 w-8 items-center justify-center rounded-input text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                                                                    className="flex min-h-11 min-w-11 items-center justify-center rounded-input text-muted-foreground hover:bg-surface-2 hover:text-foreground"
                                                                     onClick={() => toggleOccurrence(entry, dayIso, skipped)}
                                                                 >
                                                                     {skipped
@@ -746,7 +855,7 @@ const Planning: React.FC = () => {
                                                                 type="button"
                                                                 title={t('common:actions.edit')}
                                                                 aria-label={t('common:actions.edit')}
-                                                                className="flex h-8 w-8 items-center justify-center rounded-input text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                                                                className="flex min-h-11 min-w-11 items-center justify-center rounded-input text-muted-foreground hover:bg-surface-2 hover:text-foreground"
                                                                 onClick={() => handleEdit(entry)}
                                                             >
                                                                 <Edit2 className="h-3.5 w-3.5" />
@@ -755,7 +864,7 @@ const Planning: React.FC = () => {
                                                                 type="button"
                                                                 title={t('common:actions.delete')}
                                                                 aria-label={t('common:actions.delete')}
-                                                                className="flex h-8 w-8 items-center justify-center rounded-input text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                                                className="flex min-h-11 min-w-11 items-center justify-center rounded-input text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                                                                 onClick={() => handleDelete(entry.id)}
                                                             >
                                                                 <Trash2 className="h-3.5 w-3.5" />
@@ -774,34 +883,55 @@ const Planning: React.FC = () => {
                                 {/* Appointments of that day, read-only. Editing them
                                     belongs to the calendar, which owns reminders and
                                     guests; tapping one goes there. */}
-                                {dayAppointments.map((appointment) => (
-                                    <button
-                                        key={appointment.occurrence_id || appointment.id}
-                                        type="button"
-                                        onClick={() => navigate('/calendar')}
-                                        title={t('planning:appointments.openCalendar')}
-                                        className="w-full overflow-hidden rounded-input border border-dashed border-border bg-surface-2/40 p-2.5 text-left hover:border-primary"
-                                    >
-                                        <div className="flex items-center gap-1">
-                                            <CalendarClock className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
-                                            {/* A whole day, a birthday among them, has no hour to show. */}
-                                            {!appointment.is_all_day && (
-                                                <p className="text-micro font-semibold leading-tight text-foreground">
-                                                    {formatTime(appointment.start_time)}
+                                {dayAppointments.map(({ appointment, presence }) => {
+                                    const multiDay = presence.totalDays > 1;
+                                    const endDay = naiveDay(appointment.end_time || appointment.start_time);
+                                    return (
+                                        <button
+                                            key={appointment.occurrence_id || appointment.id}
+                                            type="button"
+                                            onClick={() => navigate('/calendar')}
+                                            title={t('planning:appointments.openCalendar')}
+                                            className="w-full overflow-hidden rounded-input border border-dashed border-border bg-surface-2/40 p-2.5 text-left hover:border-primary"
+                                        >
+                                            {appointment.is_all_day || multiDay ? (
+                                                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                                                    {t('holidays:allDay')}
                                                 </p>
-                                            )}
-                                            <span className="ml-auto text-[10px] uppercase tracking-wide text-muted-foreground">
-                                                {t('planning:appointments.badge')}
-                                            </span>
-                                        </div>
-                                        <p className="mt-1 break-words text-caption font-medium leading-snug text-foreground">
-                                            {appointment.title}
-                                        </p>
-                                        {appointment.location ? (
-                                            <p className="mt-0.5 break-words text-micro text-muted-foreground">{appointment.location}</p>
-                                        ) : null}
-                                    </button>
-                                ))}
+                                            ) : null}
+                                            <div className="flex items-center gap-1">
+                                                <CalendarClock className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
+                                                {/* A whole day, a birthday among them, has no hour to show. */}
+                                                {!appointment.is_all_day && (
+                                                    <p className="text-micro font-semibold leading-tight text-foreground">
+                                                        {formatTime(appointment.start_time)}
+                                                    </p>
+                                                )}
+                                                <span className="ml-auto text-[10px] uppercase tracking-wide text-muted-foreground">
+                                                    {t('planning:appointments.badge')}
+                                                </span>
+                                            </div>
+                                            <p className="mt-1 break-words text-caption font-medium leading-snug text-foreground">
+                                                {appointment.title}
+                                            </p>
+                                            {multiDay && presence.dayIndex === 1 && endDay ? (
+                                                <p className="mt-0.5 text-micro text-foreground">
+                                                    {t('holidays:multiDayUntil', {
+                                                        date: format(new Date(`${endDay}T12:00:00`), 'd MMM', { locale: dateLocale() }),
+                                                    })}
+                                                </p>
+                                            ) : null}
+                                            {multiDay && presence.dayIndex > 1 ? (
+                                                <p className="mt-0.5 text-micro text-muted-foreground">
+                                                    {t('holidays:multiDaySuite', { day: presence.dayIndex, total: presence.totalDays })}
+                                                </p>
+                                            ) : null}
+                                            {appointment.location ? (
+                                                <p className="mt-0.5 break-words text-micro text-muted-foreground">{appointment.location}</p>
+                                            ) : null}
+                                        </button>
+                                    );
+                                })}
                             </CardContent>
                         </Card>
                     );
@@ -947,6 +1077,43 @@ const Planning: React.FC = () => {
                         </div>
                     </div>
 
+                    <div>
+                        <label className="mb-1.5 block text-label font-medium text-foreground">{t('holidays:title')}</label>
+                        {/* Same pill pattern as the participant and day pickers;
+                            exactly one scope applies at a time. */}
+                        <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('holidays:title')}>
+                            {HOLIDAY_SCOPES.map((scope) => {
+                                const selected = formData.holiday_scope === scope.value;
+                                return (
+                                    <button
+                                        key={scope.value}
+                                        type="button"
+                                        aria-pressed={selected}
+                                        onClick={() => setFormData((prev) => ({ ...prev, holiday_scope: scope.value }))}
+                                        className={`min-h-11 rounded-pill border px-3 py-1.5 text-caption transition-colors ${
+                                            selected
+                                                ? 'border-primary bg-primary-soft text-primary'
+                                                : 'border-border bg-card text-muted-foreground hover:border-border-strong'
+                                        }`}
+                                    >
+                                        {t(scope.labelKey)}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        {/* Independent of the scope trio: it applies whatever
+                            the scope above says. */}
+                        <label className="mt-2 flex min-h-11 items-start gap-2 rounded-input border border-border bg-surface-2/50 px-3 py-2 text-caption text-muted-foreground">
+                            <input
+                                type="checkbox"
+                                checked={formData.skip_public_holidays}
+                                onChange={(e) => setFormData((prev) => ({ ...prev, skip_public_holidays: e.target.checked }))}
+                                className="mt-0.5 h-4 w-4 rounded border-border"
+                            />
+                            <span>{t('holidays:skipPublicHolidays')}</span>
+                        </label>
+                    </div>
+
                     <label className="flex items-start gap-2 rounded-input border border-border bg-surface-2/50 px-3 py-2 text-caption text-muted-foreground">
                         <input
                             type="checkbox"
@@ -1002,6 +1169,17 @@ const Planning: React.FC = () => {
                     </div>
                 </form>
             </Dialog>
+
+            <HolidaySettings
+                open={holidaySettingsOpen}
+                onOpenChange={setHolidaySettingsOpen}
+                holidayState={holidayState}
+                onChanged={async () => {
+                    // A zone, import or range change re-reads both the entries
+                    // and the holiday ranges the grid is filtered with.
+                    await Promise.all([loadEntries(weekStart), holidayState.reload()]);
+                }}
+            />
         </div>
     );
 };

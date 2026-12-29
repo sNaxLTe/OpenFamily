@@ -5,7 +5,7 @@ import {
     Calendar, UtensilsCrossed, CheckSquare, Users, Maximize2, Minimize2, X, MapPin,
     Settings as SettingsIcon, ShoppingCart, Check, Undo2, Search, StickyNote,
     Sun, Moon, CloudSun, CloudMoon, Cloud, CloudFog, CloudDrizzle, CloudRain, CloudSnow, CloudLightning,
-    ChevronUp, ChevronDown,
+    ChevronUp, ChevronDown, CornerDownRight,
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useHistoryAwareOverlay } from '../lib/useHistoryAwareOverlay';
@@ -20,13 +20,22 @@ import FamilyNotes, { type FamilyNote } from '../components/app/FamilyNotes';
 import KioskScreensaver, { type ScreensaverStyle } from '../components/app/KioskScreensaver';
 import LocationLink from '../components/app/LocationLink';
 import { loadKioskConfig, saveKioskConfig, moveSection, type KioskConfig, type KioskSectionKey } from '../lib/kioskSections';
-import { KIOSK_SCOPES, groupByDay, scopeApiRange, taskInScope } from '../lib/kioskScope';
+import { KIOSK_SCOPES, groupByDay, scopeApiRange, taskInScope, type DayGroup } from '../lib/kioskScope';
 import { planningMembers } from '../lib/planningMembers';
 import { appointmentVisible, firstName, planningEntryVisible, taskVisible, toggleMember } from '../lib/kioskMembers';
 import { freshnessInfo } from '../lib/kioskFreshness';
+import { useHolidays } from '../hooks/useHolidays';
+import { HolidayBanner, HolidayDayBadges } from '../components/app/HolidayDayBadges';
+import {
+    addNaiveDays,
+    appointmentDayPresence,
+    getPlanningEntryHolidayState,
+    naiveDay,
+    type AppointmentDayPresence,
+} from '../lib/holidays';
 
 interface Member { id: string; name: string; color: string }
-interface Appointment { id: string; occurrence_id?: string; title: string; start_time: string; end_time?: string; location?: string; color?: string; family_member_ids?: string[]; family_members_data?: Member[] }
+interface Appointment { id: string; occurrence_id?: string; title: string; start_time: string; end_time?: string; location?: string; color?: string; is_all_day?: boolean; family_member_ids?: string[]; family_members_data?: Member[] }
 interface Task { id: string; title: string; is_completed: boolean; priority?: string; due_date?: string; points?: number; assigned_to?: string[]; assigned_to_members?: Member[] }
 interface MealPlan { id: string; date: string; meal_type: string; custom_meal?: string; recipe?: { name: string } }
 interface PlanningEntry {
@@ -41,6 +50,14 @@ interface PlanningEntry {
     start_time: string;
     end_time: string;
     location?: string;
+    /** Lot V: date précise d'une entrée ponctuelle ; null/absent = hebdo. */
+    specific_date?: string | null;
+    /** Lot V: dates 'YYYY-MM-DD' où l'occurrence hebdo est annulée. */
+    excluded_dates?: string[];
+    /** Lot V: portée vacances ('always' | 'holidays_only' | 'term_only'). */
+    holiday_scope?: string | null;
+    /** Lot V: true = suspendu les jours fériés. */
+    skip_public_holidays?: boolean | null;
 }
 
 
@@ -66,6 +83,24 @@ const hhmm = (iso: string) => formatTime(iso);
 const isOverdue = (task: Task): boolean => {
     if (!task.due_date || task.is_completed) return false;
     return task.due_date.slice(0, 10) < ymd(new Date());
+};
+
+/** Lot V: un item de groupe rdv = le rdv + sa présence sur le jour du groupe. */
+interface AppointmentGroupItem {
+    appointment: Appointment;
+    presence: AppointmentDayPresence;
+}
+
+/**
+ * Lot V — une entrée planning a-t-elle lieu ce jour naïf concret ?
+ * Ponctuelle (specific_date renseignée) : uniquement son jour exact.
+ * Hebdo : son jour de semaine, sauf occurrence annulée (excluded_dates).
+ */
+const planningEntryOnDay = (p: PlanningEntry, dayYmd: string, dayOfWeek: number): boolean => {
+    const matches = p.specific_date
+        ? naiveDay(p.specific_date) === dayYmd
+        : p.day_of_week === dayOfWeek;
+    return matches && !(p.excluded_dates ?? []).includes(dayYmd);
 };
 
 // ── Per-device kiosk settings (localStorage — the right scope for a wall display) ──
@@ -224,7 +259,7 @@ const SettingsSwitch: React.FC<{ checked: boolean; onChange: () => void; label: 
 );
 
 const Kiosk: React.FC = () => {
-    const { t, i18n } = useTranslation(['kiosk', 'meals', 'notes', 'common']);
+    const { t, i18n } = useTranslation(['kiosk', 'meals', 'notes', 'common', 'holidays']);
     const { isModuleEnabled, user } = useAuth();
     const { actualTheme } = useTheme();
     const isDark = actualTheme === 'dark';
@@ -536,6 +571,21 @@ const Kiosk: React.FC = () => {
     const apptScope = kioskCfg.scopes.appointments;
     const taskScope = kioskCfg.scopes.tasks;
 
+    // Lot V: vacances/jours fériés de CHAQUE année touchée par la portée rdv
+    // (bornes scopeApiRange), plus demain (« qui est où demain »). Le hook
+    // garde les dernières données visibles pendant les rechargements.
+    const holidayYears = useMemo(() => {
+        const { start, end } = scopeApiRange(apptScope, now);
+        const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+        return [...new Set([
+            Number(start.slice(0, 4)),
+            Number(end.slice(0, 4)),
+            tomorrow.getFullYear(),
+        ])].sort((a, b) => a - b);
+    }, [apptScope, now]);
+    const holidayState = useHolidays(holidayYears);
+    const { publicHolidays, schoolHolidays } = holidayState;
+
     // T4: filtre global membres — liste vide = tout afficher (défaut).
     const memberIds = kioskCfg.members;
     const sortedAppointments = useMemo(
@@ -544,11 +594,26 @@ const Kiosk: React.FC = () => {
             .sort((a, b) => a.start_time.localeCompare(b.start_time)),
         [appointments, memberIds]
     );
-    // Portée today → liste plate (rendu actuel) ; week/month → groupes par jour.
-    const appointmentGroups = useMemo(
-        () => (apptScope === 'today' ? null : groupByDay(sortedAppointments, (a) => a.start_time)),
-        [sortedAppointments, apptScope]
-    );
+    // Portée today → liste plate (rendu actuel) ; week/month → Lot V : un
+    // groupe par jour NAÏF de la portée (bornes scopeApiRange), jours vides
+    // inclus. Un rdv multi-jours apparaît sur chaque jour qu'il couvre, avec
+    // sa présence (appointmentDayPresence) ; l'ordre trié et le filtre
+    // membres T4 de sortedAppointments sont préservés.
+    const appointmentGroups = useMemo(() => {
+        if (apptScope === 'today') return null;
+        const { start, end } = scopeApiRange(apptScope, now);
+        const lastDay = end.slice(0, 10);
+        const groups: DayGroup<AppointmentGroupItem>[] = [];
+        for (let day = start.slice(0, 10); day && day <= lastDay; day = addNaiveDays(day, 1)) {
+            const items: AppointmentGroupItem[] = [];
+            for (const appointment of sortedAppointments) {
+                const presence = appointmentDayPresence(appointment, day);
+                if (presence) items.push({ appointment, presence });
+            }
+            groups.push({ date: day, items });
+        }
+        return groups;
+    }, [sortedAppointments, apptScope, now]);
 
     // Tâches dans la portée (retards toujours inclus) ; today → liste plate,
     // week/month → groupe « En retard » d'abord, puis par jour d'échéance.
@@ -574,21 +639,35 @@ const Kiosk: React.FC = () => {
         () => [...meals].sort((a, b) => MEAL_ORDER.indexOf(a.meal_type) - MEAL_ORDER.indexOf(b.meal_type)),
         [meals]
     );
+    // Lot V: n'apparaissent que les entrées qui ont lieu CE jour concret
+    // (specific_date null ou jour exact, excluded_dates), visibles pour le
+    // filtre membres, et 'active' au regard des vacances (getPlanningEntryHolidayState)
+    // — les suspendues ou hors portée disparaissent. Les tâches et rdv ne
+    // sont PAS filtrés par holiday_scope : ce sont d'autres entités.
     const todayPlanning = useMemo(() => {
-        const day = isoDay(new Date());
+        const today = now;
+        const dayYmd = ymd(today);
+        const day = isoDay(today);
         return planning
-            .filter((p) => p.day_of_week === day && planningEntryVisible(p, memberIds, familyMembers))
+            .filter((p) => planningEntryOnDay(p, dayYmd, day)
+                && planningEntryVisible(p, memberIds, familyMembers)
+                && (!holidayState.ready
+                    || getPlanningEntryHolidayState(p, dayYmd, publicHolidays, schoolHolidays) === 'active'))
             .sort((a, b) => a.start_time.localeCompare(b.start_time));
-    }, [planning, memberIds, familyMembers]);
+    }, [planning, memberIds, familyMembers, publicHolidays, schoolHolidays, holidayState.ready, now]);
     // K3 §4: « Qui est où demain » — même logique pour J+1.
     const tomorrowPlanning = useMemo(() => {
-        const tomorrow = new Date();
+        const tomorrow = new Date(now);
         tomorrow.setDate(tomorrow.getDate() + 1);
+        const dayYmd = ymd(tomorrow);
         const day = isoDay(tomorrow);
         return planning
-            .filter((p) => p.day_of_week === day && planningEntryVisible(p, memberIds, familyMembers))
+            .filter((p) => planningEntryOnDay(p, dayYmd, day)
+                && planningEntryVisible(p, memberIds, familyMembers)
+                && (!holidayState.ready
+                    || getPlanningEntryHolidayState(p, dayYmd, publicHolidays, schoolHolidays) === 'active'))
             .sort((a, b) => a.start_time.localeCompare(b.start_time));
-    }, [planning, memberIds, familyMembers]);
+    }, [planning, memberIds, familyMembers, publicHolidays, schoolHolidays, holidayState.ready, now]);
     // Keep the fridge glanceable: hide pending-dismissed notes, cap at the 6 most recent
     const visibleNotes = useMemo(
         () => notes.filter((n) => !dismissedNotes.some((d) => d.id === n.id)).slice(0, 6),
@@ -602,6 +681,10 @@ const Kiosk: React.FC = () => {
     // T4: fraîcheur dérivée du dernier contact réussi (WS/poll) ; `now`
     // ticke chaque minute, donc le marqueur vieillit tout seul à l'écran.
     const freshness = freshnessInfo(lastSuccessAt, now.getTime());
+    // Lot V: jours naïfs concrets des bandeaux vacances (dérivés de l'horloge
+    // `now`, rafraîchie chaque minute — justes après minuit).
+    const todayYmd = ymd(now);
+    const tomorrowYmd = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
 
     const mealLabel = (v: string) => t(`meals:mealTypes.${v}`, { defaultValue: v });
 
@@ -636,8 +719,12 @@ const Kiosk: React.FC = () => {
             };
 
             {/* Ligne rdv (tuile) — partagée entre portée jour (liste plate) et
-                semaine/mois (groupes par jour). */}
-            const appointmentRow = (a: Appointment) => {
+                semaine/mois (groupes par jour). Lot V: `presence` optionnelle =
+                présence du rdv sur le jour du groupe ; au-delà d'un jour, le
+                premier jour annonce la fin inclusive, les suivants une suite
+                atténuée avec marqueur de continuation (forme, pas couleur seule).
+                Un rdv d'un seul jour garde son rendu actuel, à l'identique. */}
+            const appointmentRow = (a: Appointment, presence?: AppointmentDayPresence) => {
                 // H2 round 1: couleur DU MEMBRE, repli couleur du rdv.
                 const aptColor = resolveEventColor({
                     color: a.color || DEFAULT_EVENT_COLOR,
@@ -645,13 +732,41 @@ const Kiosk: React.FC = () => {
                     memberIds: a.family_member_ids ?? a.family_members_data?.map((m) => m.id) ?? [],
                     members: a.family_members_data ?? [],
                 });
+                const totalDays = presence?.totalDays ?? 1;
+                const dayIndex = presence?.dayIndex ?? 1;
+                const multiDay = totalDays > 1;
+                const continuation = multiDay && dayIndex > 1;
+                // Dernier jour INCLUS d'un rdv multi-jours (jour naïf local).
+                const endDay = multiDay ? addNaiveDays(naiveDay(a.start_time), totalDays - 1) : '';
                 return (
                     <div key={a.occurrence_id || a.id} className="grid grid-cols-[clamp(90px,10vw,130px)_1fr] items-baseline gap-4 py-3">
                         <div className="font-serif text-[clamp(1.6rem,3vw,2.4rem)] font-bold tabular-nums text-foreground">
-                            {hhmm(a.start_time)}
+                            {continuation ? (
+                                // Jour 2+ : l'heure de début d'origine tromperait —
+                                // un marqueur de FORME dit que le rdv continue.
+                                <CornerDownRight className="h-8 w-8 text-muted-foreground" aria-hidden="true" />
+                            ) : (
+                                hhmm(a.start_time)
+                            )}
                         </div>
                         <div className="min-w-0">
                             <p className="truncate text-[clamp(1.25rem,2.4vw,2rem)] font-semibold">{a.title}</p>
+                            {multiDay && !continuation && endDay !== '' && (
+                                <p className="mt-1 text-caption font-medium">
+                                    {t('holidays:multiDayUntil', {
+                                        date: format(new Date(`${endDay}T12:00:00`), 'd MMM', { locale: dateLocale() }),
+                                    })}
+                                </p>
+                            )}
+                            {continuation && (
+                                <p className="mt-1 flex items-center gap-1.5 text-caption text-muted-foreground">
+                                    <CornerDownRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                    {t('holidays:multiDaySuite', { day: dayIndex, total: totalDays })}
+                                </p>
+                            )}
+                            {multiDay && a.is_all_day && (
+                                <p className="mt-1 text-caption text-muted-foreground">{t('holidays:allDay')}</p>
+                            )}
                             <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-body text-muted-foreground">
                                 {a.location && <LocationLink address={a.location} />}
                                 {(a.family_members_data || []).map((m) => (
@@ -721,12 +836,20 @@ const Kiosk: React.FC = () => {
                 </li>
             ));
 
-            {/* Planning d'un jour donné (multi-membres via planningMembers). */}
-            const planningSection = (entries: PlanningEntry[], titleKey: string) => (
+            {/* Planning d'un jour donné (multi-membres via planningMembers).
+                Lot V: bandeau vacances/férié du jour concret en tête de section
+                (texte seul, pas de fond — écran e-ink). */}
+            const planningSection = (entries: PlanningEntry[], titleKey: string, date: string) => (
                 <section className={panelClass}>
                     <h2 className="mb-4 flex items-center gap-2.5 font-serif text-h2">
                         <Users className="h-6 w-6 text-primary" /> {t(titleKey)}
                     </h2>
+                    <HolidayBanner
+                        date={date}
+                        publicHolidays={publicHolidays}
+                        schoolHolidays={schoolHolidays}
+                        className="mb-4"
+                    />
                     {entries.length === 0 ? (
                         <p className="py-4 text-center text-body text-muted-foreground">{t('kiosk:empty.whereabouts')}</p>
                     ) : (
@@ -762,22 +885,46 @@ const Kiosk: React.FC = () => {
                         <h2 className="mb-4 flex items-center gap-3 font-serif text-h1">
                             <Calendar className="h-7 w-7 text-primary" /> {t(`kiosk:scheduleScope.${apptScope}`)}
                         </h2>
-                        {sortedAppointments.length === 0 ? (
-                            <p className="py-10 text-center text-h2 text-muted-foreground">{t('kiosk:empty.appointments')}</p>
-                        ) : appointmentGroups ? (
-                            // Portée semaine/mois : regroupé par jour, en-têtes de date.
+                        {/* Lot V: bandeau vacances/férié du jour (texte seul, pas de fond). */}
+                        <HolidayBanner
+                            date={todayYmd}
+                            publicHolidays={publicHolidays}
+                            schoolHolidays={schoolHolidays}
+                            className="mb-4"
+                        />
+                        {appointmentGroups ? (
+                            // Portée semaine/mois : CHAQUE jour naïf de la portée,
+                            // jours vides inclus (holidays:emptyDay explicite).
                             <div className="space-y-5">
                                 {appointmentGroups.map((g) => (
                                     <div key={g.date}>
                                         <h3 className="mb-2 text-caption font-semibold uppercase tracking-wide text-muted-foreground capitalize">
                                             {dayHeader(g.date)}
                                         </h3>
-                                        <div className="divide-y divide-border">{g.items.map(appointmentRow)}</div>
+                                        {/* Lot V: pastilles vacances/férié sous l'en-tête du jour. */}
+                                        <HolidayDayBadges
+                                            date={g.date}
+                                            publicHolidays={publicHolidays}
+                                            schoolHolidays={schoolHolidays}
+                                            showNames={false}
+                                            className="mb-2"
+                                        />
+                                        {g.items.length === 0 ? (
+                                            <p className="py-2 text-body text-muted-foreground">
+                                                {g.date === todayYmd ? t('holidays:emptyDay') : t('holidays:emptyDayFuture')}
+                                            </p>
+                                        ) : (
+                                            <div className="divide-y divide-border">
+                                                {g.items.map((item) => appointmentRow(item.appointment, item.presence))}
+                                            </div>
+                                        )}
                                     </div>
                                 ))}
                             </div>
+                        ) : sortedAppointments.length === 0 ? (
+                            <p className="py-10 text-center text-h2 text-muted-foreground">{t('kiosk:empty.appointments')}</p>
                         ) : (
-                            <div className="divide-y divide-border">{sortedAppointments.map(appointmentRow)}</div>
+                            <div className="divide-y divide-border">{sortedAppointments.map((a) => appointmentRow(a))}</div>
                         )}
                     </section>
                 ),
@@ -836,8 +983,8 @@ const Kiosk: React.FC = () => {
                         )}
                     </section>
                 ),
-                planning: planningSection(todayPlanning, 'kiosk:whereabouts'),
-                planningTomorrow: planningSection(tomorrowPlanning, 'kiosk:whereaboutsTomorrow'),
+                planning: planningSection(todayPlanning, 'kiosk:whereabouts', todayYmd),
+                planningTomorrow: planningSection(tomorrowPlanning, 'kiosk:whereaboutsTomorrow', tomorrowYmd),
                 shopping: (
                     <section className={panelClass}>
                         <h2 className="mb-3 flex items-center gap-2.5 font-serif text-h2">
@@ -988,6 +1135,12 @@ const Kiosk: React.FC = () => {
                     </Link>
                 </div>
             </header>
+
+            {holidayState.error ? (
+                <p role="alert" className="mx-6 mt-4 rounded-input border border-danger/30 bg-card px-4 py-3 text-caption text-danger lg:mx-10">
+                    {t('holidays:error')}
+                </p>
+            ) : null}
 
             <main className={cn(
                 'grid grid-cols-1 gap-4 px-6 pb-6 pt-4 lg:px-10',

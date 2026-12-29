@@ -24,4 +24,42 @@ export const forkMigrations: readonly Migration[] = [
             'CREATE INDEX IF NOT EXISTS idx_recipe_sync_deletions_user ON recipe_sync_deletions(user_id, source)',
         ],
     },
+    {
+        // Lot V: weekly planning entries can be suspended during school
+        // holidays and/or public holidays. Defaults preserve the exact current
+        // behaviour for every existing row and for older clients.
+        id: 'snax/0002-planning-holiday-scope',
+        statements: [
+            `ALTER TABLE schedule_entries
+             ADD COLUMN IF NOT EXISTS holiday_scope VARCHAR(16) NOT NULL DEFAULT 'always'
+             CHECK (holiday_scope IN ('always', 'term_only', 'holidays_only'))`,
+            `ALTER TABLE schedule_entries
+             ADD COLUMN IF NOT EXISTS skip_public_holidays BOOLEAN NOT NULL DEFAULT false`,
+        ],
+    },
+    {
+        // Lot V: family-scoped school holiday ranges and the family's school
+        // zone. Manual ranges and official imports share this table; the
+        // unique key makes repeated imports idempotent without deleting manual
+        // entries. Dates are inclusive naive calendar days.
+        id: 'snax/0003-school-holidays',
+        statements: [
+            `CREATE TABLE IF NOT EXISTS school_holidays (
+                id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                start_date DATE NOT NULL,
+                end_date DATE NOT NULL,
+                label VARCHAR(255) NOT NULL,
+                zone VARCHAR(1) NOT NULL CHECK (zone IN ('A', 'B', 'C')),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                CONSTRAINT school_holidays_dates_check CHECK (end_date >= start_date),
+                CONSTRAINT school_holidays_unique UNIQUE (user_id, start_date, end_date, label, zone)
+            )`,
+            `CREATE INDEX IF NOT EXISTS idx_school_holidays_user_dates
+             ON school_holidays(user_id, zone, start_date, end_date)`,
+            `ALTER TABLE users
+             ADD COLUMN IF NOT EXISTS school_zone VARCHAR(1) NOT NULL DEFAULT 'B'
+             CHECK (school_zone IN ('A', 'B', 'C'))`,
+        ],
+    },
 ];

@@ -33,6 +33,11 @@ export const FAMILY_TABLES: ReadonlyArray<{ table: string; column: string }> = [
     { table: 'calendar_subscriptions', column: 'user_id' },
     { table: 'schedule_entries', column: 'user_id' },
     { table: 'recipes', column: 'user_id' },
+    // Sync deletion tombstones (snax/0001, lot M) follow the recipes: left
+    // with the former owner, a resync by the new owner would resurrect the
+    // deleted recipes. The new owner's own tombstones are deleted first, so
+    // UNIQUE (user_id, source, name) cannot clash during the re-keying.
+    { table: 'recipe_sync_deletions', column: 'user_id' },
     { table: 'meal_plans', column: 'user_id' },
     { table: 'budget_entries', column: 'user_id' },
     { table: 'budget_limits', column: 'user_id' },

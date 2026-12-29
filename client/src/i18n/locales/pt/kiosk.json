@@ -78,5 +78,15 @@
     "month": "Tarefas deste mês"
   },
   "todayGroup": "Hoje",
-  "whereaboutsTomorrow": "Quem está onde amanhã"
+  "whereaboutsTomorrow": "Quem está onde amanhã",
+  "freshness": {
+    "justNow": "atualizado · agora mesmo",
+    "fresh": "atualizado · há {{minutes}} min",
+    "stale": "última atualização há {{minutes}} min"
+  },
+  "members": {
+    "title": "Filtrar por membro",
+    "hint": "Só são mostrados os compromissos, tarefas e horários dos membros selecionados. Nenhum membro selecionado = mostrar tudo.",
+    "toggle": "Mostrar itens de {{name}}"
+  }
 }

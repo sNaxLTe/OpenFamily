@@ -122,6 +122,8 @@
     "repeatUntilInvalid": "La data de finalització no pot ser anterior a la data d'inici.",
     "editRecurrenceType": "Per canviar entre un moviment puntual i un de recurrent, suprimeix aquest moviment i torna’l a afegir.",
     "generic": "S'ha produït un error, torna-ho a provar.",
+    "restoreEntry": "No s'ha pogut restaurar aquest moviment.",
+    "restoreLimit": "No s'ha pogut restaurar aquest límit.",
     "fieldsRequired": "Categoria, import i data són obligatoris.",
     "paperlessIdInvalid": "ID de document de Paperless no vàlid.",
     "reminderInvalid": "El recordatori ha de ser un nombre de dies entre 0 i 365.",
@@ -201,6 +203,12 @@
       "summaryDelta": "Variació respecte el saldo actual",
       "loading": "Calculant la projecció…",
       "error": "Projecció no disponible."
+    },
+    "drilldown": {
+      "hint": "Toca un mes o una categoria per obrir-lo a l'Explorador.",
+      "monthsLabel": "Explora un mes",
+      "exploreCategory": "Explora {{category}} a l'Explorador",
+      "explore": "Explora"
     }
   },
   "reminders": {
@@ -270,7 +278,8 @@
       "count": "Nre.",
       "average": "Mitj.",
       "recurring": "Rec."
-    }
+    },
+    "prefilled": "Filtres emplenats des de la vista anual."
   },
   "paperless": {
     "fromPaperless": "Des de Paperless",

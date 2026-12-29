@@ -78,6 +78,7 @@
     "applyTemplateFailed": "无法应用此模板。",
     "selectTemplateDelete": "请选择要删除的模板。",
     "deleteTemplateFailed": "无法删除此模板。",
+    "restoreItem": "无法恢复此项目。",
     "updateFailed": "无法更新该商品"
   },
   "quantity": {
@@ -115,6 +116,7 @@
       "saveItem": "无法移动此商品。"
     }
   },
+  "itemDeleted": "项目已删除",
   "confirmDeleteItem": "删除此条目？",
   "confirmClearChecked": "清空所有已勾选？",
   "item": {

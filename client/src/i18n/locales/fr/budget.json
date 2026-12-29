@@ -122,6 +122,8 @@
     "repeatUntilInvalid": "La date de fin ne peut pas précéder la date de début.",
     "editRecurrenceType": "Pour passer d’une écriture ponctuelle à récurrente (ou inversement), supprimez-la puis ajoutez-la de nouveau.",
     "generic": "Une erreur est survenue, veuillez réessayer.",
+    "restoreEntry": "Impossible de restaurer cette entrée.",
+    "restoreLimit": "Impossible de restaurer ce plafond.",
     "fieldsRequired": "Catégorie, montant et date sont requis.",
     "paperlessIdInvalid": "Identifiant de document Paperless invalide.",
     "reminderInvalid": "Le rappel doit être un nombre de jours entre 0 et 365.",
@@ -201,6 +203,12 @@
       "summaryDelta": "Variation vs solde actuel",
       "loading": "Calcul de la projection…",
       "error": "Projection indisponible."
+    },
+    "drilldown": {
+      "hint": "Touchez un mois ou une catégorie pour l'ouvrir dans l'Explorateur.",
+      "monthsLabel": "Explorer un mois",
+      "exploreCategory": "Explorer {{category}} dans l'Explorateur",
+      "explore": "Explorer"
     }
   },
   "reminders": {
@@ -270,7 +278,8 @@
       "count": "Nbr",
       "average": "Moy",
       "recurring": "Récur"
-    }
+    },
+    "prefilled": "Filtres préremplis depuis la vue annuelle."
   },
   "paperless": {
     "fromPaperless": "Depuis Paperless",

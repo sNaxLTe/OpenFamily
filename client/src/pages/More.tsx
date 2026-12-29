@@ -20,6 +20,7 @@ import {
 // Each section has a colour of its own, like the apps of a phone's home screen:
 // the eye finds "Budget" by its green before it reads the word.
 const TINTS: Record<string, string> = {
+    '/my-day': 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300',
     '/posts': 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300',
     '/rewards': 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300',
     '/planning': 'bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-300',

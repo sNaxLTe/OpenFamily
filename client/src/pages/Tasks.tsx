@@ -13,6 +13,16 @@ import { format, parseISO } from 'date-fns';
 import { dateLocale } from '../i18n/format';
 import { cn } from '../lib/utils';
 import { friendlyApiError } from '../lib/friendlyError';
+import {
+    memberFilterPillStyle,
+    readTaskMemberFilter,
+    taskMatchesMemberFilter,
+    toggleMemberFilter,
+    UNASSIGNED_MEMBER_FILTER,
+    writeTaskMemberFilter,
+} from '../lib/taskMemberFilter';
+import { deleteWithUndo } from '../lib/undoDelete';
+import { canUndoTaskDeletion } from '../lib/taskUndo';
 
 interface Task {
     id: string;
@@ -52,12 +62,11 @@ interface FamilyMember {
 interface TaskFilters {
     priority: string;
     status: string;
-    member: string;
     frequency: string;
     category: string;
 }
 
-const DEFAULT_FILTERS: TaskFilters = { priority: '', status: 'all', member: '', frequency: '', category: '' };
+const DEFAULT_FILTERS: TaskFilters = { priority: '', status: 'all', frequency: '', category: '' };
 /** Filter value for tasks without a category. */
 const NO_CATEGORY = '__none__';
 
@@ -124,7 +133,6 @@ function readSavedFilters(userId: string | undefined): TaskFilters | null {
         return {
             priority: typeof saved.priority === 'string' ? saved.priority : '',
             status: ['all', 'pending', 'completed'].includes(saved.status as string) ? saved.status as string : 'all',
-            member: typeof saved.member === 'string' ? saved.member : '',
             frequency: typeof saved.frequency === 'string' ? saved.frequency : '',
             category: typeof saved.category === 'string' ? saved.category : '',
         };
@@ -202,11 +210,10 @@ const Tasks: React.FC = () => {
     const savedFilters = useRef(readSavedFilters(user?.id)).current;
     const [filterPriority, setFilterPriority] = useState<string>(savedFilters?.priority ?? DEFAULT_FILTERS.priority);
     const [filterStatus, setFilterStatus] = useState<string>(savedFilters?.status ?? DEFAULT_FILTERS.status);
-    const [filterMember, setFilterMember] = useState<string>(savedFilters?.member ?? DEFAULT_FILTERS.member);
     const [filterFrequency, setFilterFrequency] = useState<string>(savedFilters?.frequency ?? DEFAULT_FILTERS.frequency);
     const [filterCategory, setFilterCategory] = useState<string>(savedFilters?.category ?? DEFAULT_FILTERS.category);
-    // A child account with no saved choice yet starts on its own member profile.
-    const memberDefaulted = useRef(savedFilters !== null);
+    const savedMemberIds = useRef(readTaskMemberFilter(localStorage, user?.id)).current;
+    const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>(savedMemberIds);
     const [error, setError] = useState('');
 
     // Form state
@@ -259,6 +266,17 @@ const Tasks: React.FC = () => {
         }, 100);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [searchParams, setSearchParams, isParent]);
+
+    // Existing detail dialog deep link: /tasks?edit=<id> opens the same editor,
+    // then purges the param so back/refresh never reopens it unexpectedly.
+    useEffect(() => {
+        const editId = searchParams.get('edit');
+        if (!editId || tasks.length === 0) return;
+        const task = tasks.find((item) => item.id === editId);
+        setSearchParams({}, { replace: true });
+        if (task) handleEdit(task);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [searchParams, setSearchParams, tasks]);
 
     const loadTasks = async () => {
         try {
@@ -410,15 +428,63 @@ const Tasks: React.FC = () => {
         }
     };
 
-    const handleDelete = async (id: string) => {
-        if (!confirm(t('tasks:confirmDelete'))) return;
+    const handleDelete = async (task: Task) => {
+        // T2: undo is restricted to a simple pending one-off without points,
+        // approval/completion history or dedicated reminder. More complex
+        // tasks keep confirm(): re-creating them through public POST+PUT would
+        // be a new completion transition, could award points twice and would
+        // change the task_id used by reward history and reminder dedup.
+        if (!canUndoTaskDeletion(task)) {
+            if (!confirm(t('tasks:confirmDelete'))) return;
+            try {
+                await api.delete(`/api/tasks/${task.id}`);
+                await Promise.all([loadTasks(), loadStats()]);
+            } catch (error) {
+                console.error('Failed to delete task:', error);
+                setError(friendlyApiError(error, t, 'tasks:errors.deleteTask'));
+            }
+            return;
+        }
+
         try {
-            await api.delete(`/api/tasks/${id}`);
-            loadTasks();
-            loadStats();
+            await deleteWithUndo({
+                remove: async () => {
+                    await api.delete(`/api/tasks/${task.id}`);
+                    await Promise.all([loadTasks(), loadStats()]);
+                },
+                // Simple tasks have no completion/reward/reminder history to
+                // reapply: one POST restores all their editable fields and
+                // never fires the completion transition.
+                restore: () => api.post('/api/tasks', {
+                    title: task.title,
+                    description: task.description || '',
+                    due_date: task.due_date ? task.due_date.slice(0, 10) : '',
+                    frequency: 'Une fois',
+                    recurrence_anchor: null,
+                    recurrence_custom_value: null,
+                    recurrence_custom_unit: null,
+                    priority: task.priority || 'Moyenne',
+                    category: task.category || '',
+                    assigned_to: task.assigned_to || [],
+                    points: 0,
+                    reminder_offset_days: null,
+                    reminder_time: null,
+                    reminder_overdue: false,
+                }),
+                title: t('tasks:deletedWithUndo', { title: task.title }),
+                actionLabel: t('common:actions.undo'),
+                showToast,
+                onRestored: () => { void loadTasks(); void loadStats(); },
+                onError: (error) => {
+                    console.error('Failed to restore task:', error);
+                    setError(friendlyApiError(error, t, 'tasks:errors.restoreTask'));
+                    void loadTasks();
+                    void loadStats();
+                },
+            });
         } catch (error) {
             console.error('Failed to delete task:', error);
-            setError(error instanceof Error ? error.message : t('tasks:errors.deleteTask'));
+            setError(friendlyApiError(error, t, 'tasks:errors.deleteTask'));
         }
     };
 
@@ -476,27 +542,26 @@ const Tasks: React.FC = () => {
             localStorage.setItem(filtersKey(user.id), JSON.stringify({
                 priority: filterPriority,
                 status: filterStatus,
-                member: filterMember,
                 frequency: filterFrequency,
                 category: filterCategory,
             }));
         } catch {
             /* private mode or storage full: filters simply reset next time */
         }
-    }, [user?.id, filterPriority, filterStatus, filterMember, filterFrequency, filterCategory]);
+    }, [user?.id, filterPriority, filterStatus, filterFrequency, filterCategory]);
 
     useEffect(() => {
-        if (memberDefaulted.current || isParent || !user?.id || familyMembers.length === 0) return;
-        memberDefaulted.current = true;
-        const own = familyMembers.find((member) => member.linked_user_id === user.id);
-        if (own) setFilterMember(own.id);
-    }, [familyMembers, isParent, user?.id]);
+        writeTaskMemberFilter(localStorage, user?.id, selectedMemberIds);
+    }, [user?.id, selectedMemberIds]);
 
-    // A saved member that no longer exists would hide every task.
+    // Drop only stale profile ids; the dedicated unassigned pill is not a profile.
     useEffect(() => {
-        if (familyMembers.length === 0 || !filterMember || filterMember === '__unassigned__') return;
-        if (!familyMembers.some((member) => member.id === filterMember)) setFilterMember('');
-    }, [familyMembers, filterMember]);
+        if (familyMembers.length === 0) return;
+        setSelectedMemberIds((current) => {
+            const next = current.filter((id) => id === UNASSIGNED_MEMBER_FILTER || familyMembers.some((member) => member.id === id));
+            return next.length === current.length ? current : next;
+        });
+    }, [familyMembers]);
 
     // A saved category the family has since removed would hide every task.
     useEffect(() => {
@@ -511,8 +576,7 @@ const Tasks: React.FC = () => {
         if (filterCategory && filterCategory !== NO_CATEGORY && task.category !== filterCategory) return false;
         if (filterStatus === 'completed' && !task.is_completed) return false;
         if (filterStatus === 'pending' && task.is_completed) return false;
-        if (filterMember === '__unassigned__' && task.assigned_to && task.assigned_to.length > 0) return false;
-        if (filterMember && filterMember !== '__unassigned__' && !(task.assigned_to || []).includes(filterMember)) return false;
+        if (!taskMatchesMemberFilter(task, selectedMemberIds)) return false;
         return true;
     });
 
@@ -541,18 +605,18 @@ const Tasks: React.FC = () => {
     }
 
     return (
-        <div className="mx-auto max-w-6xl space-y-6 2xl:max-w-[1600px]">
+        <div className="mx-auto max-w-6xl space-y-4 2xl:max-w-[1600px]">
             {error ? (
                 <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
                     {error}
                 </div>
             ) : null}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div>
                     <h2 className="text-h1 mb-1">{t('tasks:title')}</h2>
                     <p className="text-muted-foreground text-body">{t('tasks:subtitle')}</p>
                 </div>
-                <Button onClick={() => { resetForm(); setDialogOpen(true); }}>
+                <Button onClick={() => { resetForm(); setDialogOpen(true); }} className="min-h-11">
                     <Plus className="w-4 h-4 mr-2" />
                     {t('tasks:newTask')}
                 </Button>
@@ -560,32 +624,32 @@ const Tasks: React.FC = () => {
 
             {/* Statistics */}
             {stats && (
-                <div className="grid grid-cols-2 md:grid-cols-4 overflow-hidden rounded-card border border-border bg-card">
-                    <div className="flex items-center justify-between gap-2 p-3 border-b border-r border-border md:border-b-0">
+                <div className="grid grid-cols-4 overflow-hidden rounded-card border border-border bg-card">
+                    <div className="flex items-center justify-between gap-1 p-2 border-r border-border">
                         <div>
                             <p className="text-micro text-muted-foreground mb-0.5">{t('tasks:stats.total')}</p>
-                            <p className="font-serif text-2xl tracking-tight">{stats.total}</p>
+                            <p className="font-serif text-2xl tracking-tight tabular-nums">{stats.total}</p>
                         </div>
-                        <CheckSquare className="h-5 w-5 text-muted-foreground" />
+                        <CheckSquare className="hidden h-5 w-5 text-muted-foreground md:block" />
                     </div>
-                    <div className="flex items-center justify-between gap-2 p-3 border-b border-border md:border-b-0 md:border-r">
+                    <div className="flex items-center justify-between gap-1 p-2 border-r border-border">
                         <div>
                             <p className="text-micro text-muted-foreground mb-0.5">{t('tasks:stats.completed')}</p>
-                            <p className="font-serif text-2xl tracking-tight text-success">{stats.completed}</p>
+                            <p className="font-serif text-2xl tracking-tight tabular-nums text-success">{stats.completed}</p>
                         </div>
-                        <TrendingUp className="h-5 w-5 text-success" />
+                        <TrendingUp className="hidden h-5 w-5 text-success md:block" />
                     </div>
-                    <div className="flex items-center justify-between gap-2 p-3 border-r border-border">
+                    <div className="flex items-center justify-between gap-1 p-2 border-r border-border">
                         <div>
                             <p className="text-micro text-muted-foreground mb-0.5">{t('tasks:stats.pending')}</p>
-                            <p className="font-serif text-2xl tracking-tight">{stats.pending}</p>
+                            <p className="font-serif text-2xl tracking-tight tabular-nums">{stats.pending}</p>
                         </div>
-                        <Square className="h-5 w-5 text-muted-foreground" />
+                        <Square className="hidden h-5 w-5 text-muted-foreground md:block" />
                     </div>
-                    <div className="flex items-center justify-between gap-2 p-4">
+                    <div className="flex items-center justify-between gap-1 p-2">
                         <div>
                             <p className="text-micro text-muted-foreground mb-0.5">{t('tasks:stats.completionRate')}</p>
-                            <p className="font-serif text-2xl tracking-tight text-primary">{stats.completionRate}%</p>
+                            <p className="font-serif text-2xl tracking-tight tabular-nums text-primary">{stats.completionRate}%</p>
                         </div>
                     </div>
                 </div>
@@ -593,7 +657,7 @@ const Tasks: React.FC = () => {
 
             {/* Filters */}
             <Card>
-                <CardContent className="p-3">
+                <CardContent className="p-2">
                     <div className="flex flex-wrap items-center gap-2">
                         <div className="flex items-center gap-2">
                             <Filter className="h-4 w-4 text-muted-foreground" />
@@ -607,7 +671,7 @@ const Tasks: React.FC = () => {
                                 { value: 'pending', label: t('tasks:filters.statusPending') },
                                 { value: 'completed', label: t('tasks:filters.statusCompleted') },
                             ]}
-                            className="w-36"
+                            className="min-h-11 w-28 sm:w-36"
                         />
                         <Select
                             value={filterPriority}
@@ -616,17 +680,7 @@ const Tasks: React.FC = () => {
                                 { value: '', label: t('tasks:filters.allPriorities') },
                                 ...PRIORITIES,
                             ]}
-                            className="w-40"
-                        />
-                        <Select
-                            value={filterMember}
-                            onValueChange={setFilterMember}
-                            options={[
-                                { value: '', label: t('tasks:filters.allMembers') },
-                                { value: '__unassigned__', label: t('tasks:filters.unassigned') },
-                                ...familyMembers.map((m) => ({ value: m.id, label: m.name })),
-                            ]}
-                            className="w-40"
+                            className="min-h-11 w-28 sm:w-40"
                         />
                         <Select
                             value={filterFrequency}
@@ -635,7 +689,7 @@ const Tasks: React.FC = () => {
                                 { value: '', label: t('tasks:filters.allFrequencies') },
                                 ...FREQUENCIES,
                             ]}
-                            className="w-40"
+                            className="min-h-11 w-28 sm:w-40"
                         />
                         <Select
                             value={filterCategory}
@@ -645,16 +699,16 @@ const Tasks: React.FC = () => {
                                 { value: NO_CATEGORY, label: t('tasks:filters.noCategory') },
                                 ...TASK_CATEGORIES,
                             ]}
-                            className="w-40"
+                            className="min-h-11 w-28 sm:w-40"
                         />
-                        {(filterPriority || filterStatus !== 'all' || filterMember || filterFrequency || filterCategory) && (
+                        {(filterPriority || filterStatus !== 'all' || selectedMemberIds.length > 0 || filterFrequency || filterCategory) && (
                             <Button
                                 variant="ghost"
                                 size="sm"
                                 onClick={() => {
                                     setFilterPriority('');
                                     setFilterStatus('all');
-                                    setFilterMember('');
+                                    setSelectedMemberIds([]);
                                     setFilterFrequency('');
                                     setFilterCategory('');
                                 }}
@@ -666,8 +720,37 @@ const Tasks: React.FC = () => {
                 </CardContent>
             </Card>
 
+            <div className="flex gap-2 overflow-x-auto pb-1" role="group" aria-label={t('tasks:filters.allMembers')}>
+                {familyMembers.map((member) => {
+                    const selected = selectedMemberIds.includes(member.id);
+                    const color = member.color || '#64748B';
+                    return (
+                        <button
+                            key={member.id}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => setSelectedMemberIds((current) => toggleMemberFilter(current, member.id))}
+                            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-pill border px-3 text-caption font-medium"
+                            style={memberFilterPillStyle(color, isDark, selected)}
+                        >
+                            <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />
+                            {member.name}
+                        </button>
+                    );
+                })}
+                <button
+                    type="button"
+                    aria-pressed={selectedMemberIds.includes(UNASSIGNED_MEMBER_FILTER)}
+                    onClick={() => setSelectedMemberIds((current) => toggleMemberFilter(current, UNASSIGNED_MEMBER_FILTER))}
+                    className="inline-flex min-h-11 shrink-0 items-center rounded-pill border px-3 text-caption font-medium"
+                    style={memberFilterPillStyle('#64748B', isDark, selectedMemberIds.includes(UNASSIGNED_MEMBER_FILTER))}
+                >
+                    {t('tasks:filters.unassigned')}
+                </button>
+            </div>
+
             {/* Tasks List: two side by side on a wide screen */}
-            <div className="grid grid-cols-1 gap-3 2xl:grid-cols-2">
+            <div className="grid grid-cols-1 gap-1.5 2xl:grid-cols-2">
                 {filteredTasks.length === 0 ? (
                     <Card className="2xl:col-span-2">
                         <CardContent className="p-8 text-center">
@@ -687,12 +770,12 @@ const Tasks: React.FC = () => {
                                 ? 'border-amber-300 bg-amber-50/50 dark:border-amber-900 dark:bg-amber-950/20'
                                 : task.is_completed ? 'opacity-60' : ''}`}
                         >
-                            <CardContent className="p-4">
-                                <div className="flex items-start gap-4">
+                            <CardContent className="p-1.5">
+                                <div className="flex items-start gap-2">
                                     <button
                                         onClick={() => handleToggleComplete(task)}
                                         aria-label={t('tasks:toggleTask')}
-                                        className="mt-1 flex-shrink-0 -m-3 p-3"
+                                        className="mt-0.5 flex-shrink-0 -m-2 p-3"
                                     >
                                         {task.is_completed ? (
                                             <CheckSquare className="h-5 w-5 text-emerald-600" />
@@ -704,45 +787,45 @@ const Tasks: React.FC = () => {
                                         {/* The title keeps a readable width: when the actions
                                             do not fit beside it (a chore to approve, on a
                                             phone), they go to the line below. */}
-                                        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+                                        <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
                                             <div className="min-w-[9rem] flex-1">
                                                 <h3
-                                                    className={`text-body font-semibold mb-1 ${task.is_completed ? 'line-through text-muted-foreground' : ''
+                                                    className={`text-body font-semibold leading-5 mb-0.5 ${task.is_completed ? 'line-through text-muted-foreground' : ''
                                                         }`}
                                                 >
                                                     {task.title}
                                                 </h3>
                                                 {task.description && (
-                                                    <p className="text-body-sm text-muted-foreground mb-2">
+                                                    <p className="text-body-sm leading-4 text-muted-foreground mb-1">
                                                         {task.description}
                                                     </p>
                                                 )}
-                                                <div className="flex flex-wrap items-center gap-2">
+                                                <div className="flex flex-wrap items-center gap-0.5">
                                                     {(task.points ?? 0) > 0 && (
-                                                        <Badge variant="warning" className="flex items-center gap-1">
+                                                        <Badge variant="warning" className="flex items-center gap-1 !min-h-[18px] !px-2 !py-0 tabular-nums">
                                                             <Star className="h-3 w-3 fill-current" />
                                                             {task.points}
                                                         </Badge>
                                                     )}
                                                     {task.pending_approval && (
-                                                        <Badge variant="warning" className="flex items-center gap-1">
+                                                        <Badge variant="warning" className="flex items-center gap-1 !min-h-[18px] !px-2 !py-0 tabular-nums">
                                                             <Hourglass className="h-3 w-3" />
                                                             {t('tasks:approval.pendingBadge')}
                                                         </Badge>
                                                     )}
                                                     {task.priority && (
-                                                        <Badge variant={getPriorityColor(task.priority)}>
+                                                        <Badge variant={getPriorityColor(task.priority)} className="!min-h-[18px] !px-2 !py-0">
                                                             {priorityLabel(task.priority)}
                                                         </Badge>
                                                     )}
                                                     {task.frequency && task.frequency !== 'Une fois' && (
-                                                        <Badge variant="secondary">{frequencyLabel(task.frequency)}</Badge>
+                                                        <Badge variant="secondary" className="!min-h-[18px] !px-2 !py-0">{frequencyLabel(task.frequency)}</Badge>
                                                     )}
                                                     {task.category && (
-                                                        <Badge variant="secondary">{categoryLabel(task.category)}</Badge>
+                                                        <Badge variant="secondary" className="!min-h-[18px] !px-2 !py-0">{categoryLabel(task.category)}</Badge>
                                                     )}
                                                     {task.due_date && (
-                                                        <Badge variant="default">
+                                                        <Badge variant="default" className="!min-h-[18px] !px-2 !py-0 tabular-nums">
                                                             {t('tasks:due', { date: format(parseISO(task.due_date), 'dd MMM yyyy', { locale: dateLocale() }) })}
                                                         </Badge>
                                                     )}
@@ -753,13 +836,14 @@ const Tasks: React.FC = () => {
                                                             key={member.id}
                                                             variant="secondary"
                                                             style={softLabelStyle(member.color || '#64748B', isDark)}
+                                                            className="!min-h-[18px] !px-2 !py-0"
                                                         >
                                                             {member.name}
                                                         </Badge>
                                                     ))}
                                                 </div>
                                             </div>
-                                            <div className="ml-auto flex flex-wrap items-center justify-end gap-1 sm:gap-2">
+                                            <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
                                                 {isParent && task.pending_approval && (
                                                     <>
                                                         <Button
@@ -785,6 +869,7 @@ const Tasks: React.FC = () => {
                                                 <Button
                                                     variant="ghost"
                                                     size="sm"
+                                                    aria-label={t('common:actions.edit')}
                                                     onClick={() => handleEdit(task)}
                                                 >
                                                     <Edit2 className="h-4 w-4" />
@@ -792,7 +877,8 @@ const Tasks: React.FC = () => {
                                                 <Button
                                                     variant="ghost"
                                                     size="sm"
-                                                    onClick={() => handleDelete(task.id)}
+                                                    aria-label={t('common:actions.delete')}
+                                                    onClick={() => handleDelete(task)}
                                                 >
                                                     <Trash2 className="h-4 w-4 text-red-500" />
                                                 </Button>

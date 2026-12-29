@@ -82,6 +82,7 @@
     "toastDescription": "Els punts se t’afegiran quan un dels pares ho aprovi."
   },
   "confirmDelete": "Segur que vols suprimir aquesta tasca?",
+  "deletedWithUndo": "«{{title}}» eliminada",
   "errors": {
     "loadTasks": "No s'han pogut carregar les tasques.",
     "loadMembers": "No s'han pogut carregar els membres.",
@@ -89,6 +90,7 @@
     "saveTask": "No s'ha pogut desar aquesta tasca.",
     "toggleTask": "No s'ha pogut actualitzar aquesta tasca.",
     "deleteTask": "No s'ha pogut suprimir aquesta tasca.",
+    "restoreTask": "No s'ha pogut restaurar aquesta tasca.",
     "approveTask": "No s'ha pogut aprovar aquesta tasca.",
     "rejectTask": "No s'ha pogut rebutjar aquesta tasca.",
     "customFrequency": "Indiqueu un nombre entre 1 i 365 dies (o 1 i 12 mesos).",

@@ -70,6 +70,7 @@
       "submit": "Guardar"
     },
     "deleteItemConfirm": "¿Eliminar este artículo?",
+    "itemDeleted": "Artículo eliminado",
     "moveUp": "Subir «{{text}}» un puesto",
     "moveDown": "Bajar «{{text}}» un puesto"
   },
@@ -80,6 +81,7 @@
     "deleteList": "No se pudo eliminar esta lista.",
     "saveItem": "No se pudo guardar este artículo.",
     "deleteItem": "No se pudo eliminar este artículo.",
+    "restoreItem": "No se pudo restaurar este artículo.",
     "category": "No se pudo cambiar esta categoría.",
     "invalidName": "Ponle un nombre a la lista (120 caracteres máx.).",
     "invalidText": "Escribe un texto (200 caracteres máx.).",

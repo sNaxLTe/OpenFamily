@@ -23,6 +23,7 @@
   "cancel": "Cancelar",
   "delete": "Eliminar esta nota",
   "deleted": "Nota eliminada de la nevera",
+  "restoreFailed": "No se pudo restaurar la nota.",
   "added": "Nota pegada en la nevera",
   "emptyHint": "Deja una nota para la familia: aparecerá aquí y en la pantalla quiosco.",
   "by": "por {{name}}",

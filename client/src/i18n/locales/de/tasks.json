@@ -82,6 +82,7 @@
     "toastDescription": "Deine Punkte werden gutgeschrieben, sobald ein Elternteil bestätigt."
   },
   "confirmDelete": "Möchtest du diese Aufgabe wirklich löschen?",
+  "deletedWithUndo": "„{{title}}“ gelöscht",
   "errors": {
     "loadTasks": "Die Aufgaben konnten nicht geladen werden.",
     "loadMembers": "Die Mitglieder konnten nicht geladen werden.",
@@ -89,6 +90,7 @@
     "saveTask": "Diese Aufgabe konnte nicht gespeichert werden.",
     "toggleTask": "Diese Aufgabe konnte nicht aktualisiert werden.",
     "deleteTask": "Diese Aufgabe konnte nicht gelöscht werden.",
+    "restoreTask": "Diese Aufgabe konnte nicht wiederhergestellt werden.",
     "approveTask": "Diese Aufgabe konnte nicht bestätigt werden.",
     "rejectTask": "Diese Aufgabe konnte nicht abgelehnt werden.",
     "customFrequency": "Geben Sie eine Zahl zwischen 1 und 365 Tagen (oder 1 und 12 Monaten) an.",

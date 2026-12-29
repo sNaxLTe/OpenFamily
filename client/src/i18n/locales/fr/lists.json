@@ -70,6 +70,7 @@
       "submit": "Enregistrer"
     },
     "deleteItemConfirm": "Supprimer cet article ?",
+    "itemDeleted": "Article supprimé",
     "moveUp": "Monter « {{text}} » d’un cran",
     "moveDown": "Descendre « {{text}} » d’un cran"
   },
@@ -80,6 +81,7 @@
     "deleteList": "Impossible de supprimer cette liste.",
     "saveItem": "Impossible d’enregistrer cet article.",
     "deleteItem": "Impossible de supprimer cet article.",
+    "restoreItem": "Impossible de rétablir cet article.",
     "category": "Impossible de modifier cette catégorie.",
     "invalidName": "Donnez un nom à la liste (120 caractères max).",
     "invalidText": "Indiquez un texte (200 caractères max).",

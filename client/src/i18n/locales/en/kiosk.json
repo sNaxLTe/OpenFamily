@@ -78,5 +78,15 @@
     "month": "This month's tasks"
   },
   "todayGroup": "Today",
-  "whereaboutsTomorrow": "Who's where tomorrow"
+  "whereaboutsTomorrow": "Who's where tomorrow",
+  "freshness": {
+    "justNow": "up to date · just now",
+    "fresh": "up to date · {{minutes}} min ago",
+    "stale": "last updated {{minutes}} min ago"
+  },
+  "members": {
+    "title": "Filter by family member",
+    "hint": "Only appointments, tasks and schedules of the selected members are shown. No member selected = show everything.",
+    "toggle": "Show items for {{name}}"
+  }
 }

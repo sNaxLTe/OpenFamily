@@ -78,6 +78,7 @@
     "applyTemplateFailed": "No s'ha pogut aplicar aquesta plantilla.",
     "selectTemplateDelete": "Selecciona una plantilla per suprimir.",
     "deleteTemplateFailed": "No s'ha pogut suprimir aquesta plantilla.",
+    "restoreItem": "No s’ha pogut restaurar aquest element.",
     "updateFailed": "no s’ha pogut actualitzar el element"
   },
   "quantity": {
@@ -115,6 +116,7 @@
       "saveItem": "No s’ha pogut moure aquest article."
     }
   },
+  "itemDeleted": "Element suprimit",
   "confirmDeleteItem": "Eliminar aquest article?",
   "confirmClearChecked": "Buidar tots els articles marcats?",
   "item": {

@@ -86,6 +86,7 @@
     "applyTemplateFailed": "Не удалось применить шаблон.",
     "selectTemplateDelete": "Выберите шаблон для удаления.",
     "deleteTemplateFailed": "Не удалось удалить шаблон.",
+    "restoreItem": "Не удалось восстановить этот товар.",
     "updateFailed": "Не удалось обновить товар"
   },
   "quantity": {
@@ -123,6 +124,7 @@
       "saveItem": "Не удалось переместить этот товар."
     }
   },
+  "itemDeleted": "Товар удалён",
   "confirmDeleteItem": "Удалить этот товар?",
   "confirmClearChecked": "Очистить все отмеченные?",
   "item": {

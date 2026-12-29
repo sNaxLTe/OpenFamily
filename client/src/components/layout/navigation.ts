@@ -16,6 +16,7 @@ import {
     Refrigerator,
     MonitorPlay,
     ListChecks,
+    Sunrise,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -32,6 +33,9 @@ export interface NavItem {
 // are always on and can never be hidden.
 export const NAVIGATION: NavItem[] = [
     { labelKey: 'items.today', href: '/', icon: Home, tabLabelKey: 'mobile.home' },
+    // Lot T1 « Mon jour »: in the bottom-bar pool and the "More" grid like any
+    // section, but NOT in DEFAULT_BOTTOM_BAR_HREFS — never pinned by default.
+    { labelKey: 'items.myDay', href: '/my-day', icon: Sunrise, tabLabelKey: 'mobile.myDay' },
     { labelKey: 'items.shopping', href: '/shopping', icon: ShoppingCart, tabLabelKey: 'mobile.shopping' },
     { labelKey: 'items.tasks', href: '/tasks', icon: CheckSquare, tabLabelKey: 'mobile.tasks' },
     { labelKey: 'items.lists', href: '/lists', icon: ListChecks, module: 'lists', tabLabelKey: 'mobile.lists' },

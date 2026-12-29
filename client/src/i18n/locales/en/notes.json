@@ -23,6 +23,7 @@
   "cancel": "Cancel",
   "delete": "Remove this note",
   "deleted": "Note removed from the fridge",
+  "restoreFailed": "Could not restore the note.",
   "added": "Note stuck on the fridge",
   "emptyHint": "Leave a little note for the family: it shows up here and on the kiosk display.",
   "by": "by {{name}}",

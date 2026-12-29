@@ -1,0 +1,23 @@
+{
+  "greeting": "Hola {{name}}",
+  "now": "Ara",
+  "inMinutes": "en {{count}} min",
+  "nextToday": "Més tard avui",
+  "overdue": "Endarrerides",
+  "empty": {
+    "noProfileTitle": "Cap perfil vinculat al teu compte",
+    "noProfileBody": "El teu dia mostra les cites i les tasques del perfil familiar vinculat al teu compte. Un pare o una mare el pot vincular des de la pàgina Família.",
+    "noItemsTitle": "Res per a tu avui",
+    "noItemsBody": "No tens cap cita ni tasca assignada avui. Gaudeix del teu dia."
+  },
+  "quickActions": {
+    "title": "Accions ràpides",
+    "task": "+ Tasca",
+    "expense": "+ Despesa",
+    "appointment": "+ Cita"
+  },
+  "goToFamily": "Obrir la pàgina Família",
+  "errors": {
+    "load": "No s'ha pogut carregar el teu dia."
+  }
+}

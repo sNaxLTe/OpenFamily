@@ -31,7 +31,8 @@
     "import": "Importa",
     "clear": "Buida",
     "send": "Envia",
-    "loadMore": "Carrega'n més"
+    "loadMore": "Carrega'n més",
+    "undo": "Desfés"
   },
   "states": {
     "loading": "Carregant…",

@@ -22,10 +22,12 @@ import {
 } from 'recharts';
 import ChartCard from '../components/app/ChartCard';
 import { buildHero, mostFrequentCategory } from '../lib/budgetHero';
+import type { ReportPrefill } from '../lib/reportPrefill';
 import { format, parseISO } from 'date-fns';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { dateLocale } from '../i18n/format';
+import { deleteWithUndo } from '../lib/undoDelete';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -36,6 +38,7 @@ interface BudgetEntry {
     description?: string;
     date: string;
     is_expense: boolean;
+    assigned_to?: string | null;
     linked_calendar_event_id?: string | null;
     // Feature 13: optional link to a Paperless document (URL derived server-side).
     paperless_document_id?: number | null;
@@ -129,6 +132,19 @@ const Budget: React.FC = () => {
     const switchMode = (next: BudgetMode) => {
         setMode(next);
         safeSetItem('openfamily.budgetMode', next);
+    };
+
+    // T3: drill-down prefill handed to the Report Explorer. Set when a month of
+    // the annual 12-month chart or a category of the annual limits list is
+    // tapped (AnnualBudgetView). The drill-down only ever fires from the annual
+    // view (mode 'budget'), so switching to 'explorer' mounts ReportExplorer
+    // fresh and it merges the prefill into its config at mount — before the
+    // first render/fetch. It then clears this copy via onPrefillConsumed so a
+    // later manual tab switch starts from the default config again.
+    const [explorerPrefill, setExplorerPrefill] = useState<ReportPrefill | null>(null);
+    const handleExplorerDrillDown = (prefill: ReportPrefill) => {
+        setExplorerPrefill(prefill);
+        switchMode('explorer');
     };
 
     const [currentMonth, setCurrentMonth] = useState(new Date().getMonth() + 1);
@@ -607,11 +623,49 @@ const Budget: React.FC = () => {
     };
 
     const handleDeleteEntry = async (id: string) => {
-        if (!confirm(t('budget:confirm.deleteEntry'))) return;
+        const entry = entries.find((item) => item.id === id);
+        if (!entry) return;
+
+        // Deleting an entry also deletes its linked calendar appointment:
+        // that cascade keeps its explicit confirmation. A simple entry gets
+        // the T2 immediate-delete + five-second restore path.
+        if (entry.linked_calendar_event_id) {
+            if (!confirm(t('budget:confirm.deleteEntry'))) return;
+            try {
+                await api.delete(`/api/budget/entries/${id}`);
+                refreshBudget();
+                showToast({ title: t('budget:toast.entryDeleted') });
+            } catch (err) {
+                showToast({ title: friendlyApiError(err, t, 'budget:errors.generic') });
+            }
+            return;
+        }
+
         try {
-            await api.delete(`/api/budget/entries/${id}`);
-            refreshBudget();
-            showToast({ title: t('budget:toast.entryDeleted') });
+            await deleteWithUndo({
+                remove: async () => {
+                    await api.delete(`/api/budget/entries/${id}`);
+                    refreshBudget();
+                },
+                restore: () => api.post('/api/budget/entries', {
+                    category: entry.category,
+                    amount: entry.amount,
+                    description: entry.description ?? '',
+                    date: entry.date.slice(0, 10),
+                    is_expense: entry.is_expense,
+                    assigned_to: entry.assigned_to ?? null,
+                    add_to_calendar: false,
+                    paperless_document_id: entry.paperless_document_id ?? null,
+                }),
+                title: t('budget:toast.entryDeleted'),
+                actionLabel: t('common:actions.undo'),
+                showToast,
+                onRestored: refreshBudget,
+                onError: (err) => {
+                    showToast({ title: friendlyApiError(err, t, 'budget:errors.restoreEntry') });
+                    refreshBudget();
+                },
+            });
         } catch (err) {
             showToast({ title: friendlyApiError(err, t, 'budget:errors.generic') });
         }
@@ -804,7 +858,7 @@ const Budget: React.FC = () => {
                 >
                     <ChevronLeft className="w-5 h-5" />
                 </button>
-                <span className="text-lg font-semibold capitalize">
+                <span className="text-lg font-semibold capitalize tabular-nums">
                     {view === 'month'
                         ? format(new Date(currentYear, currentMonth - 1), 'MMMM yyyy', { locale: dateLocale() })
                         : `${currentYear}`}
@@ -823,7 +877,12 @@ const Budget: React.FC = () => {
             {/* Report explorer (feature 10): read-only, its own range controls */}
             {mode === 'explorer' && (
                 <div className="pt-4">
-                    <ReportExplorer currency={currency} categoryLabel={categoryLabel} />
+                    <ReportExplorer
+                        currency={currency}
+                        categoryLabel={categoryLabel}
+                        prefill={explorerPrefill}
+                        onPrefillConsumed={() => setExplorerPrefill(null)}
+                    />
                 </div>
             )}
 
@@ -833,10 +892,10 @@ const Budget: React.FC = () => {
             {mode === 'recurring' && (
                 <div className="pt-4 space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs bg-surface-2 text-muted-foreground px-2 py-1 rounded-full">
+                        <span className="text-xs bg-surface-2 text-muted-foreground px-2 py-1 rounded-full tabular-nums">
                             {t('budget:recurring.registry.activeCount', { number: activeSeriesCount })}
                         </span>
-                        <span className="text-xs bg-info/10 text-info px-2 py-1 rounded-full font-medium">
+                        <span className="text-xs bg-info/10 text-info px-2 py-1 rounded-full font-medium tabular-nums">
                             {t('budget:recurring.registry.committed', { amount: formatCurrency(committedTotal, currency) })}
                         </span>
                     </div>
@@ -962,6 +1021,7 @@ const Budget: React.FC = () => {
                     currency={currency}
                     canEdit={canEdit}
                     categoryLabel={categoryLabel}
+                    onDrillDown={handleExplorerDrillDown}
                 />
             )}
 
@@ -1005,7 +1065,7 @@ const Budget: React.FC = () => {
                             <p className="text-sm font-medium text-danger">{t('budget:alerts.title')}</p>
                         </div>
                         {limitAlerts.map((l) => (
-                            <p key={l.id} className="text-xs text-danger/80 pl-6">
+                            <p key={l.id} className="text-xs text-danger/80 pl-6 tabular-nums">
                                 {categoryLabel(l.category)} : {formatCurrency(l.spent, currency)} / {formatCurrency(l.monthly_limit, currency)}
                                 {l.spent >= l.monthly_limit ? t('budget:alerts.over') : t('budget:alerts.warn')}
                             </p>
@@ -1020,10 +1080,10 @@ const Budget: React.FC = () => {
                         <Wallet className={`w-4 h-4 ${hero.balancePositive ? 'text-success' : 'text-danger'}`} />
                         <span className="text-sm font-medium text-muted-foreground">{t('budget:balance.current')}</span>
                     </div>
-                    <p className={`text-4xl font-bold tracking-tight ${hero.balancePositive ? 'text-success' : 'text-danger'}`}>
+                    <p className={`text-4xl font-bold tracking-tight tabular-nums ${hero.balancePositive ? 'text-success' : 'text-danger'}`}>
                         {formatCurrency(hero.balance, currency)}
                     </p>
-                    <p className="text-xs text-muted-foreground mt-1">
+                    <p className="text-xs text-muted-foreground mt-1 tabular-nums">
                         {t('budget:balance.opening', {
                             amount: formatCurrency(hero.opening, currency),
                         })}
@@ -1032,20 +1092,20 @@ const Budget: React.FC = () => {
                         <div className={`mt-3 flex items-center gap-2 rounded-input border px-3 py-2 ${hero.forecastPositive ? 'border-info/20 bg-info/5' : 'border-peach/20 bg-peach/5'}`}>
                             <Eye className={`w-4 h-4 shrink-0 ${hero.forecastPositive ? 'text-info' : 'text-peach'}`} />
                             <span className="text-xs font-medium text-muted-foreground">{t('budget:forecast.title')}</span>
-                            <span className={`ml-auto text-lg font-bold ${hero.forecastPositive ? 'text-info' : 'text-peach'}`}>
+                            <span className={`ml-auto text-lg font-bold tabular-nums ${hero.forecastPositive ? 'text-info' : 'text-peach'}`}>
                                 {formatCurrency(hero.forecast, currency)}
                             </span>
                         </div>
                     )}
                     {hero.forecast !== null && (
-                        <p className="text-xs text-muted-foreground mt-1">
+                        <p className="text-xs text-muted-foreground mt-1 tabular-nums">
                             {t('budget:forecast.subtitle', {
                                 income: formatCurrency(hero.upcomingIncome, currency),
                                 expenses: formatCurrency(hero.upcomingExpenses, currency),
                             })}
                         </p>
                     )}
-                    <p className="text-xs text-muted-foreground mt-1">
+                    <p className="text-xs text-muted-foreground mt-1 tabular-nums">
                         {t('budget:balance.pointed', { count: pointedCount })}
                         {' '}· {t('budget:balance.expenses', { count: expenses.length })}
                     </p>
@@ -1131,7 +1191,7 @@ const Budget: React.FC = () => {
                                         >
                                             <div className="flex items-center justify-between text-sm mb-1">
                                                 <span className="font-medium">{categoryLabel(l.category)}</span>
-                                                <span className={over ? 'text-danger font-semibold' : warn ? 'text-warning' : 'text-muted-foreground'}>
+                                                <span className={`tabular-nums ${over ? 'text-danger font-semibold' : warn ? 'text-warning' : 'text-muted-foreground'}`}>
                                                     {formatCurrency(spent, currency)} / {formatCurrency(l.monthly_limit, currency)}
                                                 </span>
                                             </div>
@@ -1155,7 +1215,7 @@ const Budget: React.FC = () => {
                             <TrendingDown className="w-4 h-4 text-danger" />
                             <h2 className="font-semibold text-base">{t('budget:sections.expenses')}</h2>
                             {expenses.length > 0 && (
-                                <span className="text-xs bg-danger/10 text-danger px-2 py-0.5 rounded-full font-medium">
+                                <span className="text-xs bg-danger/10 text-danger px-2 py-0.5 rounded-full font-medium tabular-nums">
                                     -{formatCurrency(expenses.reduce((s, e) => s + e.amount, 0), currency)}
                                 </span>
                             )}
@@ -1189,7 +1249,7 @@ const Budget: React.FC = () => {
                             <TrendingUp className="w-4 h-4 text-success" />
                             <h2 className="font-semibold text-base">{t('budget:sections.income')}</h2>
                             {incomes.length > 0 && (
-                                <span className="text-xs bg-success/10 text-success px-2 py-0.5 rounded-full font-medium">
+                                <span className="text-xs bg-success/10 text-success px-2 py-0.5 rounded-full font-medium tabular-nums">
                                     +{formatCurrency(incomes.reduce((s, e) => s + e.amount, 0), currency)}
                                 </span>
                             )}
@@ -1578,10 +1638,10 @@ const EntryRow: React.FC<{
                             <span className="text-xs text-muted-foreground">·</span>
                         </>
                     )}
-                    <span className="whitespace-nowrap text-xs text-muted-foreground">{dateStr}</span>
+                    <span className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">{dateStr}</span>
                 </div>
             </div>
-            <span className={`text-base font-bold flex-shrink-0 ${entry.is_expense ? 'text-danger' : 'text-success'}`}>
+            <span className={`text-base font-bold flex-shrink-0 tabular-nums ${entry.is_expense ? 'text-danger' : 'text-success'}`}>
                 {entry.is_expense ? '-' : '+'}{formatCurrency(entry.amount, currency)}
             </span>
             {/* Feature 13: 📄 badge on Paperless-linked entries — opens the

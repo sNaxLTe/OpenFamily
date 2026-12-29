@@ -10,6 +10,7 @@ import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { api } from '../lib/api';
 import { cn } from '../lib/utils';
 import { friendlyApiError } from '../lib/friendlyError';
+import { deleteWithUndo } from '../lib/undoDelete';
 import { useHistoryAwareOverlay } from '../lib/useHistoryAwareOverlay';
 import { LIST_ICONS, LIST_NAME_MAX, LIST_ITEM_TEXT_MAX, LIST_CATEGORY_MAX } from '@openfamily/shared';
 
@@ -436,7 +437,7 @@ const ListsHome: React.FC = () => {
                                                     {pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-primary fill-current" aria-label={t('lists:menu.pin')} />}
                                                     {allDone && <Check className="h-4 w-4 shrink-0 text-success" aria-label={t('lists:allDone')} />}
                                                 </span>
-                                                <span className="block text-micro text-muted-foreground">
+                                                <span className="block text-micro text-muted-foreground tabular-nums">
                                                     {allDone
                                                         ? t('lists:allDone')
                                                         : t('lists:counts.remaining', { unchecked: list.counts.unchecked, total: list.counts.total })}
@@ -663,13 +664,37 @@ const ListDetail: React.FC<{ listId: string }> = ({ listId }) => {
         }
     };
 
+    // Lot T2: immediate DELETE + 5 s undo toast (never a delayed delete).
+    // Restore re-creates the item through POST /api/lists/:id/items with its
+    // captured text/category — the server assigns position = MAX+1, so the
+    // item comes back at the end of its category — then re-applies the checked
+    // state through PUT /api/items/:id when the item was checked.
     const handleDeleteItem = async (item: ListItem) => {
-        if (!confirm(t('lists:list.deleteItemConfirm'))) return;
         try {
-            await api.delete(`/api/items/${item.id}`);
-            showToast({ title: t('lists:list.itemMenu.delete'), description: item.text });
+            await deleteWithUndo({
+                remove: () => api.delete(`/api/items/${item.id}`),
+                restore: async () => {
+                    const created = await api.post<{ success: boolean; data: ListItem }>(
+                        `/api/lists/${listId}/items`,
+                        { text: item.text, category: item.category ?? null }
+                    );
+                    if (item.checked && created.success) {
+                        await api.put(`/api/items/${created.data.id}`, { checked: true });
+                    }
+                },
+                title: t('lists:list.itemDeleted'),
+                actionLabel: t('common:actions.undo'),
+                showToast,
+                onRestored: () => load(),
+                onError: (err) => {
+                    console.error('Failed to restore item:', err);
+                    setError(friendlyApiError(err, t, 'lists:errors.restoreItem'));
+                },
+            });
+            // The deletion already happened server-side: reload the list.
             await load();
         } catch (err) {
+            // The DELETE itself failed: no toast was shown.
             console.error('Failed to delete item:', err);
             setError(friendlyApiError(err, t, 'lists:errors.deleteItem'));
         }
@@ -777,7 +802,7 @@ const ListDetail: React.FC<{ listId: string }> = ({ listId }) => {
                 <span className="text-3xl" aria-hidden="true">{list?.icon ?? '📝'}</span>
                 <div className="min-w-0 flex-1">
                     <h2 className="text-h1 truncate">{list?.name ?? '…'}</h2>
-                    <p className="text-micro text-muted-foreground">
+                    <p className="text-micro text-muted-foreground tabular-nums">
                         {t('lists:counts.items', { count: items.length })}
                     </p>
                 </div>
@@ -865,7 +890,7 @@ const ListDetail: React.FC<{ listId: string }> = ({ listId }) => {
                                 <span className="flex-1 font-medium text-foreground truncate">
                                     {group.name ?? t('lists:list.category.none')}
                                 </span>
-                                <span className="text-micro text-muted-foreground shrink-0">
+                                <span className="text-micro text-muted-foreground shrink-0 tabular-nums">
                                     {count.unchecked}/{count.total}
                                 </span>
                                 {/* G2: menu « … » sur TOUTES les lignes, y compris le seau

@@ -68,6 +68,8 @@ export interface KioskConfig {
     sections: KioskSections;
     order: KioskSectionKey[];
     scopes: Record<KioskScopeableSection, KioskScope>;
+    /** T4: filtre global membres — ids de profils Family ; [] = tous affichés. */
+    members: string[];
 }
 
 const normalizeOrder = (raw: unknown): KioskSectionKey[] => {
@@ -88,16 +90,28 @@ const normalizeOrder = (raw: unknown): KioskSectionKey[] => {
 
 const normalizeScope = (v: unknown): KioskScope => (v === 'week' || v === 'month' ? v : 'today');
 
+/** T4: liste d'ids de membres — tableau de chaînes non vides, dédupliqué. */
+const normalizeMembers = (raw: unknown): string[] => {
+    if (!Array.isArray(raw)) return [];
+    const out: string[] = [];
+    for (const v of raw) {
+        if (typeof v === 'string' && v && !out.includes(v)) out.push(v);
+    }
+    return out;
+};
+
 export const DEFAULT_KIOSK_CONFIG = (): KioskConfig => ({
     sections: { ...DEFAULT_KIOSK_SECTIONS },
     order: [...DEFAULT_KIOSK_ORDER],
     scopes: { appointments: 'today', tasks: 'today' },
+    members: [],
 });
 
 /**
- * Lit la config kiosque. Ancien format (clés plates booléennes) → v2 avec
- * ordre par défaut et portées "today". Format v2 {v:2, sections, order,
- * scopes} → tel quel, complété si besoin.
+ * Lit la config kiosque. Ancien format (clés plates booléennes) → v3 avec
+ * ordre par défaut, portées "today" et membres []. Format v2 {v:2, sections,
+ * order, scopes} → membres [] (rétro-compat T4). Format v3 {v:3, sections,
+ * order, scopes, members} → tel quel, complété si besoin.
  */
 export const loadKioskConfig = (
     userId: string | undefined,
@@ -109,7 +123,7 @@ export const loadKioskConfig = (
         const raw = storage.getItem(kioskSectionsKey(userId));
         if (!raw) return fallback;
         const parsed = JSON.parse(raw) as Record<string, unknown>;
-        if (parsed && typeof parsed === 'object' && parsed.v === 2) {
+        if (parsed && typeof parsed === 'object' && (parsed.v === 2 || parsed.v === 3)) {
             const sectionsRaw = (parsed.sections ?? {}) as Record<string, unknown>;
             const sections = { ...DEFAULT_KIOSK_SECTIONS };
             (Object.keys(sections) as KioskSectionKey[]).forEach((k) => {
@@ -123,6 +137,8 @@ export const loadKioskConfig = (
                     appointments: normalizeScope(scopesRaw.appointments),
                     tasks: normalizeScope(scopesRaw.tasks),
                 },
+                // v2 ne connaissait pas le filtre membres → [] (tout afficher).
+                members: parsed.v === 3 ? normalizeMembers(parsed.members) : [],
             };
         }
         // Ancien format plat : {"appointments":true, ...}
@@ -130,7 +146,7 @@ export const loadKioskConfig = (
         (Object.keys(sections) as KioskSectionKey[]).forEach((k) => {
             if (typeof parsed[k] === 'boolean') sections[k] = parsed[k] as boolean;
         });
-        return { sections, order: [...DEFAULT_KIOSK_ORDER], scopes: { appointments: 'today', tasks: 'today' } };
+        return { sections, order: [...DEFAULT_KIOSK_ORDER], scopes: { appointments: 'today', tasks: 'today' }, members: [] };
     } catch {
         return fallback;
     }
@@ -142,7 +158,8 @@ export const saveKioskConfig = (
     storage: Pick<Storage, 'setItem'> = localStorage
 ): void => {
     try {
-        storage.setItem(kioskSectionsKey(userId), JSON.stringify({ v: 2, ...config }));
+        // T4: on écrit désormais du v3 (ajoute `members` aux champs v2).
+        storage.setItem(kioskSectionsKey(userId), JSON.stringify({ v: 3, ...config }));
     } catch {
         // Storage refused (private window): the choice lasts for this visit.
     }

@@ -82,6 +82,7 @@
     "toastDescription": "Seus pontos serão adicionados assim que um responsável aprovar."
   },
   "confirmDelete": "Tem certeza que deseja excluir esta tarefa?",
+  "deletedWithUndo": "«{{title}}» eliminada",
   "errors": {
     "loadTasks": "Não foi possível carregar as tarefas.",
     "loadMembers": "Não foi possível carregar os membros.",
@@ -89,6 +90,7 @@
     "saveTask": "Não foi possível salvar esta tarefa.",
     "toggleTask": "Não foi possível atualizar esta tarefa.",
     "deleteTask": "Não foi possível excluir esta tarefa.",
+    "restoreTask": "Não foi possível restaurar esta tarefa.",
     "approveTask": "Não foi possível aprovar esta tarefa.",
     "rejectTask": "Não foi possível rejeitar esta tarefa.",
     "customFrequency": "Indique um número entre 1 e 365 dias (ou 1 e 12 meses).",

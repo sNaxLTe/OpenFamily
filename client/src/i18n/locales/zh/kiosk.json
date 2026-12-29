@@ -78,5 +78,15 @@
     "month": "本月任务"
   },
   "todayGroup": "今天",
-  "whereaboutsTomorrow": "明天谁在哪儿"
+  "whereaboutsTomorrow": "明天谁在哪儿",
+  "freshness": {
+    "justNow": "已是最新 · 刚刚",
+    "fresh": "已是最新 · {{minutes}} 分钟前",
+    "stale": "最后更新于 {{minutes}} 分钟前"
+  },
+  "members": {
+    "title": "按家庭成员筛选",
+    "hint": "仅显示所选成员的约会、任务和日程。未选择成员 = 全部显示。",
+    "toggle": "显示 {{name}} 的内容"
+  }
 }

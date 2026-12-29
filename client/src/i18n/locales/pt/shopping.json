@@ -78,6 +78,7 @@
     "applyTemplateFailed": "Não foi possível aplicar este modelo.",
     "selectTemplateDelete": "Selecione um modelo para excluir.",
     "deleteTemplateFailed": "Não foi possível excluir este modelo.",
+    "restoreItem": "Não foi possível restaurar este item.",
     "updateFailed": "Não foi possível atualizar o item"
   },
   "quantity": {
@@ -115,6 +116,7 @@
       "saveItem": "Não foi possível mover este item."
     }
   },
+  "itemDeleted": "Item excluído",
   "confirmDeleteItem": "Excluir este item?",
   "confirmClearChecked": "Limpar todos os itens marcados?",
   "item": {

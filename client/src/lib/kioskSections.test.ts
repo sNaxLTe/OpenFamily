@@ -49,43 +49,78 @@ describe('kioskSections (K2)', () => {
 
 import { DEFAULT_KIOSK_ORDER, loadKioskConfig, moveSection, saveKioskConfig } from './kioskSections';
 
-describe('K3 — config v2 (ordre + portées), rétro-compatible', () => {
-    it('ancienne clé plate {"meals":true,...} → ordre par défaut + portées today', () => {
+describe('K3/T4 — config v3 (ordre + portées + membres), rétro-compatible', () => {
+    it('ancienne clé plate {"meals":true,...} → ordre par défaut + portées today + members []', () => {
         const storage = memStorage({ [kioskSectionsKey('u1')]: JSON.stringify({ appointments: true, tasks: true, meals: true }) });
         const cfg = loadKioskConfig('u1', storage);
         expect(cfg.sections.meals).toBe(true);
         expect(cfg.sections.planning).toBe(false);
         expect(cfg.order).toEqual(DEFAULT_KIOSK_ORDER);
         expect(cfg.scopes).toEqual({ appointments: 'today', tasks: 'today' });
+        expect(cfg.members).toEqual([]);
     });
 
-    it('v2 roundtrip : ordre et portées persistés et relus', () => {
+    it('v2 stocké → relu avec members [] (rétro-compat T4)', () => {
+        const storage = memStorage({
+            [kioskSectionsKey('u1')]: JSON.stringify({
+                v: 2,
+                sections: { appointments: true, tasks: false },
+                order: ['tasks', 'appointments'],
+                scopes: { appointments: 'week', tasks: 'today' },
+            }),
+        });
+        const cfg = loadKioskConfig('u1', storage);
+        expect(cfg.sections.tasks).toBe(false);
+        expect(cfg.order[0]).toBe('tasks');
+        expect(cfg.scopes.appointments).toBe('week');
+        expect(cfg.members).toEqual([]); // v2 ne connaissait pas le filtre
+    });
+
+    it('v3 roundtrip : ordre, portées et membres persistés et relus ; sauvegarde en v:3', () => {
         const storage = memStorage();
         const cfg = loadKioskConfig('u1', storage);
-        const next = { ...cfg, order: ['tasks', 'appointments', ...DEFAULT_KIOSK_ORDER.slice(2)] as typeof DEFAULT_KIOSK_ORDER, scopes: { appointments: 'week' as const, tasks: 'month' as const } };
+        const next = {
+            ...cfg,
+            order: ['tasks', 'appointments', ...DEFAULT_KIOSK_ORDER.slice(2)] as typeof DEFAULT_KIOSK_ORDER,
+            scopes: { appointments: 'week' as const, tasks: 'month' as const },
+            members: ['m1', 'm2'],
+        };
         saveKioskConfig('u1', next, storage);
         const raw = storage.getItem(kioskSectionsKey('u1'))!;
-        expect(JSON.parse(raw).v).toBe(2);
+        expect(JSON.parse(raw).v).toBe(3);
         const back = loadKioskConfig('u1', storage);
         expect(back.order[0]).toBe('tasks');
         expect(back.order[1]).toBe('appointments');
         expect(back.scopes).toEqual({ appointments: 'week', tasks: 'month' });
+        expect(back.members).toEqual(['m1', 'm2']);
     });
 
-    it('v2 incomplet → complété (ordre partiel complété, portée invalide → today)', () => {
-        const storage = memStorage({ [kioskSectionsKey('u1')]: JSON.stringify({ v: 2, sections: { tasks: false }, order: ['shopping'], scopes: { appointments: 'year' } }) });
+    it('v3 incomplet ou invalide → complété et assaini (membres non tableau, doublons, non-chaînes)', () => {
+        const storage = memStorage({
+            [kioskSectionsKey('u1')]: JSON.stringify({
+                v: 3,
+                sections: { tasks: false },
+                order: ['shopping'],
+                scopes: { appointments: 'year' },
+                members: ['m1', 'm1', 42, '', 'm2'],
+            }),
+        });
         const cfg = loadKioskConfig('u1', storage);
         expect(cfg.sections.tasks).toBe(false);
         expect(cfg.sections.appointments).toBe(true); // défaut
         expect(cfg.order[0]).toBe('shopping');
         expect(cfg.order).toHaveLength(7); // complété (planningTomorrow inclus)
         expect(cfg.scopes.appointments).toBe('today');
+        expect(cfg.members).toEqual(['m1', 'm2']); // dédupliqué, filtré
+        const noMembers = memStorage({ [kioskSectionsKey('u1')]: JSON.stringify({ v: 3, members: 'pas-un-tableau' }) });
+        expect(loadKioskConfig('u1', noMembers).members).toEqual([]);
     });
 
-    it('JSON corrompu → défaut complet', () => {
+    it('JSON corrompu → défaut complet (members [] inclus)', () => {
         const cfg = loadKioskConfig('u1', memStorage({ [kioskSectionsKey('u1')]: '{oops' }));
         expect(cfg.order).toEqual(DEFAULT_KIOSK_ORDER);
         expect(cfg.scopes.tasks).toBe('today');
+        expect(cfg.members).toEqual([]);
     });
 
     it('moveSection : échange adjacent, bords ignorés', () => {

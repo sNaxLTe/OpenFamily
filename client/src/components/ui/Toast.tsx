@@ -9,6 +9,7 @@ interface ToastItem {
     description?: string;
     actionLabel?: string;
     onAction?: () => void;
+    duration?: number;
 }
 
 interface ToastContextType {
@@ -43,7 +44,7 @@ export const AppToastProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                         onOpenChange={(open) => {
                             if (!open) removeToast(toast.id);
                         }}
-                        duration={4000}
+                        duration={toast.duration ?? 4000}
                         className="group pointer-events-auto grid w-full max-w-sm grid-cols-[1fr_auto] items-start gap-3 rounded-card border border-border bg-card p-4 shadow-surface-hover animate-slide-up"
                     >
                         <div>
@@ -61,7 +62,7 @@ export const AppToastProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                             {toast.actionLabel && toast.onAction ? (
                                 <ToastPrimitive.Action
                                     altText={toast.actionLabel}
-                                    className="rounded-input px-2 py-1 text-micro font-medium text-primary hover:bg-primary-soft"
+                                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-input px-3 text-caption font-medium text-primary hover:bg-primary-soft"
                                     onClick={toast.onAction}
                                 >
                                     {toast.actionLabel}
@@ -70,7 +71,7 @@ export const AppToastProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
                             <ToastPrimitive.Close
                                 aria-label={t('common:actions.close')}
-                                className="rounded-input p-1 text-muted-foreground hover:bg-surface-2 hover:text-foreground"
+                                className="inline-flex h-11 w-11 items-center justify-center rounded-input text-muted-foreground hover:bg-surface-2 hover:text-foreground"
                             >
                                 <X className="h-4 w-4" />
                                 <span className="sr-only">{t('common:actions.close')}</span>

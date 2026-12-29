@@ -2271,6 +2271,17 @@ const parseListParam = (value: unknown): string[] => {
         .filter(Boolean);
 };
 
+// Lot T3: repeated singular `category` params are exact values, so a category
+// whose name contains a comma survives the drill-down. The legacy plural
+// `categories=A,B` syntax above remains unchanged for older clients.
+const parseExactListParam = (value: unknown): string[] => {
+    if (value === undefined) return [];
+    const raw = Array.isArray(value) ? value : [value];
+    return raw
+        .map((item) => String(item).trim())
+        .filter(Boolean);
+};
+
 const round2 = (value: number): number => Math.round(value * 100) / 100;
 
 router.get('/report', async (req: AuthRequest, res) => {
@@ -2345,7 +2356,10 @@ router.get('/report', async (req: AuthRequest, res) => {
             ? true
             : !(q.include_recurring === 'false' || q.include_recurring === '0');
 
-        const categories = parseListParam(q.categories);
+        const categories = [...new Set([
+            ...parseListParam(q.categories),
+            ...parseExactListParam(q.category),
+        ])];
         const members = parseListParam(q.members);
 
         // One-off entries: exactly the GET /entries filter semantics.

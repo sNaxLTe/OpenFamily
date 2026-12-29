@@ -1,6 +1,7 @@
 {
   "items": {
     "today": "Avui",
+    "myDay": "El meu dia",
     "shopping": "Compres",
     "tasks": "Tasques",
     "rewards": "Diners de butxaca",
@@ -18,6 +19,7 @@
   },
   "mobile": {
     "home": "Llar",
+    "myDay": "El meu dia",
     "calendar": "Agenda",
     "tasks": "Tasques",
     "shopping": "Compra",

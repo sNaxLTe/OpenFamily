@@ -122,6 +122,8 @@
     "repeatUntilInvalid": "Das Enddatum der Wiederholung darf nicht vor dem Startdatum liegen.",
     "editRecurrenceType": "Um zwischen einmalig und wiederkehrend zu wechseln, lösche diesen Posten und füge ihn neu hinzu.",
     "generic": "Etwas ist schiefgelaufen, bitte versuche es erneut.",
+    "restoreEntry": "Dieser Posten konnte nicht wiederhergestellt werden.",
+    "restoreLimit": "Dieses Limit konnte nicht wiederhergestellt werden.",
     "fieldsRequired": "Kategorie, Betrag und Datum sind erforderlich.",
     "paperlessIdInvalid": "Ungültige Paperless-Dokument-ID.",
     "reminderInvalid": "Die Erinnerung muss eine Tageszahl zwischen 0 und 365 sein.",
@@ -201,6 +203,12 @@
       "summaryDelta": "Veränderung zum aktuellen Saldo",
       "loading": "Prognose wird berechnet…",
       "error": "Prognose nicht verfügbar."
+    },
+    "drilldown": {
+      "hint": "Tippen Sie auf einen Monat oder eine Kategorie, um sie im Explorer zu öffnen.",
+      "monthsLabel": "Monat erkunden",
+      "exploreCategory": "{{category}} im Explorer öffnen",
+      "explore": "Öffnen"
     }
   },
   "reminders": {
@@ -270,7 +278,8 @@
       "count": "Anz.",
       "average": "MW",
       "recurring": "Wdh."
-    }
+    },
+    "prefilled": "Filter aus der Jahresansicht übernommen."
   },
   "paperless": {
     "fromPaperless": "Aus Paperless",

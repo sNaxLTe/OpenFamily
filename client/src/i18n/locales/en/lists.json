@@ -70,6 +70,7 @@
       "submit": "Save"
     },
     "deleteItemConfirm": "Delete this item?",
+    "itemDeleted": "Item deleted",
     "moveUp": "Move “{{text}}” up one step",
     "moveDown": "Move “{{text}}” down one step"
   },
@@ -80,6 +81,7 @@
     "deleteList": "Could not delete this list.",
     "saveItem": "Could not save this item.",
     "deleteItem": "Could not delete this item.",
+    "restoreItem": "Could not restore this item.",
     "category": "Could not update this category.",
     "invalidName": "Give the list a name (120 characters max).",
     "invalidText": "Enter a text (200 characters max).",

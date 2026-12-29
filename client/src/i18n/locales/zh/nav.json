@@ -1,6 +1,7 @@
 {
   "items": {
     "today": "今天",
+    "myDay": "我的一天",
     "shopping": "购物",
     "tasks": "任务",
     "rewards": "零用钱",
@@ -18,6 +19,7 @@
   },
   "mobile": {
     "home": "首页",
+    "myDay": "我的一天",
     "calendar": "日历",
     "tasks": "任务",
     "shopping": "购物",

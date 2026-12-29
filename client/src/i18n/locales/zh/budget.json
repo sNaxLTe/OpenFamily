@@ -118,6 +118,8 @@
     "repeatUntilInvalid": "结束日期不能早于开始日期。",
     "editRecurrenceType": "如需在一次性和定期记录之间切换，请删除此记录后重新添加。",
     "generic": "出错了，请重试。",
+    "restoreEntry": "无法恢复此记录。",
+    "restoreLimit": "无法恢复此限额。",
     "fieldsRequired": "类别、金额和日期为必填项。",
     "paperlessIdInvalid": "Paperless 文档 ID 无效。",
     "reminderInvalid": "提醒必须是 0 到 365 之间的天数。",
@@ -197,6 +199,12 @@
       "summaryDelta": "较当前余额变化",
       "loading": "正在计算预测…",
       "error": "预测不可用。"
+    },
+    "drilldown": {
+      "hint": "点击月份或类别可在探索中打开。",
+      "monthsLabel": "探索月份",
+      "exploreCategory": "在探索中查看{{category}}",
+      "explore": "探索"
     }
   },
   "reminders": {
@@ -266,7 +274,8 @@
       "count": "笔数",
       "average": "均值",
       "recurring": "周期"
-    }
+    },
+    "prefilled": "筛选条件已从年度视图预填。"
   },
   "paperless": {
     "fromPaperless": "来自 Paperless",

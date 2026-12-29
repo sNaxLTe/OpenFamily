@@ -31,7 +31,8 @@
     "import": "Importieren",
     "clear": "Leeren",
     "send": "Senden",
-    "loadMore": "Mehr laden"
+    "loadMore": "Mehr laden",
+    "undo": "Rückgängig"
   },
   "states": {
     "loading": "Wird geladen…",

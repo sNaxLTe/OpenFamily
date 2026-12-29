@@ -78,5 +78,15 @@
     "month": "Aufgaben dieses Monats"
   },
   "todayGroup": "Heute",
-  "whereaboutsTomorrow": "Wer ist morgen wo"
+  "whereaboutsTomorrow": "Wer ist morgen wo",
+  "freshness": {
+    "justNow": "aktuell · gerade eben",
+    "fresh": "aktuell · vor {{minutes}} Min.",
+    "stale": "zuletzt aktualisiert vor {{minutes}} Min."
+  },
+  "members": {
+    "title": "Nach Familienmitglied filtern",
+    "hint": "Nur Termine, Aufgaben und Zeiten der ausgewählten Mitglieder werden angezeigt. Kein Mitglied ausgewählt = alles anzeigen.",
+    "toggle": "Einträge von {{name}} anzeigen"
+  }
 }

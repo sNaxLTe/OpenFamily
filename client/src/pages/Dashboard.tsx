@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { api } from '../lib/api';
@@ -9,13 +9,14 @@ import { dateLocale, formatDateTime, formatTime, intlLocale, isoWeekdayAtOffset,
 import {
     ShoppingCart, CheckSquare, Calendar, Wallet, AlertCircle, ChevronRight, Clock,
     SlidersHorizontal, Eye, EyeOff, ArrowUp, ArrowDown, CalendarDays,
-    Cake, Refrigerator, UtensilsCrossed, Plus,
+    Cake, Refrigerator, UtensilsCrossed, Plus, Check, Undo2,
 } from 'lucide-react';
 import { addDays, differenceInCalendarDays, format, isSameDay, startOfWeek } from 'date-fns';
 import { Button } from '../components/ui/Button';
-import { Dialog } from '../components/ui';
+import { Dialog, useToast } from '../components/ui';
 import { useNavigate } from 'react-router-dom';
 import FamilyNotes, { type FamilyNote } from '../components/app/FamilyNotes';
+import { dashboardAgendaDays, dashboardAgendaRange } from '../lib/dashboardAgenda';
 
 interface DashboardStats {
     upcomingAppointments: number;
@@ -39,7 +40,7 @@ interface Appointment {
 
 // What the small cards list: a few lines each, never the whole section.
 const CARD_LINES = 5;
-interface HomeTask { id: string; title: string; is_completed: boolean; due_date?: string | null; assigned_to_members?: Array<{ id: string; name: string; color: string }> }
+interface HomeTask { id: string; title: string; is_completed: boolean; due_date?: string | null; assigned_to_members?: Array<{ id: string; name: string; color: string }>; pending_approval?: boolean }
 interface HomeMeal { id: string; date: string; meal_type: string; custom_meal?: string | null; recipe?: { name: string } | null; recipe_name?: string | null }
 interface HomeShoppingItem { id: string; name: string; is_checked?: boolean; quantity?: string | number | null; unit?: string | null }
 interface HomePantryItem { id: string; name: string; expires_on: string | null }
@@ -50,11 +51,6 @@ const MEAL_ORDER = ['Petit-déjeuner', 'Déjeuner', 'Dîner', 'Snack'];
 const EAT_SOON_DAYS = 7;
 /** How far ahead the birthdays card looks. */
 const BIRTHDAY_DAYS = 120;
-/** The agenda's day view: today, and this many days after it. */
-const AGENDA_DAYS_AHEAD = 2;
-// Feature 9: the "month" view is appointments only, over a rolling 31-day
-// window (today + 30 days ahead) — tasks and routines stay in their own blocks.
-const AGENDA_MONTH_DAYS = 30;
 
 /** A small card of the home page: a title, a way to the whole section, a few lines. */
 const HomeCard: React.FC<{
@@ -73,7 +69,7 @@ const HomeCard: React.FC<{
                 </span>
                 <span className="truncate">{title}</span>
                 {count !== undefined && count > 0 && (
-                    <span className="rounded-pill bg-surface-2 px-2 py-0.5 font-sans text-micro font-medium text-muted-foreground">{count}</span>
+                    <span className="rounded-pill bg-surface-2 px-2 py-0.5 font-sans text-micro font-medium text-muted-foreground tabular-nums">{count}</span>
                 )}
             </h2>
             <button
@@ -121,7 +117,7 @@ interface LatestFamilyPost {
 }
 
 const Dashboard: React.FC = () => {
-    const { t } = useTranslation(['dashboard', 'common', 'notes', 'meals', 'pantry', 'calendar']);
+    const { t } = useTranslation(['dashboard', 'common', 'notes', 'meals', 'pantry', 'calendar', 'kiosk', 'tasks']);
     const { user, isModuleEnabled, dashboardPrefs, updateDashboardPrefs } = useAuth();
     const currency = user?.currency || 'EUR';
     const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -130,6 +126,11 @@ const Dashboard: React.FC = () => {
     const [notes, setNotes] = useState<FamilyNote[]>([]);
     const [latestPost, setLatestPost] = useState<LatestFamilyPost | null>(null);
     const [homeTasks, setHomeTasks] = useState<HomeTask[]>([]);
+    const [doneTasks, setDoneTasks] = useState<HomeTask[]>([]);
+    const doneTaskTimers = useRef<Map<string, number>>(new Map());
+    const homeTaskOperationCounter = useRef(0);
+    const homeTaskOperations = useRef<Map<string, number>>(new Map());
+    const loadAllGeneration = useRef(0);
     const [homeMeals, setHomeMeals] = useState<HomeMeal[]>([]);
     const [homeShopping, setHomeShopping] = useState<HomeShoppingItem[]>([]);
     const [homePantry, setHomePantry] = useState<HomePantryItem[]>([]);
@@ -137,6 +138,19 @@ const Dashboard: React.FC = () => {
     const [loading, setLoading] = useState(true);
     const [customizing, setCustomizing] = useState(false);
     const navigate = useNavigate();
+    const { showToast } = useToast();
+
+    useEffect(() => {
+        const timers = doneTaskTimers.current;
+        return () => {
+            timers.forEach((timer) => window.clearTimeout(timer));
+            timers.clear();
+            // Invalidate in-flight responses so they cannot set state or
+            // refresh after the Dashboard has unmounted.
+            homeTaskOperations.current.clear();
+            loadAllGeneration.current += 1;
+        };
+    }, []);
 
     const prefs = dashboardPrefs ?? DEFAULT_DASHBOARD_PREFS;
     const agendaView = prefs.agendaView;
@@ -222,6 +236,7 @@ const Dashboard: React.FC = () => {
     };
 
     const loadAll = async () => {
+        const generation = ++loadAllGeneration.current;
         try {
             void loadNotes();
             void loadLatestPost();
@@ -230,29 +245,21 @@ const Dashboard: React.FC = () => {
             const [statsRes, apptRes] = await Promise.all([
                 api.get<{ success: boolean; data: DashboardStats }>('/api/dashboard'),
                 (() => {
-                    // Naive local bounds - appointment times are stored as local
-                    // "YYYY-MM-DDTHH:mm:ss" strings, so the window must not be UTC.
-                    // Week view spans Monday to Sunday, day view just today.
-                    // The day view also brings the two days that follow:
-                    // what comes next is part of knowing where the day is going.
-                    // Month view spans today plus the 30 days ahead (feature 9).
-                    const from = agendaView === 'week' ? weekStart : new Date();
-                    const to = agendaView === 'week'
-                        ? addDays(weekStart, 6)
-                        : addDays(new Date(), agendaView === 'month' ? AGENDA_MONTH_DAYS : AGENDA_DAYS_AHEAD);
-                    const start = format(from, "yyyy-MM-dd'T'00:00:00");
-                    const end = format(to, "yyyy-MM-dd'T'23:59:59");
+                    // Naive local bounds; week shares K3's sliding today..J+6 helper.
+                    const { start, end } = dashboardAgendaRange(agendaView, new Date());
                     return api.get<{ success: boolean; data: Appointment[] }>(
                         `/api/appointments?start_date=${start}&end_date=${end}`
                     );
                 })(),
             ]);
+            // A slow previous agenda range must never overwrite a newer view.
+            if (generation !== loadAllGeneration.current) return;
             if (statsRes.success) setStats(statsRes.data);
             if (apptRes.success) setAppointments(apptRes.data);
         } catch (e) {
-            console.error('Dashboard load error:', e);
+            if (generation === loadAllGeneration.current) console.error('Dashboard load error:', e);
         } finally {
-            setLoading(false);
+            if (generation === loadAllGeneration.current) setLoading(false);
         }
     };
 
@@ -305,13 +312,7 @@ const Dashboard: React.FC = () => {
     // Appointments grouped by day: the seven days of the week view, today and
     // the two days after it for the day view, today plus 30 days for the month
     // view (feature 9, appointments only). A day with nothing is left out.
-    const appointmentDays = (agendaView === 'week'
-        ? Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
-        : Array.from(
-            { length: (agendaView === 'month' ? AGENDA_MONTH_DAYS : AGENDA_DAYS_AHEAD) + 1 },
-            (_, i) => addDays(new Date(), i)
-        )
-    ).map((date) => ({
+    const appointmentDays = dashboardAgendaDays(agendaView, new Date()).map((date) => ({
         date,
         items: appointments.filter((a) => isSameDay(new Date(a.start_time), date)),
     })).filter((group) => group.items.length > 0);
@@ -429,7 +430,7 @@ const Dashboard: React.FC = () => {
                     </span>
                     <ChevronRight className="w-4 h-4 text-muted-foreground" />
                 </div>
-                <p className="font-serif text-4xl tracking-tight text-foreground">{stats?.shoppingItems ?? 0}</p>
+                <p className="font-serif text-4xl font-bold tracking-tight tabular-nums text-foreground">{stats?.shoppingItems ?? 0}</p>
                 <p className="text-caption text-muted-foreground mt-1">
                     {t('dashboard:aside.shoppingCount', { count: stats?.shoppingItems ?? 0 })}
                 </p>
@@ -449,7 +450,7 @@ const Dashboard: React.FC = () => {
                         </span>
                         <ChevronRight className="w-4 h-4 text-muted-foreground" />
                     </div>
-                    <p className="font-serif text-4xl tracking-tight text-primary">
+                    <p className="font-serif text-4xl font-bold tracking-tight tabular-nums text-primary">
                         {formatCurrency(Number(stats?.thisMonthExpenses ?? 0), currency)}
                     </p>
                     <p className="text-caption text-muted-foreground mt-1">{t('dashboard:aside.budgetSubtitle')}</p>
@@ -488,7 +489,7 @@ const Dashboard: React.FC = () => {
                     </span>
                     <ChevronRight className="w-4 h-4 text-muted-foreground" />
                 </div>
-                <p className="font-serif text-4xl tracking-tight text-foreground">{stats?.pendingTasks ?? 0}</p>
+                <p className="font-serif text-4xl font-bold tracking-tight tabular-nums text-foreground">{stats?.pendingTasks ?? 0}</p>
                 <p className="text-caption text-muted-foreground mt-1">
                     {t('dashboard:aside.tasksCount', { count: stats?.pendingTasks ?? 0 })}
                 </p>
@@ -525,7 +526,7 @@ const Dashboard: React.FC = () => {
                             </span>
                             {/* An amount is twice as long as a count: smaller on a phone so
                                 "229,40 €" stays on one line in a half-width tile. */}
-                            <span className={`whitespace-nowrap font-serif leading-none tracking-tight ${typeof card.value === 'string' ? 'text-2xl sm:text-4xl' : 'text-4xl'} ${(card as { flag?: boolean }).flag ? 'text-primary' : 'text-foreground'}`}>
+                            <span className={`whitespace-nowrap font-serif font-bold leading-none tracking-tight tabular-nums ${typeof card.value === 'string' ? 'text-2xl sm:text-4xl' : 'text-4xl'} ${(card as { flag?: boolean }).flag ? 'text-primary' : 'text-foreground'}`}>
                                 {card.value}
                             </span>
                         </button>
@@ -771,36 +772,145 @@ const Dashboard: React.FC = () => {
     const emptyLine = (text: string) => <p className="py-2 text-caption text-muted-foreground">{text}</p>;
     const dayOf = (value: string) => new Date(`${value.slice(0, 10)}T00:00:00`);
 
+    const clearDoneTaskTimer = (id: string) => {
+        const timer = doneTaskTimers.current.get(id);
+        if (timer !== undefined) window.clearTimeout(timer);
+        doneTaskTimers.current.delete(id);
+    };
+
+    const scheduleDoneTaskExpiry = (id: string) => {
+        clearDoneTaskTimer(id);
+        const timer = window.setTimeout(() => {
+            setDoneTasks((current) => current.filter((item) => item.id !== id));
+            doneTaskTimers.current.delete(id);
+        }, 5_000);
+        doneTaskTimers.current.set(id, timer);
+    };
+
+    const nextHomeTaskOperation = (id: string): number => {
+        const operation = ++homeTaskOperationCounter.current;
+        homeTaskOperations.current.set(id, operation);
+        return operation;
+    };
+
+    const completeHomeTask = (task: HomeTask) => {
+        const operation = nextHomeTaskOperation(task.id);
+        setHomeTasks((current) => current.map((item) => item.id === task.id ? { ...item, is_completed: true } : item));
+        setDoneTasks((current) => [...current.filter((item) => item.id !== task.id), { ...task, is_completed: true }]);
+        scheduleDoneTaskExpiry(task.id);
+        void api.put<{ success: boolean; data: HomeTask }>(`/api/tasks/${task.id}`, { is_completed: true })
+            .then((response) => {
+                // A late response must never overwrite a newer undo/tap.
+                if (homeTaskOperations.current.get(task.id) !== operation) return;
+                if (response.data?.pending_approval) {
+                    clearDoneTaskTimer(task.id);
+                    setDoneTasks((current) => current.filter((item) => item.id !== task.id));
+                    showToast({
+                        title: t('tasks:approval.toastTitle'),
+                        description: t('tasks:approval.toastDescription'),
+                    });
+                }
+                void loadCards();
+            })
+            .catch(() => {
+                if (homeTaskOperations.current.get(task.id) !== operation) return;
+                clearDoneTaskTimer(task.id);
+                setDoneTasks((current) => current.filter((item) => item.id !== task.id));
+                // Explicit rollback, even if the subsequent refresh fails.
+                setHomeTasks((current) => current.map((item) => item.id === task.id ? { ...item, is_completed: false } : item));
+                showToast({ title: t('tasks:errors.toggleTask') });
+                void loadCards();
+            });
+    };
+
+    const undoHomeTask = (task: HomeTask) => {
+        const operation = nextHomeTaskOperation(task.id);
+        clearDoneTaskTimer(task.id);
+        setDoneTasks((current) => current.filter((item) => item.id !== task.id));
+        setHomeTasks((current) => current.map((item) => item.id === task.id ? { ...item, is_completed: false } : item));
+        void api.put(`/api/tasks/${task.id}`, { is_completed: false })
+            .then(() => {
+                if (homeTaskOperations.current.get(task.id) === operation) void loadCards();
+            })
+            .catch(() => {
+                if (homeTaskOperations.current.get(task.id) !== operation) return;
+                // The server kept the completion: restore the done row and its
+                // five-second undo affordance instead of leaving a false state.
+                setHomeTasks((current) => current.map((item) => item.id === task.id ? { ...item, is_completed: true } : item));
+                setDoneTasks((current) => [...current.filter((item) => item.id !== task.id), task]);
+                scheduleDoneTaskExpiry(task.id);
+                showToast({ title: t('tasks:errors.toggleTask') });
+                void loadCards();
+            });
+    };
+
     const renderTasksCard = () => {
         const open = homeTasks
             .filter((task) => !task.is_completed)
-            // What has a date comes first, the nearest first.
             .sort((a, b) => String(a.due_date || '9999').localeCompare(String(b.due_date || '9999')));
         return (
             <HomeCard icon={CheckSquare} title={t('dashboard:cards.tasks')} count={open.length} allLabel={t('dashboard:cards.seeAll')} onOpen={() => navigate('/tasks')}>
-                {open.length === 0 ? emptyLine(t('dashboard:cards.tasksEmpty')) : (
-                    <ul className="divide-y divide-border">
-                        {open.slice(0, CARD_LINES).map((task) => {
-                            const late = task.due_date ? differenceInCalendarDays(dayOf(task.due_date), new Date()) < 0 : false;
-                            return (
-                                <li key={task.id} className="flex items-center justify-between gap-3 py-2">
-                                    <span className="min-w-0">
-                                        <span className="block truncate text-caption font-medium text-foreground">{task.title}</span>
-                                        {(task.assigned_to_members || []).length > 0 && (
-                                            <span className="block truncate text-micro text-muted-foreground">
-                                                {(task.assigned_to_members || []).map((member) => member.name).join(', ')}
-                                            </span>
-                                        )}
-                                    </span>
-                                    {task.due_date && (
-                                        <span className={`shrink-0 text-micro ${late ? 'font-medium text-danger' : 'text-muted-foreground'}`}>
-                                            {isSameDay(dayOf(task.due_date), new Date()) ? t('common:actions.today') : format(dayOf(task.due_date), 'd MMM', { locale: dateLocale() })}
+                {open.length === 0 && doneTasks.length === 0 ? emptyLine(t('dashboard:cards.tasksEmpty')) : (
+                    <>
+                        {open.length > 0 && (
+                            <ul className="divide-y divide-border">
+                                {open.slice(0, CARD_LINES).map((task) => {
+                                    const late = task.due_date ? differenceInCalendarDays(dayOf(task.due_date), new Date()) < 0 : false;
+                                    return (
+                                        <li key={task.id} className="flex items-center gap-2 py-2">
+                                            <button
+                                                type="button"
+                                                onClick={() => navigate(`/tasks?edit=${task.id}`)}
+                                                className="flex min-h-11 min-w-0 flex-1 items-center justify-between gap-3 rounded-input px-1 text-left hover:bg-surface-2"
+                                            >
+                                                <span className="min-w-0">
+                                                    <span className="block truncate text-caption font-medium text-foreground">{task.title}</span>
+                                                    {(task.assigned_to_members || []).length > 0 && (
+                                                        <span className="block truncate text-micro text-muted-foreground">
+                                                            {(task.assigned_to_members || []).map((member) => member.name).join(', ')}
+                                                        </span>
+                                                    )}
+                                                </span>
+                                                {task.due_date && (
+                                                    <span className={`shrink-0 text-micro tabular-nums ${late ? 'font-medium text-danger' : 'text-muted-foreground'}`}>
+                                                        {isSameDay(dayOf(task.due_date), new Date()) ? t('common:actions.today') : format(dayOf(task.due_date), 'd MMM', { locale: dateLocale() })}
+                                                    </span>
+                                                )}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => completeHomeTask(task)}
+                                                aria-label={t('tasks:toggleTask')}
+                                                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-input"
+                                            >
+                                                <span className="h-5 w-5 rounded-full border-2 border-muted-foreground/50" aria-hidden="true" />
+                                            </button>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        )}
+                        {doneTasks.length > 0 && (
+                            <ul className="divide-y divide-border" aria-live="polite">
+                                {doneTasks.slice(0, CARD_LINES).map((task) => (
+                                    <li key={`done-${task.id}`} className="flex items-center gap-2 rounded-input bg-success/10 px-2 py-1.5 text-success">
+                                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 border-success bg-success text-white" aria-hidden="true">
+                                            <Check className="h-3.5 w-3.5" />
                                         </span>
-                                    )}
-                                </li>
-                            );
-                        })}
-                    </ul>
+                                        <span className="min-w-0 flex-1 truncate text-caption line-through">{task.title}</span>
+                                        <button
+                                            type="button"
+                                            onClick={() => undoHomeTask(task)}
+                                            className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-input px-2 text-caption font-medium underline-offset-2"
+                                        >
+                                            <Undo2 className="h-4 w-4" aria-hidden="true" />
+                                            {t('kiosk:undo')}
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </>
                 )}
             </HomeCard>
         );

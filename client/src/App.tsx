@@ -11,6 +11,7 @@ import SsoCallback from './pages/SsoCallback';
 import Kiosk from './pages/Kiosk';
 import ServerSetup from './pages/ServerSetup';
 import Dashboard from './pages/Dashboard';
+import MyDay from './pages/MyDay';
 import Posts from './pages/Posts';
 import ShoppingList from './pages/ShoppingList';
 import Tasks from './pages/Tasks';
@@ -80,6 +81,7 @@ function App() {
         <Layout>
             <Routes>
                 <Route path="/" element={<Dashboard />} />
+                <Route path="/my-day" element={<MyDay />} />
                 <Route path="/shopping" element={<ShoppingList />} />
                 <Route path="/tasks" element={<Tasks />} />
                 <Route path="/lists" element={moduleRoute('lists', <Lists />)} />

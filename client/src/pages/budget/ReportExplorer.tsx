@@ -8,6 +8,7 @@ import { friendlyApiError } from '../../lib/friendlyError';
 import { useAuth } from '../../contexts/AuthContext';
 import { useCategories } from '../../hooks/useCategories';
 import { cn, formatCurrency } from '../../lib/utils';
+import { appendExactCategoryParams, type ReportPrefill } from '../../lib/reportPrefill';
 import { dateLocale } from '../../i18n/format';
 import ChartCard from '../../components/app/ChartCard';
 import ChartErrorBoundary from '../../components/app/ChartErrorBoundary';
@@ -110,15 +111,40 @@ const selectCls = 'min-h-11 rounded-input border border-border bg-surface-1 px-2
 interface ReportExplorerProps {
     currency: string;
     categoryLabel: (v: string) => string;
+    /** T3: drill-down prefill from the annual view (navigation state). */
+    prefill?: ReportPrefill | null;
+    /** T3: called once after a prefill has been merged, so the parent clears it. */
+    onPrefillConsumed?: () => void;
 }
 
-const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel }) => {
+const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel, prefill, onPrefillConsumed }) => {
     const { t } = useTranslation(['budget', 'common']);
     const { user } = useAuth();
     const { categories: familyCategories } = useCategories();
     const budgetCategories = familyCategories.budget;
 
-    const [config, setConfig] = useState<ReportConfig>(DEFAULT_CONFIG);
+    // T3: a drill-down prefill is merged into the config HERE, in the state
+    // initializer, so it is in place before the first render and the first
+    // report fetch — never as a split switch after mount (which would refetch
+    // and remount the chart). ReportExplorer only mounts when the Explorer tab
+    // opens, and a drill-down always comes from the annual view, so this
+    // initializer always sees the prefill of the tap that opened the tab.
+    const [config, setConfig] = useState<ReportConfig>(() => {
+        const base = DEFAULT_CONFIG();
+        if (!prefill) return base;
+        return {
+            ...base,
+            preset: prefill.preset,
+            startDate: prefill.startDate,
+            endDate: prefill.endDate,
+            type: prefill.type,
+            split: prefill.split,
+            categories: prefill.categories,
+        };
+    });
+    // T3: feedback that the filters were prefilled; auto-hides on the first
+    // manual filter change (see set / setSplit / applyPreset below).
+    const [prefilledNote, setPrefilledNote] = useState(() => Boolean(prefill));
     const [data, setData] = useState<ReportData | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -156,6 +182,14 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
         return () => { cancelled = true; };
     }, []);
 
+    // T3: the prefill was already merged by the state initializer above (before
+    // the first render/fetch). This mount-only effect just tells the parent to
+    // clear its copy so a later manual tab switch starts from the default config.
+    useEffect(() => {
+        if (prefill) onPrefillConsumed?.();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
     // The report itself: refetched on every config change.
     useEffect(() => {
         let cancelled = false;
@@ -172,7 +206,10 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
         q.set('type', config.type);
         q.set('split', config.split);
         q.set('include_recurring', String(config.includeRecurring));
-        if (config.categories.length > 0) q.set('categories', config.categories.join(','));
+        // Repeated singular `category` params carry each name verbatim,
+        // including commas. The legacy comma-joined `categories` param stays
+        // supported server-side for older clients.
+        appendExactCategoryParams(q, config.categories);
         if (config.members.length > 0) q.set('members', config.members.join(','));
 
         api.get<{ success: boolean; data: ReportData; error?: string }>(`/api/budget/report?${q.toString()}`)
@@ -189,6 +226,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
 
     const set = (patch: Partial<ReportConfig>) => {
         setSelectedPreset('');
+        setPrefilledNote(false);
         setConfig((c) => ({ ...c, ...patch }));
     };
 
@@ -199,6 +237,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
     const setSplit = (split: Split) => {
         setSelectedPreset('');
         setShowTable(false);
+        setPrefilledNote(false);
         setConfig((c) => (c.split === split ? c : { ...c, split }));
     };
 
@@ -219,6 +258,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
         const found = savedPresets.find((p) => p.name === name);
         if (!found) return;
         setSelectedPreset(name);
+        setPrefilledNote(false);
         setConfig(found.config);
     };
 
@@ -289,6 +329,16 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
 
     return (
         <div className="space-y-4">
+            {/* T3: feedback that the filters were prefilled by an annual-view
+                drill-down. Auto-hides on the first manual filter change. */}
+            {prefilledNote && (
+                <p
+                    role="status"
+                    className="rounded-input border border-info/20 bg-info/5 px-3 py-2 text-xs text-info"
+                >
+                    {t('budget:explorer.prefilled')}
+                </p>
+            )}
             {/* ── Control band ─────────────────────────────────────────── */}
             <Card>
                 <CardContent className="p-4 space-y-3">
@@ -497,7 +547,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                     {summaryItems.map((item) => (
                         <div key={item.label} className="rounded-card border border-border bg-card p-4">
                             <p className="truncate text-xs text-muted-foreground">{item.label}</p>
-                            <p className="mt-1 truncate text-lg font-bold text-foreground">{item.value}</p>
+                            <p className="mt-1 truncate text-lg font-bold tabular-nums text-foreground">{item.value}</p>
                         </div>
                     ))}
                 </div>

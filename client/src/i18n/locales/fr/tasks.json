@@ -82,6 +82,7 @@
     "toastDescription": "Tes points seront ajoutés dès qu'un parent aura validé."
   },
   "confirmDelete": "Êtes-vous sûr de vouloir supprimer cette tâche ?",
+  "deletedWithUndo": "« {{title}} » supprimée",
   "errors": {
     "loadTasks": "Impossible de charger les tâches.",
     "loadMembers": "Impossible de charger les membres.",
@@ -89,6 +90,7 @@
     "saveTask": "Impossible d'enregistrer cette tâche.",
     "toggleTask": "Impossible de mettre à jour cette tâche.",
     "deleteTask": "Impossible de supprimer cette tâche.",
+    "restoreTask": "Impossible de restaurer cette tâche.",
     "approveTask": "Impossible de valider cette tâche.",
     "rejectTask": "Impossible de refuser cette tâche.",
     "customFrequency": "Indiquez un nombre entre 1 et 365 jours (ou 1 et 12 mois).",

@@ -23,6 +23,7 @@
   "cancel": "Cancelar",
   "delete": "Remover esta nota",
   "deleted": "Nota removida da geladeira",
+  "restoreFailed": "Não foi possível restaurar a nota.",
   "added": "Nota colada na geladeira",
   "emptyHint": "Deixe um recadinho para a família: ele aparece aqui e na tela do Modo Quiosque.",
   "by": "por {{name}}",

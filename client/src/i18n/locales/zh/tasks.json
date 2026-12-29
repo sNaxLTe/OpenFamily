@@ -82,6 +82,7 @@
     "toastDescription": "家长批准后，你的积分就会到账。"
   },
   "confirmDelete": "确定要删除此任务吗？",
+  "deletedWithUndo": "已删除“{{title}}”",
   "errors": {
     "loadTasks": "无法加载任务。",
     "loadMembers": "无法加载成员。",
@@ -89,6 +90,7 @@
     "saveTask": "无法保存此任务。",
     "toggleTask": "无法更新此任务。",
     "deleteTask": "无法删除此任务。",
+    "restoreTask": "无法恢复此任务。",
     "approveTask": "无法批准此任务。",
     "rejectTask": "无法拒绝此任务。",
     "customFrequency": "请输入 1–365 天（或 1–12 个月）之间的数值。",

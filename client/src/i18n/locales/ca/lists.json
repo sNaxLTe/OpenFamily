@@ -70,6 +70,7 @@
       "submit": "Desar"
     },
     "deleteItemConfirm": "Eliminar aquest article?",
+    "itemDeleted": "Article suprimit",
     "moveUp": "Pujar «{{text}}» una posició",
     "moveDown": "Baixar «{{text}}» una posició"
   },
@@ -80,6 +81,7 @@
     "deleteList": "No s’ha pogut eliminar aquesta llista.",
     "saveItem": "No s’ha pogut desar aquest article.",
     "deleteItem": "No s’ha pogut eliminar aquest article.",
+    "restoreItem": "No s’ha pogut restaurar aquest article.",
     "category": "No s’ha pogut canviar aquesta categoria.",
     "invalidName": "Posa un nom a la llista (120 caràcters màx.).",
     "invalidText": "Escriu un text (200 caràcters màx.).",

@@ -78,6 +78,7 @@
     "applyTemplateFailed": "No se puede aplicar esta plantilla.",
     "selectTemplateDelete": "Selecciona una plantilla para eliminarla.",
     "deleteTemplateFailed": "No se puede eliminar esta plantilla.",
+    "restoreItem": "No se pudo restaurar este artículo.",
     "updateFailed": "No se pudo actualizar el artículo"
   },
   "quantity": {
@@ -115,6 +116,7 @@
       "saveItem": "No se pudo mover este artículo."
     }
   },
+  "itemDeleted": "Artículo eliminado",
   "confirmDeleteItem": "¿Eliminar este artículo?",
   "confirmClearChecked": "¿Vaciar todos los artículos marcados?",
   "item": {

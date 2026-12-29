@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Plus, X, StickyNote } from 'lucide-react';
 import { api } from '../../lib/api';
 import { cn } from '../../lib/utils';
+import { deleteWithUndo } from '../../lib/undoDelete';
 import { Dialog } from '../ui/Dialog';
 import { Button } from '../ui/Button';
 import { Textarea } from '../ui/Textarea';
@@ -116,13 +117,33 @@ const FamilyNotes: React.FC<FamilyNotesProps> = ({ notes, variant = 'full', onCh
         }
     };
 
-    const handleDelete = async (id: string) => {
-        if (!confirm(t('notes:confirmDelete'))) return;
+    // Lot T2: the DELETE happens immediately on the server, then a 5 s toast
+    // offers to restore the note by re-creating it through POST /api/notes
+    // with its captured fields. Never a delayed delete. Caveats: the restored
+    // note is signed with the current account's name (the server derives
+    // author_name) and keeps its original expiry.
+    const handleDelete = async (note: FamilyNote) => {
         try {
-            await api.delete(`/api/notes/${id}`);
-            showToast({ title: t('notes:deleted') });
+            await deleteWithUndo({
+                remove: () => api.delete(`/api/notes/${note.id}`),
+                restore: () => api.post('/api/notes', {
+                    content: note.content,
+                    color: colorOf(note),
+                    expires_at: note.expires_at ?? null,
+                }),
+                title: t('notes:deleted'),
+                actionLabel: t('common:actions.undo'),
+                showToast,
+                onRestored: () => onChanged?.(),
+                onError: (e) => {
+                    console.error('Restore note error:', e);
+                    showToast({ title: t('notes:restoreFailed') });
+                },
+            });
+            // The deletion already happened server-side: reload so the note disappears.
             onChanged?.();
         } catch (e) {
+            // The DELETE itself failed: no toast was shown.
             console.error('Delete note error:', e);
         }
     };
@@ -149,9 +170,9 @@ const FamilyNotes: React.FC<FamilyNotesProps> = ({ notes, variant = 'full', onCh
                             {!isKiosk && (
                                 <button
                                     type="button"
-                                    onClick={() => void handleDelete(note.id)}
+                                    onClick={() => void handleDelete(note)}
                                     aria-label={t('notes:delete')}
-                                    className="absolute right-1.5 top-1.5 rounded-full -m-3 p-3 opacity-0 transition-opacity hover:bg-black/10 focus-visible:opacity-100 group-hover:opacity-100 group-active:opacity-100"
+                                    className="absolute right-0 top-0 flex min-h-11 min-w-11 items-center justify-center rounded-full opacity-100 transition-opacity hover:bg-black/10 focus-visible:opacity-100 group-hover:opacity-100 group-active:opacity-100 sm:opacity-0"
                                 >
                                     <X className="h-4 w-4" />
                                 </button>
@@ -162,7 +183,7 @@ const FamilyNotes: React.FC<FamilyNotesProps> = ({ notes, variant = 'full', onCh
                             )}>
                                 {note.content}
                             </p>
-                            <p className={cn('mt-2 shrink-0 opacity-70', isKiosk ? 'text-caption' : 'text-micro')}>
+                            <p className={cn('mt-2 shrink-0 opacity-70 tabular-nums', isKiosk ? 'text-caption' : 'text-micro')}>
                                 {t('notes:by', { name: note.author_name })} · {relativeAge(note.created_at)}
                             </p>
                         </>
@@ -232,13 +253,19 @@ const FamilyNotes: React.FC<FamilyNotesProps> = ({ notes, variant = 'full', onCh
                                         aria-label={t(`notes:colors.${c}`)}
                                         aria-pressed={color === c}
                                         className={cn(
-                                            '-m-1.5 h-8 w-8 p-1.5 rounded-full transition-transform',
-                                            SWATCH_CLASSES[c],
-                                            color === c
-                                                ? 'scale-110 ring-2 ring-primary ring-offset-2 ring-offset-card'
-                                                : 'hover:scale-105'
+                                            'flex min-h-11 min-w-11 items-center justify-center rounded-full transition-transform',
+                                            color === c ? 'scale-110' : 'hover:scale-105'
                                         )}
-                                    />
+                                    >
+                                        <span
+                                            className={cn(
+                                                'h-8 w-8 rounded-full',
+                                                SWATCH_CLASSES[c],
+                                                color === c && 'ring-2 ring-primary ring-offset-2 ring-offset-card'
+                                            )}
+                                            aria-hidden="true"
+                                        />
+                                    </button>
                                 ))}
                             </div>
                         </div>
@@ -253,7 +280,7 @@ const FamilyNotes: React.FC<FamilyNotesProps> = ({ notes, variant = 'full', onCh
                                         onClick={() => setExpiresIn(opt)}
                                         aria-pressed={expiresIn === opt}
                                         className={cn(
-                                            'rounded-full border -m-1 p-1 px-3.5 py-1.5 text-caption transition-colors',
+                                            'inline-flex min-h-11 items-center rounded-full border px-3.5 py-1.5 text-caption transition-colors',
                                             expiresIn === opt
                                                 ? 'border-primary bg-primary-soft font-medium text-primary'
                                                 : 'border-border text-muted-foreground hover:border-border-strong hover:text-foreground'

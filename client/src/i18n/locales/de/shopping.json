@@ -78,6 +78,7 @@
     "applyTemplateFailed": "Diese Vorlage konnte nicht angewendet werden.",
     "selectTemplateDelete": "Wähle eine Vorlage zum Löschen aus.",
     "deleteTemplateFailed": "Diese Vorlage konnte nicht gelöscht werden.",
+    "restoreItem": "Dieser Artikel konnte nicht wiederhergestellt werden.",
     "updateFailed": "Der Artikel konnte nicht aktualisiert werden"
   },
   "quantity": {
@@ -115,6 +116,7 @@
       "saveItem": "Artikel konnte nicht verschoben werden."
     }
   },
+  "itemDeleted": "Artikel gelöscht",
   "confirmDeleteItem": "Diesen Artikel löschen?",
   "confirmClearChecked": "Alle abgehakten Artikel entfernen?",
   "item": {

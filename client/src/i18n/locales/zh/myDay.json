@@ -1,0 +1,23 @@
+{
+  "greeting": "{{name}}，你好",
+  "now": "现在",
+  "inMinutes": "{{count}} 分钟后",
+  "nextToday": "今天稍后",
+  "overdue": "已逾期",
+  "empty": {
+    "noProfileTitle": "您的账户尚未关联家庭成员",
+    "noProfileBody": "“我的一天”显示与您的账户关联的家庭成员的约会和任务。家长可在“家庭”页面中进行关联。",
+    "noItemsTitle": "今天没有您的事项",
+    "noItemsBody": "今天没有分配给您的约会或任务。祝您今天愉快。"
+  },
+  "quickActions": {
+    "title": "快捷操作",
+    "task": "+ 任务",
+    "expense": "+ 支出",
+    "appointment": "+ 约会"
+  },
+  "goToFamily": "打开“家庭”页面",
+  "errors": {
+    "load": "无法加载您的日程。"
+  }
+}

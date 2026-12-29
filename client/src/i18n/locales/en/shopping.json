@@ -78,6 +78,7 @@
     "applyTemplateFailed": "Unable to apply this template.",
     "selectTemplateDelete": "Select a template to delete.",
     "deleteTemplateFailed": "Unable to delete this template.",
+    "restoreItem": "Could not restore this item.",
     "updateFailed": "Could not update the item"
   },
   "quantity": {
@@ -115,6 +116,7 @@
       "saveItem": "Could not move this item."
     }
   },
+  "itemDeleted": "Item deleted",
   "confirmDeleteItem": "Delete this item?",
   "confirmClearChecked": "Clear all checked items?",
   "item": {

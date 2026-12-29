@@ -31,7 +31,8 @@
     "import": "Importer",
     "clear": "Vider",
     "send": "Envoyer",
-    "loadMore": "Charger plus"
+    "loadMore": "Charger plus",
+    "undo": "Annuler"
   },
   "states": {
     "loading": "Chargement…",

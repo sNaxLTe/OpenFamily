@@ -1,0 +1,23 @@
+{
+  "greeting": "Hola {{name}}",
+  "now": "Ahora",
+  "inMinutes": "en {{count}} min",
+  "nextToday": "Más tarde hoy",
+  "overdue": "Atrasadas",
+  "empty": {
+    "noProfileTitle": "No hay ningún perfil vinculado a tu cuenta",
+    "noProfileBody": "Tu día muestra las citas y las tareas del perfil familiar vinculado a tu cuenta. Un padre o una madre puede vincularlo desde la página Familia.",
+    "noItemsTitle": "Nada para ti hoy",
+    "noItemsBody": "No tienes ninguna cita ni tarea asignada hoy. Disfruta de tu día."
+  },
+  "quickActions": {
+    "title": "Acciones rápidas",
+    "task": "+ Tarea",
+    "expense": "+ Gasto",
+    "appointment": "+ Cita"
+  },
+  "goToFamily": "Abrir la página Familia",
+  "errors": {
+    "load": "No se pudo cargar tu día."
+  }
+}

@@ -187,6 +187,23 @@ describe('GET /api/budget/report — presets and splits', () => {
         expect(both.body.data.summary.total).toBe(70);
     });
 
+    it('keeps repeated singular category params exact, including commas', async () => {
+        await addEntry({ category: 'Food, Drinks', amount: 40, date: '2026-01-15', is_expense: true });
+        await addEntry({ category: 'Food', amount: 7, date: '2026-01-16', is_expense: true });
+        await addEntry({ category: 'Drinks', amount: 9, date: '2026-01-17', is_expense: true });
+
+        const single = await get('/api/budget/report?range_preset=this_year&as_of=2026-06-15&split=category&category=Food%2C%20Drinks');
+        expect(single.status).toBe(200);
+        expect(single.body.data.params.categories).toEqual(['Food, Drinks']);
+        expect(single.body.data.summary).toMatchObject({ total: 40, count: 1 });
+        expect(single.body.data.rows.map((row: any) => row.key)).toEqual(['Food, Drinks']);
+
+        const multiple = await get('/api/budget/report?range_preset=this_year&as_of=2026-06-15&split=category&category=Food%2C%20Drinks&category=Food');
+        expect(multiple.body.data.params.categories).toEqual(['Food, Drinks', 'Food']);
+        expect(multiple.body.data.summary).toMatchObject({ total: 47, count: 2 });
+        expect(multiple.body.data.rows.map((row: any) => row.key).sort()).toEqual(['Food', 'Food, Drinks']);
+    });
+
     it('equivalence with the annual view: this_year expenses split=month sums to the annual total', async () => {
         await seed();
         const report = await get('/api/budget/report?range_preset=this_year&as_of=2026-06-15&split=month');

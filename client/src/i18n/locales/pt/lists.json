@@ -70,6 +70,7 @@
       "submit": "Salvar"
     },
     "deleteItemConfirm": "Eliminar este item?",
+    "itemDeleted": "Item excluído",
     "moveUp": "Subir «{{text}}» uma posição",
     "moveDown": "Descer «{{text}}» uma posição"
   },
@@ -80,6 +81,7 @@
     "deleteList": "Não foi possível eliminar esta lista.",
     "saveItem": "Não foi possível salvar este item.",
     "deleteItem": "Não foi possível eliminar este item.",
+    "restoreItem": "Não foi possível restaurar este item.",
     "category": "Não foi possível alterar esta categoria.",
     "invalidName": "Dê um nome à lista (máx. 120 caracteres).",
     "invalidText": "Escreva um texto (máx. 200 caracteres).",

@@ -78,6 +78,7 @@
     "applyTemplateFailed": "Impossible d'appliquer ce template.",
     "selectTemplateDelete": "Sélectionnez un template à supprimer.",
     "deleteTemplateFailed": "Impossible de supprimer ce template.",
+    "restoreItem": "Impossible de rétablir cet article.",
     "updateFailed": "Impossible de mettre à jour l'article"
   },
   "quantity": {
@@ -115,6 +116,7 @@
       "saveItem": "Impossible de déplacer cet article."
     }
   },
+  "itemDeleted": "Article supprimé",
   "confirmDeleteItem": "Supprimer cet article ?",
   "confirmClearChecked": "Vider tous les articles cochés ?",
   "item": {

@@ -15,6 +15,7 @@ import { useCategories } from '../hooks/useCategories';
 import { matchPrefixSuggestions } from '../lib/comboboxSuggestions';
 import { useComboboxSuggestions } from '../lib/useComboboxSuggestions';
 import { friendlyApiError } from '../lib/friendlyError';
+import { deleteWithUndo } from '../lib/undoDelete';
 import { useHistoryAwareOverlay } from '../lib/useHistoryAwareOverlay';
 import { LIST_ICONS, SHOPPING_STORE_NAME_MAX } from '@openfamily/shared';
 
@@ -476,13 +477,41 @@ const ShoppingList: React.FC = () => {
         }
     };
 
-    const deleteItem = async (id: string) => {
-        if (!confirm(t('shopping:confirmDeleteItem'))) return;
+    // Lot T2: immediate DELETE + 5 s undo toast (never a delayed delete).
+    // Restore re-creates the item through POST /api/shopping with its captured
+    // fields; absent quantity/price keys are OMITTED because the route 400s on
+    // an explicit null. Only pending items can be deleted individually (the
+    // checked section has no delete button), so no checked state to restore.
+    const deleteItem = async (item: ShoppingItem) => {
         setError('');
         try {
-            await api.delete(`/api/shopping/${id}`);
-            setItems((prev) => prev.filter((item) => item.id !== id));
+            await deleteWithUndo({
+                remove: () => api.delete(`/api/shopping/${item.id}`),
+                restore: () => {
+                    const body: Record<string, unknown> = {
+                        name: item.name,
+                        category: item.category,
+                        unit: item.unit ?? null,
+                        notes: item.notes ?? null,
+                        store_id: item.store_id ?? null,
+                    };
+                    if (item.quantity != null) body.quantity = Number(item.quantity);
+                    if (item.price != null) body.price = Number(item.price);
+                    return api.post('/api/shopping', body);
+                },
+                title: t('shopping:itemDeleted'),
+                actionLabel: t('common:actions.undo'),
+                showToast,
+                onRestored: () => loadItems(),
+                onError: (err) => {
+                    console.error('Failed to restore item:', err);
+                    setError(friendlyApiError(err, t, 'shopping:errors.restoreItem'));
+                },
+            });
+            // The deletion already happened server-side: drop the row locally.
+            setItems((prev) => prev.filter((current) => current.id !== item.id));
         } catch (err) {
+            // The DELETE itself failed: no toast was shown.
             console.error('Failed to delete item:', err);
             setError(err instanceof Error ? err.message : t('shopping:errors.deleteFailed'));
         }
@@ -743,7 +772,7 @@ const ShoppingList: React.FC = () => {
                         <h2 className="flex items-center gap-2 text-h2 font-semibold text-foreground">
                             <Store className="h-5 w-5 text-primary" /> {t('shopping:storeMode.title')}
                         </h2>
-                        <p className="text-caption text-muted-foreground">
+                        <p className="text-caption text-muted-foreground tabular-nums">
                             {t('shopping:storeMode.cart', { done, total })} · {t('shopping:storeMode.remaining', { count: remaining })}
                         </p>
                     </div>
@@ -784,7 +813,7 @@ const ShoppingList: React.FC = () => {
                                                 {item.name}
                                             </span>
                                             {(item.quantity || item.price) && (
-                                                <span className="mt-0.5 flex items-center gap-2 text-micro text-muted-foreground">
+                                                <span className="mt-0.5 flex items-center gap-2 text-micro text-muted-foreground tabular-nums">
                                                     {item.quantity ? <span>{t('shopping:qty')}: {formatQty(item.quantity)}{item.unit ? ` ${item.unit}` : ''}</span> : null}
                                                     {item.price ? <span>{formatCurrency(Number(item.price), currency)}</span> : null}
                                                 </span>
@@ -814,7 +843,7 @@ const ShoppingList: React.FC = () => {
                 </div>
                 <div className="flex-1">
                     <h2 className="text-h1 text-foreground">{t('shopping:header.title')}</h2>
-                    <p className="text-body text-muted-foreground">{t('shopping:header.remaining', { count: pendingItems.length })}</p>
+                    <p className="text-body text-muted-foreground tabular-nums">{t('shopping:header.remaining', { count: pendingItems.length })}</p>
                 </div>
                 {visibleItems.length > 0 && (
                     <Button onClick={() => setStoreMode(true)}>
@@ -850,7 +879,7 @@ const ShoppingList: React.FC = () => {
                     >
                         {t('shopping:stores.general')}
                         {uncheckedInTab('') > 0 && (
-                            <span className="rounded-pill bg-surface-2 px-1.5 text-micro text-muted-foreground">{uncheckedInTab('')}</span>
+                            <span className="rounded-pill bg-surface-2 px-1.5 text-micro text-muted-foreground tabular-nums">{uncheckedInTab('')}</span>
                         )}
                     </button>
                     {stores.map((store) => {
@@ -888,7 +917,7 @@ const ShoppingList: React.FC = () => {
                                     <span aria-hidden="true">{store.icon}</span>
                                     <span className="max-w-32 truncate">{store.name}</span>
                                     {remaining > 0 && (
-                                        <span className="rounded-pill bg-surface-2 px-1.5 text-micro text-muted-foreground">{remaining}</span>
+                                        <span className="rounded-pill bg-surface-2 px-1.5 text-micro text-muted-foreground tabular-nums">{remaining}</span>
                                     )}
                                 </button>
                                 {isParent && (
@@ -998,7 +1027,7 @@ const ShoppingList: React.FC = () => {
                                     value={newItem.quantity}
                                     onChange={(e) => setNewItem((prev) => ({ ...prev, quantity: e.target.value }))}
                                     placeholder={t('shopping:add.qtyPlaceholder')}
-                                    className="input-nexus min-h-11 w-full min-w-0 flex-1 px-3 py-0 text-caption"
+                                    className="input-nexus min-h-11 w-full min-w-0 flex-1 px-3 py-0 text-caption tabular-nums"
                                 />
                             </div>
                         </div>
@@ -1015,7 +1044,7 @@ const ShoppingList: React.FC = () => {
                                     value={newItem.price}
                                     onChange={(e) => setNewItem((prev) => ({ ...prev, price: e.target.value }))}
                                     placeholder={t('shopping:add.pricePlaceholder')}
-                                    className="input-nexus min-h-11 w-full min-w-0 flex-1 px-3 py-0 text-caption"
+                                    className="input-nexus min-h-11 w-full min-w-0 flex-1 px-3 py-0 text-caption tabular-nums"
                                 />
                             </div>
                         </div>
@@ -1118,7 +1147,7 @@ const ShoppingList: React.FC = () => {
                                                             setEditingQuantityId(null);
                                                         }
                                                     }}
-                                                    className="h-8 w-16 rounded-md border border-border bg-card px-2 py-0.5 text-center text-caption text-foreground"
+                                                    className="h-8 w-16 rounded-md border border-border bg-card px-2 py-0.5 text-center text-caption text-foreground tabular-nums"
                                                 />
                                                 <button
                                                     type="button"
@@ -1139,7 +1168,7 @@ const ShoppingList: React.FC = () => {
                                                     setEditingQuantityId(item.id);
                                                     setQuantityDraft(item.quantity ? String(Number(item.quantity)) : '');
                                                 }}
-                                                className="min-h-11 rounded-pill border border-dashed border-border px-2.5 py-1 text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+                                                className="min-h-11 rounded-pill border border-dashed border-border px-2.5 py-1 text-muted-foreground tabular-nums transition-colors hover:border-primary hover:text-primary"
                                             >
                                                 {item.quantity
                                                     ? `${t('shopping:qty')}: ${formatQty(item.quantity)}${item.unit ? ` ${item.unit}` : ''}`
@@ -1147,7 +1176,7 @@ const ShoppingList: React.FC = () => {
                                             </button>
                                         )}
 
-                                        {item.price ? <span className="text-muted-foreground">{formatCurrency(Number(item.price), currency)}</span> : null}
+                                        {item.price ? <span className="text-muted-foreground tabular-nums">{formatCurrency(Number(item.price), currency)}</span> : null}
                                     </div>
                                     )}
                                 </div>
@@ -1165,7 +1194,7 @@ const ShoppingList: React.FC = () => {
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={() => deleteItem(item.id)}
+                                    onClick={() => void deleteItem(item)}
                                     className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                                 >
                                     <Trash2 className="h-4 w-4" />
@@ -1177,7 +1206,7 @@ const ShoppingList: React.FC = () => {
                         {completedItems.length > 0 ? (
                             <div className="rounded-card border border-dashed border-border bg-muted/20 p-4">
                                 <div className="mb-3 flex items-center justify-between">
-                                    <p className="text-caption font-medium text-muted-foreground">{t('shopping:list.completed', { count: completedItems.length })}</p>
+                                    <p className="text-caption font-medium text-muted-foreground tabular-nums">{t('shopping:list.completed', { count: completedItems.length })}</p>
                                     <Button variant="ghost" size="sm" onClick={clearCheckedItems}>
                                         {t('shopping:list.clean')}
                                     </Button>
@@ -1271,7 +1300,7 @@ const ShoppingList: React.FC = () => {
             <div className="sticky bottom-20 z-20 rounded-card border border-border bg-card px-4 py-3 shadow-surface lg:bottom-4 xl:col-start-2 xl:row-start-4">
                 <div className="flex items-center justify-between text-caption">
                     <span className="text-muted-foreground">{t('shopping:footer.estimatedTotal')}</span>
-                    <span className="text-body font-semibold text-foreground">{formatCurrency(totalPrice, currency)}</span>
+                    <span className="text-body font-semibold text-foreground tabular-nums">{formatCurrency(totalPrice, currency)}</span>
                 </div>
             </div>
             </div>
@@ -1361,7 +1390,7 @@ const ShoppingList: React.FC = () => {
                     />
                     <div>
                         <div className="mb-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                            <span className="whitespace-nowrap text-label font-medium text-foreground">
+                            <span className="whitespace-nowrap text-label font-medium text-foreground tabular-nums">
                                 {t('shopping:dialog.itemsSelected', { selected: selectedItemIds.size, total: items.length })}
                             </span>
                             <div className="flex gap-2">
@@ -1391,7 +1420,7 @@ const ShoppingList: React.FC = () => {
                                 return (
                                     <div key={category}>
                                         <div className="flex items-center justify-between mb-1">
-                                            <span className="text-caption font-semibold text-muted-foreground uppercase tracking-wide">
+                                            <span className="text-caption font-semibold text-muted-foreground uppercase tracking-wide tabular-nums">
                                                 {categoryLabel(category)} ({categoryItems.length})
                                             </span>
                                             <button
@@ -1414,7 +1443,7 @@ const ShoppingList: React.FC = () => {
                                                         onChange={() => toggleItemSelection(item.id)}
                                                         className="h-4 w-4 rounded border-border text-primary focus:ring-primary"
                                                     />
-                                                    <span className={`text-body-sm ${item.is_checked ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
+                                                    <span className={`text-body-sm tabular-nums ${item.is_checked ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
                                                         {item.name}
                                                         {item.quantity ? ` · ${formatQty(item.quantity)}${item.unit ? ' ' + item.unit : ''}` : ''}
                                                     </span>

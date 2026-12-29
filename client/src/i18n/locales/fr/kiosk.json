@@ -78,5 +78,15 @@
     "month": "À faire ce mois"
   },
   "todayGroup": "Aujourd'hui",
-  "whereaboutsTomorrow": "Qui est où demain"
+  "whereaboutsTomorrow": "Qui est où demain",
+  "freshness": {
+    "justNow": "à jour · à l'instant",
+    "fresh": "à jour · il y a {{minutes}} min",
+    "stale": "dernière actualisation il y a {{minutes}} min"
+  },
+  "members": {
+    "title": "Filtrer par membre",
+    "hint": "Seuls les rendez-vous, tâches et horaires des membres sélectionnés sont affichés. Aucun membre sélectionné = tout afficher.",
+    "toggle": "Afficher les éléments de {{name}}"
+  }
 }

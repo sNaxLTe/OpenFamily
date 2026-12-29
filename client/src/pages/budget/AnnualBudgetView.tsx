@@ -5,7 +5,7 @@ import {
     BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts';
 import {
-    AlertTriangle, CalendarClock, LineChart as LineChartIcon, PiggyBank, Plus, RefreshCw, Trash2,
+    AlertTriangle, BarChart3, CalendarClock, LineChart as LineChartIcon, PiggyBank, Plus, RefreshCw, Trash2,
     TrendingDown, TrendingUp, Wallet,
 } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -18,6 +18,8 @@ import { useToast } from '../../components/ui';
 import { CategorySelect, Field, Sheet } from './budgetParts';
 import ForecastCard from './ForecastCard';
 import { yearDelta } from '../../lib/budgetHero';
+import { buildCategoryPrefill, buildMonthPrefill, type ReportPrefill } from '../../lib/reportPrefill';
+import { deleteWithUndo } from '../../lib/undoDelete';
 
 // Annual view of the classic Budget tab (feature 1): year recap, 12-month
 // chart with the recurring / one-off split, the annual recurring block
@@ -86,9 +88,11 @@ interface Props {
     currency: string;
     canEdit: boolean;
     categoryLabel: (v: string) => string;
+    /** T3: called with the report prefill when a month bar/chip or a category is tapped. */
+    onDrillDown: (prefill: ReportPrefill) => void;
 }
 
-const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLabel }) => {
+const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLabel, onDrillDown }) => {
     const { t } = useTranslation(['budget', 'common']);
     const { showToast } = useToast();
     const [annual, setAnnual] = useState<AnnualStats | null>(null);
@@ -158,12 +162,26 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
     const today = format(new Date(), 'yyyy-MM-dd');
 
     // 12-month chart data: expenses split recurring / one-off, income separate.
+    // monthIndex keeps the 1-based month number on each datum so a bar tap can
+    // be mapped back to its month for the T3 drill-down.
     const chartData = useMemo(() => monthly.map((m) => ({
         month: monthShort(m.month),
+        monthIndex: m.month,
         income: m.totalIncome,
         recurring: m.recurringExpenses ?? 0,
         oneOff: Math.max(m.totalExpenses - (m.recurringExpenses ?? 0), 0),
     })), [monthly, year]);
+
+    // T3 drill-down: build the Explorer prefill for a month / a category of the
+    // viewed year and hand it to the parent (which switches to the Explorer tab).
+    const drillMonth = (month: number) => {
+        const prefill = buildMonthPrefill(year, month);
+        if (prefill) onDrillDown(prefill);
+    };
+    const drillCategory = (category: string) => {
+        const prefill = buildCategoryPrefill(year, category);
+        if (prefill) onDrillDown(prefill);
+    };
 
     // Recurring annual block (feature 2, read-only).
     const seriesCount = useMemo(() => new Set(schedule.map((o) => o.series_id)).size, [schedule]);
@@ -244,12 +262,27 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
         }
     };
 
-    const handleDeleteLimit = async (id: string) => {
-        if (!confirm(t('budget:annual.limits.deleteConfirm'))) return;
+    const handleDeleteLimit = async (limit: AnnualLimit) => {
         try {
-            await api.delete(`/api/budget/limits/annual/${id}`);
-            void load();
-            showToast({ title: t('budget:toast.limitDeleted') });
+            await deleteWithUndo({
+                remove: async () => {
+                    await api.delete(`/api/budget/limits/annual/${limit.id}`);
+                    void load();
+                },
+                restore: () => api.put('/api/budget/limits/annual', {
+                    category: limit.category,
+                    annual_limit: limit.monthly_limit,
+                    year: limit.year,
+                }),
+                title: t('budget:toast.limitDeleted'),
+                actionLabel: t('common:actions.undo'),
+                showToast,
+                onRestored: () => { void load(); },
+                onError: (err) => {
+                    showToast({ title: friendlyApiError(err, t, 'budget:errors.restoreLimit') });
+                    void load();
+                },
+            });
         } catch (err) {
             showToast({ title: friendlyApiError(err, t, 'budget:errors.generic') });
         }
@@ -298,7 +331,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                             {t('budget:annual.recap.vsPrevious', { year: year - 1 })}
                         </span>
                     </div>
-                    <p className={`text-4xl font-bold tracking-tight ${vsPrev.delta >= 0 ? 'text-success' : 'text-danger'}`}>
+                    <p className={`text-4xl font-bold tracking-tight tabular-nums ${vsPrev.delta >= 0 ? 'text-success' : 'text-danger'}`}>
                         {vsPrev.delta >= 0 ? '+' : ''}{cur(vsPrev.delta)}
                     </p>
                 </div>
@@ -313,7 +346,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                                 {item.icon}
                                 <span className="truncate">{item.label}</span>
                             </div>
-                            <p className={`mt-1 truncate text-lg font-bold ${item.tone}`}>{item.value}</p>
+                            <p className={`mt-1 truncate text-lg font-bold tabular-nums ${item.tone}`}>{item.value}</p>
                         </div>
                     ))}
                 </div>
@@ -339,17 +372,51 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                 )}
             >
                 {chartData.some((m) => m.income !== 0 || m.recurring !== 0 || m.oneOff !== 0) ? (
-                    <ResponsiveContainer width="100%" height={260}>
-                        <BarChart data={chartData}>
-                            <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                            <YAxis tick={{ fontSize: 11 }} width={40} />
-                            <Tooltip formatter={(v: number) => cur(v)} />
-                            <Legend wrapperStyle={{ fontSize: 12 }} />
-                            <Bar dataKey="income" name={t('budget:annual.chartIncome')} fill="#10b981" radius={[4, 4, 0, 0]} />
-                            <Bar dataKey="recurring" name={t('budget:annual.chartRecurring')} stackId="expenses" fill="#ef4444" />
-                            <Bar dataKey="oneOff" name={t('budget:annual.chartOneOff')} stackId="expenses" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                        </BarChart>
-                    </ResponsiveContainer>
+                    <>
+                        <ResponsiveContainer width="100%" height={260}>
+                            <BarChart
+                                data={chartData}
+                                onClick={(state: any) => {
+                                    // Pointer convenience: tapping a bar drills into that
+                                    // month. The chip buttons below are the keyboard/touch
+                                    // equivalent (the SVG bars themselves cannot take focus).
+                                    const mi = state?.activePayload?.[0]?.payload?.monthIndex;
+                                    if (typeof mi === 'number') drillMonth(mi);
+                                }}
+                            >
+                                <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                                <YAxis tick={{ fontSize: 11 }} width={40} />
+                                <Tooltip formatter={(v: number) => cur(v)} />
+                                <Legend wrapperStyle={{ fontSize: 12 }} />
+                                <Bar dataKey="income" name={t('budget:annual.chartIncome')} fill="#10b981" radius={[4, 4, 0, 0]} />
+                                <Bar dataKey="recurring" name={t('budget:annual.chartRecurring')} stackId="expenses" fill="#ef4444" />
+                                <Bar dataKey="oneOff" name={t('budget:annual.chartOneOff')} stackId="expenses" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                            </BarChart>
+                        </ResponsiveContainer>
+                        {/* T3: bars are the pointer path; ONE select is the
+                            keyboard/touch alternative. Twelve simultaneous
+                            buttons would compete for attention, so the months
+                            stay structured inside a single choice. */}
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <p className="min-w-0 flex-1 text-xs text-muted-foreground">
+                                {t('budget:annual.drilldown.hint')}
+                            </p>
+                            <select
+                                value=""
+                                onChange={(event) => {
+                                    const month = Number(event.target.value);
+                                    if (Number.isInteger(month) && month >= 1 && month <= 12) drillMonth(month);
+                                }}
+                                aria-label={t('budget:annual.drilldown.monthsLabel')}
+                                className="min-h-11 rounded-input border border-border bg-surface-1 px-3 text-xs font-medium text-foreground"
+                            >
+                                <option value="">{t('budget:annual.drilldown.monthsLabel')}</option>
+                                {chartData.map((m) => (
+                                    <option key={m.monthIndex} value={m.monthIndex}>{m.month}</option>
+                                ))}
+                            </select>
+                        </div>
+                    </>
                 ) : (
                     <p className="py-8 text-center text-sm text-muted-foreground">{t('budget:annual.noData', { year })}</p>
                 )}
@@ -367,10 +434,10 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                         <RefreshCw className="w-4 h-4 text-muted-foreground" />
                         <h2 className="text-base font-semibold">{t('budget:annual.recurring.title', { year })}</h2>
                     </div>
-                    <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted-foreground">
+                    <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted-foreground tabular-nums">
                         {t('budget:annual.recurring.seriesCount', { count: seriesCount })}
                     </span>
-                    <span className="rounded-full bg-danger/10 px-2 py-0.5 text-xs font-medium text-danger">
+                    <span className="rounded-full bg-danger/10 px-2 py-0.5 text-xs font-medium text-danger tabular-nums">
                         {t('budget:annual.recurring.committed', { amount: cur(annualCommitted) })}
                     </span>
                 </div>
@@ -385,11 +452,11 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                             <p className="min-w-0 flex-1 truncate text-base font-medium">
                                 {nextDue.label} · {categoryLabel(nextDue.category)}
                             </p>
-                            <span className={`whitespace-nowrap text-base font-bold ${nextDue.is_expense ? 'text-danger' : 'text-success'}`}>
+                            <span className={`whitespace-nowrap text-base font-bold tabular-nums ${nextDue.is_expense ? 'text-danger' : 'text-success'}`}>
                                 {nextDue.is_expense ? '-' : '+'}{cur(nextDue.amount)}
                             </span>
                         </div>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
+                        <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
                             {new Date(`${nextDue.occurrence_date}T00:00:00`).toLocaleDateString(intlLocale(), {
                                 weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
                             })}
@@ -403,11 +470,11 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                         <div className="mt-2 space-y-1.5">
                             {nextTen.map((o) => (
                                 <div key={o.occurrence_id} className="flex items-center gap-2 text-sm">
-                                    <span className="w-16 shrink-0 whitespace-nowrap text-xs text-muted-foreground">
+                                    <span className="w-16 shrink-0 whitespace-nowrap text-xs text-muted-foreground tabular-nums">
                                         {new Date(`${o.occurrence_date}T00:00:00`).toLocaleDateString(intlLocale(), { day: 'numeric', month: 'short' })}
                                     </span>
                                     <span className="min-w-0 flex-1 truncate text-foreground">{o.label}</span>
-                                    <span className={`shrink-0 font-medium ${o.is_expense ? 'text-danger' : 'text-success'}`}>
+                                    <span className={`shrink-0 font-medium tabular-nums ${o.is_expense ? 'text-danger' : 'text-success'}`}>
                                         {o.is_expense ? '-' : '+'}{cur(o.amount)}
                                     </span>
                                 </div>
@@ -451,18 +518,18 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                         <div className="mt-3 space-y-3">
                             {groupedByMonth.map(([monthKey, occurrences]) => (
                                 <div key={monthKey}>
-                                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                                    <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground tabular-nums">
                                         {format(new Date(`${monthKey}-02T00:00:00`), 'MMMM yyyy', { locale: dateLocale() })}
                                     </p>
                                     <div className="space-y-1">
                                         {occurrences.map((o) => (
                                             <div key={o.occurrence_id} className="flex items-center gap-2 rounded-lg bg-surface-1 px-2.5 py-1.5 text-sm">
-                                                <span className="w-8 shrink-0 text-center text-xs text-muted-foreground">
+                                                <span className="w-8 shrink-0 text-center text-xs text-muted-foreground tabular-nums">
                                                     {Number(o.occurrence_date.slice(8, 10))}
                                                 </span>
                                                 <span className="min-w-0 flex-1 truncate text-foreground">{o.label}</span>
                                                 <span className="shrink-0 text-xs text-muted-foreground">{categoryLabel(o.category)}</span>
-                                                <span className={`shrink-0 font-medium ${o.is_expense ? 'text-danger' : 'text-success'}`}>
+                                                <span className={`shrink-0 font-medium tabular-nums ${o.is_expense ? 'text-danger' : 'text-success'}`}>
                                                     {o.is_expense ? '-' : '+'}{cur(o.amount)}
                                                 </span>
                                             </div>
@@ -499,24 +566,36 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                             const warn = !over && ratio >= 0.8;
                             return (
                                 <div key={l.id} className="w-full text-left">
-                                    <div className="mb-1 flex items-center justify-between gap-2 text-sm">
+                                    <div className="mb-1 flex flex-wrap items-center justify-between gap-2 text-sm">
                                         <button
                                             onClick={() => canEdit && openLimitSheet(l)}
                                             disabled={!canEdit}
-                                            className="min-w-0 flex-1 truncate text-left font-medium disabled:cursor-default"
+                                            className="min-h-11 min-w-0 flex-1 truncate text-left font-medium disabled:cursor-default"
                                         >
                                             {categoryLabel(l.category)}
                                         </button>
-                                        <span className={`shrink-0 ${over ? 'font-semibold text-danger' : warn ? 'text-warning' : 'text-muted-foreground'}`}>
+                                        <span className={`shrink-0 tabular-nums ${over ? 'font-semibold text-danger' : warn ? 'text-warning' : 'text-muted-foreground'}`}>
                                             {cur(spent)} / {cur(l.monthly_limit)}
                                             {warn && <AlertTriangle className="ml-1 inline h-3.5 w-3.5 text-warning" />}
                                         </span>
+                                        {/* T3 drill-down: open the Explorer prefilled for this
+                                            category over the viewed year (44 px target). */}
+                                        <button
+                                            type="button"
+                                            onClick={() => drillCategory(l.category)}
+                                            title={t('budget:annual.drilldown.exploreCategory', { category: categoryLabel(l.category) })}
+                                            aria-label={t('budget:annual.drilldown.exploreCategory', { category: categoryLabel(l.category) })}
+                                            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-caption text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
+                                        >
+                                            <BarChart3 className="h-4 w-4" aria-hidden="true" />
+                                            <span>{t('budget:annual.drilldown.explore')}</span>
+                                        </button>
                                         {canEdit && (
                                             <button
-                                                onClick={() => void handleDeleteLimit(l.id)}
+                                                onClick={() => void handleDeleteLimit(l)}
                                                 title={t('budget:annual.limits.delete')}
                                                 aria-label={t('budget:annual.limits.delete')}
-                                                className="shrink-0 rounded-lg -m-3 p-3 hover:bg-danger/10 transition-colors"
+                                                className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-danger/10"
                                             >
                                                 <Trash2 className="h-3.5 w-3.5 text-danger/60" />
                                             </button>

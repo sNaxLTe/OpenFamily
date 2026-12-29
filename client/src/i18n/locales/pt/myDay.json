@@ -1,0 +1,23 @@
+{
+  "greeting": "Olá {{name}}",
+  "now": "Agora",
+  "inMinutes": "em {{count}} min",
+  "nextToday": "Mais tarde hoje",
+  "overdue": "Atrasadas",
+  "empty": {
+    "noProfileTitle": "Nenhum perfil vinculado à sua conta",
+    "noProfileBody": "Seu dia mostra os compromissos e as tarefas do perfil familiar vinculado à sua conta. Um pai ou mãe pode vinculá-lo na página Família.",
+    "noItemsTitle": "Nada para você hoje",
+    "noItemsBody": "Você não tem nenhum compromisso nem tarefa atribuída hoje. Aproveite seu dia."
+  },
+  "quickActions": {
+    "title": "Ações rápidas",
+    "task": "+ Tarefa",
+    "expense": "+ Despesa",
+    "appointment": "+ Compromisso"
+  },
+  "goToFamily": "Abrir a página Família",
+  "errors": {
+    "load": "Não foi possível carregar seu dia."
+  }
+}

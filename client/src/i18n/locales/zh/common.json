@@ -31,7 +31,8 @@
     "import": "导入",
     "clear": "清除",
     "send": "发送",
-    "loadMore": "加载更多"
+    "loadMore": "加载更多",
+    "undo": "撤销"
   },
   "states": {
     "loading": "正在加载……",

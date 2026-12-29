@@ -78,5 +78,15 @@
     "month": "Tareas de este mes"
   },
   "todayGroup": "Hoy",
-  "whereaboutsTomorrow": "Quién está dónde mañana"
+  "whereaboutsTomorrow": "Quién está dónde mañana",
+  "freshness": {
+    "justNow": "al día · ahora mismo",
+    "fresh": "al día · hace {{minutes}} min",
+    "stale": "última actualización hace {{minutes}} min"
+  },
+  "members": {
+    "title": "Filtrar por miembro",
+    "hint": "Solo se muestran las citas, tareas y horarios de los miembros seleccionados. Ningún miembro seleccionado = mostrar todo.",
+    "toggle": "Mostrar elementos de {{name}}"
+  }
 }

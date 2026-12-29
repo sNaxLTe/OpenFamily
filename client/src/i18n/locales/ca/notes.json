@@ -23,6 +23,7 @@
   "cancel": "Cancel·la",
   "delete": "Treu aquesta nota",
   "deleted": "Nota retirada de la nevera",
+  "restoreFailed": "No s’ha pogut restaurar la nota.",
   "added": "Nota penjada a la nevera",
   "emptyHint": "Deixa una nota per a la família: es mostrarà aquí i a la pantalla del quiosc.",
   "by": "per {{name}}",

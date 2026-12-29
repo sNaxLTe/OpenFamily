@@ -122,6 +122,8 @@
     "repeatUntilInvalid": "Repeat-until date cannot be before the start date.",
     "editRecurrenceType": "To switch between one-time and recurring, delete this entry and add it again.",
     "generic": "Something went wrong, please try again.",
+    "restoreEntry": "Unable to restore this entry.",
+    "restoreLimit": "Unable to restore this limit.",
     "fieldsRequired": "Category, amount and date are required.",
     "paperlessIdInvalid": "Invalid Paperless document id.",
     "reminderInvalid": "The reminder must be a number of days between 0 and 365.",
@@ -201,6 +203,12 @@
       "summaryDelta": "Change vs current balance",
       "loading": "Computing projection…",
       "error": "Projection unavailable."
+    },
+    "drilldown": {
+      "hint": "Tap a month or a category to open it in the Explorer.",
+      "monthsLabel": "Explore a month",
+      "exploreCategory": "Explore {{category}} in the Explorer",
+      "explore": "Explore"
     }
   },
   "reminders": {
@@ -270,7 +278,8 @@
       "count": "Count",
       "average": "Avg",
       "recurring": "Rec."
-    }
+    },
+    "prefilled": "Filters prefilled from the annual view."
   },
   "paperless": {
     "fromPaperless": "From Paperless",

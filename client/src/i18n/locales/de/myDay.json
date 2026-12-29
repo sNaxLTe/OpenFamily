@@ -1,0 +1,23 @@
+{
+  "greeting": "Hallo {{name}}",
+  "now": "Jetzt",
+  "inMinutes": "in {{count}} Min.",
+  "nextToday": "Später heute",
+  "overdue": "Überfällig",
+  "empty": {
+    "noProfileTitle": "Kein Profil mit deinem Konto verknüpft",
+    "noProfileBody": "Dein Tag zeigt die Termine und Aufgaben des Familienprofils, das mit deinem Konto verknüpft ist. Ein Elternteil kann es auf der Seite Familie verknüpfen.",
+    "noItemsTitle": "Heute nichts für dich",
+    "noItemsBody": "Dir ist heute kein Termin und keine Aufgabe zugewiesen. Genieße deinen Tag."
+  },
+  "quickActions": {
+    "title": "Schnellaktionen",
+    "task": "+ Aufgabe",
+    "expense": "+ Ausgabe",
+    "appointment": "+ Termin"
+  },
+  "goToFamily": "Seite Familie öffnen",
+  "errors": {
+    "load": "Dein Tag konnte nicht geladen werden."
+  }
+}

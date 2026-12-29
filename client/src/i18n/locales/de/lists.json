@@ -70,6 +70,7 @@
       "submit": "Speichern"
     },
     "deleteItemConfirm": "Diesen Eintrag löschen?",
+    "itemDeleted": "Eintrag gelöscht",
     "moveUp": "„{{text}}“ eine Stufe nach oben verschieben",
     "moveDown": "„{{text}}“ eine Stufe nach unten verschieben"
   },
@@ -80,6 +81,7 @@
     "deleteList": "Diese Liste konnte nicht gelöscht werden.",
     "saveItem": "Dieser Eintrag konnte nicht gespeichert werden.",
     "deleteItem": "Dieser Eintrag konnte nicht gelöscht werden.",
+    "restoreItem": "Dieser Eintrag konnte nicht wiederhergestellt werden.",
     "category": "Diese Kategorie konnte nicht geändert werden.",
     "invalidName": "Gib der Liste einen Namen (max. 120 Zeichen).",
     "invalidText": "Gib einen Text ein (max. 200 Zeichen).",

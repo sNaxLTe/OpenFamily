@@ -1,0 +1,23 @@
+{
+  "greeting": "Bonjour {{name}}",
+  "now": "Maintenant",
+  "inMinutes": "dans {{count}} min",
+  "nextToday": "Ensuite aujourd'hui",
+  "overdue": "En retard",
+  "empty": {
+    "noProfileTitle": "Aucun profil lié à votre compte",
+    "noProfileBody": "Votre journée affiche les rendez-vous et les tâches du profil familial lié à votre compte. Un parent peut le lier depuis la page Famille.",
+    "noItemsTitle": "Rien pour vous aujourd'hui",
+    "noItemsBody": "Aucun rendez-vous ni tâche ne vous est assigné aujourd'hui. Profitez de votre journée."
+  },
+  "quickActions": {
+    "title": "Actions rapides",
+    "task": "+ Tâche",
+    "expense": "+ Dépense",
+    "appointment": "+ Rdv"
+  },
+  "goToFamily": "Ouvrir la page Famille",
+  "errors": {
+    "load": "Impossible de charger votre journée."
+  }
+}

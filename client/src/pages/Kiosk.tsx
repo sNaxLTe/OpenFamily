@@ -22,10 +22,12 @@ import LocationLink from '../components/app/LocationLink';
 import { loadKioskConfig, saveKioskConfig, moveSection, type KioskConfig, type KioskSectionKey } from '../lib/kioskSections';
 import { KIOSK_SCOPES, groupByDay, scopeApiRange, taskInScope } from '../lib/kioskScope';
 import { planningMembers } from '../lib/planningMembers';
+import { appointmentVisible, firstName, planningEntryVisible, taskVisible, toggleMember } from '../lib/kioskMembers';
+import { freshnessInfo } from '../lib/kioskFreshness';
 
 interface Member { id: string; name: string; color: string }
 interface Appointment { id: string; occurrence_id?: string; title: string; start_time: string; end_time?: string; location?: string; color?: string; family_member_ids?: string[]; family_members_data?: Member[] }
-interface Task { id: string; title: string; is_completed: boolean; priority?: string; due_date?: string; points?: number; assigned_to_members?: Member[] }
+interface Task { id: string; title: string; is_completed: boolean; priority?: string; due_date?: string; points?: number; assigned_to?: string[]; assigned_to_members?: Member[] }
 interface MealPlan { id: string; date: string; meal_type: string; custom_meal?: string; recipe?: { name: string } }
 interface PlanningEntry {
     id: string;
@@ -192,6 +194,35 @@ const PhotoLayer: React.FC<{ url: string }> = ({ url }) => (
     />
 );
 
+/** Compact visual switch with a real 44×44 px target (e-ink: no transition). */
+const SettingsSwitch: React.FC<{ checked: boolean; onChange: () => void; label: string }> = ({
+    checked, onChange, label,
+}) => (
+    <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        onClick={onChange}
+        className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-input active:bg-surface-2"
+    >
+        <span
+            className={cn(
+                'relative h-7 w-12 rounded-full',
+                checked ? 'bg-primary' : 'border border-border bg-surface-2'
+            )}
+            aria-hidden="true"
+        >
+            <span
+                className={cn(
+                    'absolute top-1 h-5 w-5 rounded-full bg-white shadow',
+                    checked ? 'left-6' : 'left-1'
+                )}
+            />
+        </span>
+    </button>
+);
+
 const Kiosk: React.FC = () => {
     const { t, i18n } = useTranslation(['kiosk', 'meals', 'notes', 'common']);
     const { isModuleEnabled, user } = useAuth();
@@ -206,18 +237,35 @@ const Kiosk: React.FC = () => {
     const [shopping, setShopping] = useState<ShoppingItem[]>([]);
     const [notes, setNotes] = useState<FamilyNote[]>([]);
     const [isFullscreen, setIsFullscreen] = useState(false);
+    // T4: membres de la famille (pour les interrupteurs du filtre global) et
+    // horodatage du dernier chargement réussi (marqueur de fraîcheur du pied).
+    const [familyMembers, setFamilyMembers] = useState<Member[]>([]);
+    const [lastSuccessAt, setLastSuccessAt] = useState<number | null>(null);
 
     // Per-device settings + weather + photo background
     const [settings, setSettings] = useState<KioskSettings>(loadKioskSettings);
     const [settingsOpen, setSettingsOpen] = useState(false);
-    // K2/K3: sections shown, their order and their scopes — per device AND per
-    // account (localStorage openfamily.kioskSections.<userId>, format v2
-    // rétro-compatible avec l'ancienne clé plate).
+    // K2/K3/T4: sections shown, their order, their scopes and the global
+    // member filter — per device AND per account (localStorage
+    // openfamily.kioskSections.<userId>, format v3 rétro-compatible v2 et
+    // ancienne clé plate).
     const [kioskCfg, setKioskCfg] = useState<KioskConfig>(() => loadKioskConfig(user?.id));
+    const kioskLoadedUserRef = useRef(user?.id);
+    const skipKioskSaveRef = useRef(false);
     useEffect(() => {
+        if (kioskLoadedUserRef.current === user?.id) return;
+        kioskLoadedUserRef.current = user?.id;
+        // The reload and the save effect run in the same commit. Skip that
+        // first save so the previous account's fallback cannot transiently
+        // clobber the stored v3 config before the reload render lands.
+        skipKioskSaveRef.current = true;
         setKioskCfg(loadKioskConfig(user?.id));
     }, [user?.id]);
     useEffect(() => {
+        if (skipKioskSaveRef.current) {
+            skipKioskSaveRef.current = false;
+            return;
+        }
         if (user?.id) saveKioskConfig(user.id, kioskCfg);
     }, [kioskCfg, user?.id]);
     // B1: settings overlay is protected — back/swipe-back consumed silently,
@@ -244,8 +292,15 @@ const Kiosk: React.FC = () => {
     // Tap-to-complete confirmations ("✓ done — undo", visible ~5s)
     const [doneTasks, setDoneTasks] = useState<{ id: string; title: string }[]>([]);
     const [doneShopping, setDoneShopping] = useState<{ id: string; name: string }[]>([]);
-    const [dismissedNotes, setDismissedNotes] = useState<{ id: string; content: string }[]>([]);
+    const [dismissedNotes, setDismissedNotes] = useState<FamilyNote[]>([]);
     const noteTimers = useRef(new Map<string, number>());
+    useEffect(() => {
+        const timers = noteTimers.current;
+        return () => {
+            timers.forEach((timer) => window.clearTimeout(timer));
+            timers.clear();
+        };
+    }, []);
 
     // Live clock (K2: refreshed every minute — enough to flip the minute,
     // and kind to an e-ink panel that repaints on every change)
@@ -291,9 +346,20 @@ const Kiosk: React.FC = () => {
             if (planRes.success) setPlanning(planRes.data);
             if (shopRes.success) setShopping(shopRes.data);
             if (notesRes.success) setNotes(notesRes.data);
+            // T4: le serveur a répondu → le marqueur de fraîcheur repart à zéro.
+            setLastSuccessAt(Date.now());
         } catch (e) {
             console.error('Kiosk load error:', e);
         }
+    };
+
+    // T4: liste des membres pour les interrupteurs du filtre global. Chargée
+    // à part : un échec ici ne doit jamais faire tomber le reste de l'écran.
+    const loadFamily = async () => {
+        try {
+            const res = await api.get<{ success: boolean; data: Member[] }>('/api/family');
+            if (res.success) setFamilyMembers(res.data);
+        } catch { /* le filtre reste simplement sans interrupteurs */ }
     };
 
     useEffect(() => {
@@ -301,6 +367,11 @@ const Kiosk: React.FC = () => {
         const id = setInterval(() => void loadAll(), 60_000); // refresh every minute
         return () => clearInterval(id);
     }, [kioskCfg.scopes.appointments]);
+    // T4: membres rechargés à l'ouverture et à chaque ouverture des réglages
+    // (un membre ajouté en cours de route doit apparaître dans les interrupteurs).
+    useEffect(() => {
+        void loadFamily();
+    }, [settingsOpen]);
     useWebSocketUpdates('appointments', () => void loadAll());
     useWebSocketUpdates('tasks', () => void loadAll());
     useWebSocketUpdates('meal-plans', () => void loadAll());
@@ -412,26 +483,42 @@ const Kiosk: React.FC = () => {
         api.put(`/api/shopping/${id}`, { is_checked: false }).catch(() => void loadAll());
     };
 
-    // Notes: a delete can't be re-posted, so the DELETE only fires AFTER the
-    // 5s undo window — "undo" simply cancels the pending removal.
+    // Notes use the same T2 semantics as the full page: immediate DELETE,
+    // then the inline kiosk undo row restores through POST during five seconds.
+    // Never a delayed delete (and no toast/animation on the e-ink display).
     const dismissNote = (note: FamilyNote) => {
-        setDismissedNotes((prev) => [...prev.filter((d) => d.id !== note.id), { id: note.id, content: note.content }]);
+        setNotes((prev) => prev.filter((item) => item.id !== note.id));
+        setDismissedNotes((prev) => [...prev.filter((item) => item.id !== note.id), note]);
+        const previousTimer = noteTimers.current.get(note.id);
+        if (previousTimer !== undefined) window.clearTimeout(previousTimer);
         const timer = window.setTimeout(() => {
             noteTimers.current.delete(note.id);
-            setDismissedNotes((prev) => prev.filter((d) => d.id !== note.id));
-            setNotes((prev) => prev.filter((x) => x.id !== note.id)); // no flash while the DELETE lands
-            api.delete(`/api/notes/${note.id}`).catch(() => void loadAll());
+            setDismissedNotes((prev) => prev.filter((item) => item.id !== note.id));
         }, 5_000);
         noteTimers.current.set(note.id, timer);
+        void api.delete(`/api/notes/${note.id}`).catch(() => {
+            window.clearTimeout(timer);
+            noteTimers.current.delete(note.id);
+            setDismissedNotes((prev) => prev.filter((item) => item.id !== note.id));
+            void loadAll();
+        });
     };
 
     const undoNote = (id: string) => {
+        const note = dismissedNotes.find((item) => item.id === id);
         const timer = noteTimers.current.get(id);
         if (timer !== undefined) {
             window.clearTimeout(timer);
             noteTimers.current.delete(id);
         }
-        setDismissedNotes((prev) => prev.filter((d) => d.id !== id));
+        setDismissedNotes((prev) => prev.filter((item) => item.id !== id));
+        if (!note) return;
+        setNotes((prev) => [note, ...prev.filter((item) => item.id !== id)]);
+        void api.post('/api/notes', {
+            content: note.content,
+            color: note.color,
+            expires_at: note.expires_at ?? null,
+        }).then(() => loadAll()).catch(() => loadAll());
     };
 
     useEffect(() => {
@@ -449,9 +536,13 @@ const Kiosk: React.FC = () => {
     const apptScope = kioskCfg.scopes.appointments;
     const taskScope = kioskCfg.scopes.tasks;
 
+    // T4: filtre global membres — liste vide = tout afficher (défaut).
+    const memberIds = kioskCfg.members;
     const sortedAppointments = useMemo(
-        () => [...appointments].sort((a, b) => a.start_time.localeCompare(b.start_time)),
-        [appointments]
+        () => appointments
+            .filter((a) => appointmentVisible(a, memberIds))
+            .sort((a, b) => a.start_time.localeCompare(b.start_time)),
+        [appointments, memberIds]
     );
     // Portée today → liste plate (rendu actuel) ; week/month → groupes par jour.
     const appointmentGroups = useMemo(
@@ -461,9 +552,10 @@ const Kiosk: React.FC = () => {
 
     // Tâches dans la portée (retards toujours inclus) ; today → liste plate,
     // week/month → groupe « En retard » d'abord, puis par jour d'échéance.
+    // T4: filtre membres en plus — une tâche non assignée reste toujours visible.
     const scopedTasks = useMemo(
-        () => tasks.filter((t) => taskInScope(t, taskScope, new Date())),
-        [tasks, taskScope]
+        () => tasks.filter((t) => taskInScope(t, taskScope, new Date()) && taskVisible(t, memberIds)),
+        [tasks, taskScope, memberIds]
     );
     const pendingTasks = useMemo(
         () => (taskScope === 'today' ? scopedTasks.slice(0, 8) : scopedTasks),
@@ -485,18 +577,18 @@ const Kiosk: React.FC = () => {
     const todayPlanning = useMemo(() => {
         const day = isoDay(new Date());
         return planning
-            .filter((p) => p.day_of_week === day)
+            .filter((p) => p.day_of_week === day && planningEntryVisible(p, memberIds, familyMembers))
             .sort((a, b) => a.start_time.localeCompare(b.start_time));
-    }, [planning]);
+    }, [planning, memberIds, familyMembers]);
     // K3 §4: « Qui est où demain » — même logique pour J+1.
     const tomorrowPlanning = useMemo(() => {
         const tomorrow = new Date();
         tomorrow.setDate(tomorrow.getDate() + 1);
         const day = isoDay(tomorrow);
         return planning
-            .filter((p) => p.day_of_week === day)
+            .filter((p) => p.day_of_week === day && planningEntryVisible(p, memberIds, familyMembers))
             .sort((a, b) => a.start_time.localeCompare(b.start_time));
-    }, [planning]);
+    }, [planning, memberIds, familyMembers]);
     // Keep the fridge glanceable: hide pending-dismissed notes, cap at the 6 most recent
     const visibleNotes = useMemo(
         () => notes.filter((n) => !dismissedNotes.some((d) => d.id === n.id)).slice(0, 6),
@@ -507,6 +599,9 @@ const Kiosk: React.FC = () => {
     const dateLabel = new Intl.DateTimeFormat(intlLocale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(now);
     // ISO week number, for the "which week is it" glance (K2 header).
     const weekLabel = t('kiosk:week', { week: isoWeek(now) });
+    // T4: fraîcheur dérivée du dernier contact réussi (WS/poll) ; `now`
+    // ticke chaque minute, donc le marqueur vieillit tout seul à l'écran.
+    const freshness = freshnessInfo(lastSuccessAt, now.getTime());
 
     const mealLabel = (v: string) => t(`meals:mealTypes.${v}`, { defaultValue: v });
 
@@ -552,7 +647,7 @@ const Kiosk: React.FC = () => {
                 });
                 return (
                     <div key={a.occurrence_id || a.id} className="grid grid-cols-[clamp(90px,10vw,130px)_1fr] items-baseline gap-4 py-3">
-                        <div className="font-serif text-[clamp(1.6rem,3vw,2.4rem)] font-semibold tabular-nums text-foreground">
+                        <div className="font-serif text-[clamp(1.6rem,3vw,2.4rem)] font-bold tabular-nums text-foreground">
                             {hhmm(a.start_time)}
                         </div>
                         <div className="min-w-0">
@@ -565,7 +660,7 @@ const Kiosk: React.FC = () => {
                                         className="inline-flex min-h-[26px] items-center rounded-pill border border-transparent px-2 py-0.5 text-micro font-semibold"
                                         style={softLabelStyle(memberLabelColor(m.color, aptColor), isDark)}
                                     >
-                                        {m.name}
+                                        {firstName(m.name)}
                                     </span>
                                 ))}
                             </div>
@@ -592,7 +687,7 @@ const Kiosk: React.FC = () => {
                                 </span>
                             )}
                             {(task.points ?? 0) > 0 && (
-                                <span className="shrink-0 text-caption text-amber-500">⭐ {task.points}</span>
+                                <span className="shrink-0 tabular-nums text-caption text-amber-500">⭐ {task.points}</span>
                             )}
                         </span>
                         {(task.assigned_to_members || []).length > 0 && (
@@ -603,7 +698,7 @@ const Kiosk: React.FC = () => {
                                         className="inline-flex min-h-[26px] items-center rounded-pill border border-transparent px-2 py-0.5 text-micro font-semibold"
                                         style={softLabelStyle(m.color || '#64748B', isDark)}
                                     >
-                                        {m.name}
+                                        {firstName(m.name)}
                                     </span>
                                 ))}
                             </span>
@@ -641,13 +736,13 @@ const Kiosk: React.FC = () => {
                                     <span className="mt-1.5 h-3 w-3 shrink-0 rounded-full" style={{ backgroundColor: planningMembers(p)[0]?.color }} />
                                     <div className="min-w-0 flex-1">
                                         <span className="block truncate font-medium">{p.title}</span>
-                                        {/* Tous les membres de l'horaire, pastille + nom
+                                        {/* Tous les membres de l'horaire, pastille + prénom
                                             à la couleur de chacun, avec wrap. */}
                                         <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                                             {planningMembers(p).map((m) => (
                                                 <span key={m.id} className="inline-flex items-center gap-1.5 text-caption">
                                                     <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: m.color }} />
-                                                    {m.name}
+                                                    {firstName(m.name)}
                                                 </span>
                                             ))}
                                         </span>
@@ -775,7 +870,7 @@ const Kiosk: React.FC = () => {
                                             <span className="h-5 w-5 shrink-0 rounded-[6px] border-2 border-muted-foreground/50" />
                                             <span className="min-w-0 flex-1 truncate">{item.name}</span>
                                             {item.quantity ? (
-                                                <span className="shrink-0 text-caption text-muted-foreground">
+                                                <span className="shrink-0 tabular-nums text-caption text-muted-foreground">
                                                     {item.quantity}{item.unit ? ` ${item.unit}` : ''}
                                                 </span>
                                             ) : null}
@@ -825,13 +920,13 @@ const Kiosk: React.FC = () => {
             <header className="flex flex-wrap items-end justify-between gap-4 px-6 pt-4 lg:px-10 lg:pt-6">
                 <div>
                     <div className={cn(
-                        'font-serif text-[clamp(2.5rem,7vw,5rem)] font-semibold leading-none tracking-tight tabular-nums',
+                        'font-serif text-[clamp(2.5rem,7vw,5rem)] font-bold leading-none tracking-tight tabular-nums',
                         photoActive && 'text-white'
                     )}>
                         {clock}
                     </div>
                     <p className={cn(
-                        'mt-1.5 text-[clamp(1rem,2vw,1.5rem)] capitalize',
+                        'mt-1.5 text-[clamp(1rem,2vw,1.5rem)] capitalize tabular-nums',
                         photoActive ? 'text-white/90' : 'text-muted-foreground'
                     )}>
                         {dateLabel} · {weekLabel}
@@ -843,10 +938,10 @@ const Kiosk: React.FC = () => {
                     <div className={cn(panelClass, 'hidden items-center gap-4 px-5 py-3 sm:flex')}>
                         {weatherIcon(weather.code, weather.isDay, 'h-10 w-10 shrink-0 text-primary')}
                         <div>
-                            <div className="font-serif text-[clamp(1.6rem,3vw,2.4rem)] font-semibold leading-none tabular-nums">
+                            <div className="font-serif text-[clamp(1.6rem,3vw,2.4rem)] font-bold leading-none tabular-nums">
                                 {inUnit(weather.temp, settings.temperatureUnit)}°
                             </div>
-                            <p className="mt-1 whitespace-nowrap text-caption text-muted-foreground">
+                            <p className="mt-1 whitespace-nowrap text-caption tabular-nums text-muted-foreground">
                                 {settings.location.name} · ↑ {inUnit(weather.max, settings.temperatureUnit)}° ↓ {inUnit(weather.min, settings.temperatureUnit)}°
                             </p>
                         </div>
@@ -854,7 +949,7 @@ const Kiosk: React.FC = () => {
                             <div className={cn('hidden items-center gap-4 border-l pl-4 xl:flex', photoActive ? 'border-white/10' : 'border-border')}>
                                 {weather.hours.map((h) => (
                                     <div key={h.time} className="flex flex-col items-center gap-1">
-                                        <span className="whitespace-nowrap text-micro text-muted-foreground">
+                                        <span className="whitespace-nowrap text-micro tabular-nums text-muted-foreground">
                                             {new Intl.DateTimeFormat(intlLocale(), { hour: 'numeric' }).format(new Date(h.time))}
                                         </span>
                                         {weatherIcon(h.code, true, 'h-4 w-4 text-muted-foreground')}
@@ -905,6 +1000,30 @@ const Kiosk: React.FC = () => {
                     </div>
                 )}
             </main>
+
+            {/* T4: marqueur de fraîcheur, dérivé du dernier contact réussi
+                (WS/poll). Discret tant que c'est frais ; passé ~5 min sans
+                contact, plus visible pour qu'un écran figé ne puisse pas être
+                pris pour des données vides. Le texte porte le sens (pas la
+                couleur seule). */}
+            <footer className="px-6 pb-5 lg:px-10">
+                {freshness.state !== 'unknown' && (
+                    <p
+                        className={cn(
+                            'text-right tabular-nums',
+                            freshness.state === 'stale'
+                                ? cn('text-body font-semibold', photoActive ? 'text-amber-300' : 'text-amber-600')
+                                : cn('text-caption', photoActive ? 'text-white/70' : 'text-muted-foreground')
+                        )}
+                    >
+                        {freshness.state === 'stale'
+                            ? t('kiosk:freshness.stale', { minutes: freshness.minutes })
+                            : freshness.minutes < 1
+                                ? t('kiosk:freshness.justNow')
+                                : t('kiosk:freshness.fresh', { minutes: freshness.minutes })}
+                    </p>
+                )}
+            </footer>
 
             </div>
 
@@ -972,24 +1091,11 @@ const Kiosk: React.FC = () => {
                                                     </>
                                                 )}
                                                 <span className="min-w-0 flex-1 truncate text-body">{label}</span>
-                                                <button
-                                                    type="button"
-                                                    role="switch"
-                                                    aria-checked={on}
-                                                    aria-label={label}
-                                                    onClick={() => setKioskCfg((c) => ({ ...c, sections: { ...c.sections, [key]: !on } }))}
-                                                    className={cn(
-                                                        'relative h-7 w-12 shrink-0 rounded-full',
-                                                        on ? 'bg-primary' : 'border border-border bg-surface-2'
-                                                    )}
-                                                >
-                                                    <span
-                                                        className={cn(
-                                                            'absolute top-1 h-5 w-5 rounded-full bg-white shadow',
-                                                            on ? 'left-6' : 'left-1'
-                                                        )}
-                                                    />
-                                                </button>
+                                                <SettingsSwitch
+                                                    checked={on}
+                                                    label={label}
+                                                    onChange={() => setKioskCfg((c) => ({ ...c, sections: { ...c.sections, [key]: !on } }))}
+                                                />
                                             </div>
                                             {/* K3: portée de la section (rdv / tâches) — rangée
                                                 dédiée sous le titre, jamais à côté des flèches. */}
@@ -1023,6 +1129,59 @@ const Kiosk: React.FC = () => {
                             })()}
                         </div>
 
+                        {/* T4: filtre global membres — UNIQUEMENT ici dans les
+                            réglages, aucune puce sur l'affichage. Un
+                            interrupteur par membre ; sélection vide = tout
+                            afficher. Rdv, tâches et planning filtrés ;
+                            horloge/repas/courses/notes jamais. */}
+                        {familyMembers.length > 0 && (
+                            <div className="mt-6 space-y-1">
+                                <p className="text-caption font-medium">{t('kiosk:members.title')}</p>
+                                <p className="mb-2 text-micro text-muted-foreground">{t('kiosk:members.hint')}</p>
+                                <ul className="space-y-1">
+                                    {familyMembers.map((m) => {
+                                        const on = kioskCfg.members.includes(m.id);
+                                        return (
+                                            <li key={m.id}>
+                                                {/* The whole 44 px row is the switch: the visual
+                                                    track stays compact without shrinking the tap
+                                                    target. Color is always redundant with the name. */}
+                                                <button
+                                                    type="button"
+                                                    role="switch"
+                                                    aria-checked={on}
+                                                    aria-label={t('kiosk:members.toggle', { name: m.name })}
+                                                    onClick={() => setKioskCfg((c) => ({ ...c, members: toggleMember(c.members, m.id) }))}
+                                                    className="flex min-h-11 w-full items-center gap-3 rounded-input px-2 text-left active:bg-surface-2"
+                                                >
+                                                    <span
+                                                        className="h-4 w-4 shrink-0 rounded-full"
+                                                        style={{ backgroundColor: m.color }}
+                                                        aria-hidden="true"
+                                                    />
+                                                    <span className="min-w-0 flex-1 truncate text-body">{m.name}</span>
+                                                    <span
+                                                        className={cn(
+                                                            'relative h-7 w-12 shrink-0 rounded-full',
+                                                            on ? 'bg-primary' : 'border border-border bg-surface-2'
+                                                        )}
+                                                        aria-hidden="true"
+                                                    >
+                                                        <span
+                                                            className={cn(
+                                                                'absolute top-1 h-5 w-5 rounded-full bg-white shadow',
+                                                                on ? 'left-6' : 'left-1'
+                                                            )}
+                                                        />
+                                                    </span>
+                                                </button>
+                                            </li>
+                                        );
+                                    })}
+                                </ul>
+                            </div>
+                        )}
+
                         {/* Weather location */}
                         <div className="mt-6 space-y-2">
                             <p className="text-caption font-medium">{t('kiosk:displaySettings.location')}</p>
@@ -1035,7 +1194,7 @@ const Kiosk: React.FC = () => {
                                     <button
                                         type="button"
                                         onClick={() => setSettings((s) => ({ ...s, location: null }))}
-                                        className="shrink-0 rounded-input px-2 py-1 text-caption text-muted-foreground underline-offset-2 active:underline"
+                                        className="inline-flex min-h-11 shrink-0 items-center rounded-input px-2 py-1 text-caption text-muted-foreground underline-offset-2 active:underline"
                                     >
                                         {t('kiosk:displaySettings.change')}
                                     </button>
@@ -1096,7 +1255,7 @@ const Kiosk: React.FC = () => {
                                         aria-pressed={settings.temperatureUnit === unit}
                                         onClick={() => setSettings((s) => ({ ...s, temperatureUnit: unit }))}
                                         className={cn(
-                                            'min-w-[3rem] rounded px-3 py-2 text-body ',
+                                            'min-h-11 min-w-[3rem] rounded px-3 py-2 text-body ',
                                             settings.temperatureUnit === unit
                                                 ? 'bg-primary-soft font-medium text-primary'
                                                 : 'text-muted-foreground active:bg-surface-2'
@@ -1114,22 +1273,11 @@ const Kiosk: React.FC = () => {
                                 <p className="text-caption font-medium">{t('kiosk:displaySettings.photoBackground')}</p>
                                 <p className="mt-0.5 text-micro text-muted-foreground">{t('kiosk:displaySettings.photoBackgroundHint')}</p>
                             </div>
-                            <button
-                                type="button"
-                                role="switch"
-                                aria-checked={settings.photoBackground}
-                                aria-label={t('kiosk:displaySettings.photoBackground')}
-                                onClick={() => setSettings((s) => ({ ...s, photoBackground: !s.photoBackground }))}
-                                className={cn(
-                                    'relative h-7 w-12 shrink-0 rounded-full ',
-                                    settings.photoBackground ? 'bg-primary' : 'border border-border bg-surface-2'
-                                )}
-                            >
-                                <span className={cn(
-                                    'absolute top-1 h-5 w-5 rounded-full bg-white shadow ',
-                                    settings.photoBackground ? 'left-6' : 'left-1'
-                                )} />
-                            </button>
+                            <SettingsSwitch
+                                checked={settings.photoBackground}
+                                label={t('kiosk:displaySettings.photoBackground')}
+                                onChange={() => setSettings((s) => ({ ...s, photoBackground: !s.photoBackground }))}
+                            />
                         </div>
 
                         {/* Screensaver: when it starts, and what it shows */}
@@ -1148,7 +1296,7 @@ const Kiosk: React.FC = () => {
                                         aria-pressed={settings.screensaverMinutes === minutes}
                                         onClick={() => setSettings((s) => ({ ...s, screensaverMinutes: minutes }))}
                                         className={cn(
-                                            'flex-1 whitespace-nowrap rounded px-2 py-2 text-body ',
+                                            'min-h-11 flex-1 whitespace-nowrap rounded px-2 py-2 text-body ',
                                             settings.screensaverMinutes === minutes
                                                 ? 'bg-primary-soft font-medium text-primary'
                                                 : 'text-muted-foreground active:bg-surface-2'
@@ -1174,7 +1322,7 @@ const Kiosk: React.FC = () => {
                                                 aria-pressed={settings.screensaverStyle === style}
                                                 onClick={() => setSettings((s) => ({ ...s, screensaverStyle: style }))}
                                                 className={cn(
-                                                    'flex-1 rounded px-3 py-2 text-body ',
+                                                    'min-h-11 flex-1 rounded px-3 py-2 text-body ',
                                                     settings.screensaverStyle === style
                                                         ? 'bg-primary-soft font-medium text-primary'
                                                         : 'text-muted-foreground active:bg-surface-2'

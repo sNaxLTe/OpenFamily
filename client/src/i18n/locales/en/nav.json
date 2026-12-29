@@ -1,6 +1,7 @@
 {
   "items": {
     "today": "Today",
+    "myDay": "My day",
     "shopping": "Shopping",
     "tasks": "Tasks",
     "rewards": "Pocket money",
@@ -18,6 +19,7 @@
   },
   "mobile": {
     "home": "Home",
+    "myDay": "My day",
     "calendar": "Calendar",
     "tasks": "Tasks",
     "shopping": "Shopping",

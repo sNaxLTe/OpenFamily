@@ -1,6 +1,7 @@
 {
   "items": {
     "today": "Aujourd'hui",
+    "myDay": "Mon jour",
     "shopping": "Courses",
     "tasks": "Tâches",
     "rewards": "Argent de poche",
@@ -18,6 +19,7 @@
   },
   "mobile": {
     "home": "Accueil",
+    "myDay": "Mon jour",
     "calendar": "Agenda",
     "tasks": "Tâches",
     "shopping": "Courses",

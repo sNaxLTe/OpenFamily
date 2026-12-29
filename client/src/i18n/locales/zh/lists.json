@@ -70,6 +70,7 @@
       "submit": "保存"
     },
     "deleteItemConfirm": "删除此条目？",
+    "itemDeleted": "条目已删除",
     "moveUp": "将「{{text}}」上移一项",
     "moveDown": "将「{{text}}」下移一项"
   },
@@ -80,6 +81,7 @@
     "deleteList": "无法删除此清单。",
     "saveItem": "无法保存此条目。",
     "deleteItem": "无法删除此条目。",
+    "restoreItem": "无法恢复此条目。",
     "category": "无法修改此分类。",
     "invalidName": "请为清单命名（最多 120 个字符）。",
     "invalidText": "请输入内容（最多 200 个字符）。",

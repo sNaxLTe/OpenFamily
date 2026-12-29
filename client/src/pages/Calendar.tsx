@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { DEFAULT_EVENT_COLOR, memberColor, memberLabelColor, resolveEventColor, softLabelStyle } from '../lib/eventColor';
 import { matchPrefixSuggestions } from '../lib/comboboxSuggestions';
 import { prefillTimeKeepDate } from '../lib/appointmentPrefill';
+import { resolveAppointmentDeepLink } from '../lib/calendarDeepLink';
 import { useComboboxSuggestions } from '../lib/useComboboxSuggestions';
 import { apiBase } from '../lib/serverConfig';
 import { Plus, ChevronLeft, ChevronRight, Calendar as CalendarIcon, Edit2, Trash2, Clock, CalendarPlus, Copy, Check, RefreshCw, Search, X, Cake } from 'lucide-react';
@@ -185,6 +186,7 @@ const Calendar: React.FC = () => {
     const [searchQuery, setSearchQuery] = useState('');
     const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>([]);
     const [loading, setLoading] = useState(true);
+    const [initialAppointmentListsLoaded, setInitialAppointmentListsLoaded] = useState(false);
     const [dialogOpen, setDialogOpen] = useState(false);
     const [editingAppointment, setEditingAppointment] = useState<Appointment | null>(null);
     const [error, setError] = useState('');
@@ -287,10 +289,17 @@ const Calendar: React.FC = () => {
     } | null>(null);
 
     useEffect(() => {
-        loadAppointments();
-        loadAllAppointments();
-        loadUpcomingAppointments();
-        loadFamilyMembers();
+        let active = true;
+        setInitialAppointmentListsLoaded(false);
+        void Promise.allSettled([
+            loadAppointments(),
+            loadAllAppointments(),
+            loadUpcomingAppointments(),
+        ]).then(() => {
+            if (active) setInitialAppointmentListsLoaded(true);
+        });
+        void loadFamilyMembers();
+        return () => { active = false; };
     }, [currentDate]);
 
     useWebSocketUpdates('appointments', () => {
@@ -680,6 +689,31 @@ const Calendar: React.FC = () => {
         }, 100);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [searchParams, setSearchParams, user]);
+
+    // T1: /calendar?edit=<occurrenceId||id> opens the SAME editor as a tap on
+    // an appointment in the existing Calendar surfaces. Recurring occurrence
+    // ids only exist in the EXPANDED month/upcoming lists, never in the raw
+    // master list, so resolve against all three before purging the param.
+    useEffect(() => {
+        const editId = searchParams.get('edit');
+        if (!editId) return;
+        const candidates = [...upcomingAppointments, ...appointments, ...allAppointments];
+        const { appointment, purge } = resolveAppointmentDeepLink(
+            candidates,
+            editId,
+            initialAppointmentListsLoaded,
+        );
+        // Never purge a valid recurring link while its expanded requests are in
+        // flight. Once all three initial loads settle, an unknown id is invalid.
+        if (!appointment) {
+            if (purge) setSearchParams({}, { replace: true });
+            return;
+        }
+        setSearchParams({}, { replace: true });
+        setCurrentDate(new Date(`${appointment.start_time.slice(0, 10)}T12:00:00`));
+        handleEdit(appointment);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [searchParams, setSearchParams, allAppointments, appointments, upcomingAppointments, initialAppointmentListsLoaded]);
 
     // Feature 7: a click on a day opens its detail panel directly, whether or
     // not the day has appointments — the "+" button is inside the panel.

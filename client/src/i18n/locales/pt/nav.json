@@ -1,6 +1,7 @@
 {
   "items": {
     "today": "Hoje",
+    "myDay": "Meu dia",
     "shopping": "Compras",
     "tasks": "Tarefas",
     "rewards": "Mesada",
@@ -18,6 +19,7 @@
   },
   "mobile": {
     "home": "Início",
+    "myDay": "Meu dia",
     "calendar": "Agenda",
     "tasks": "Tarefas",
     "shopping": "Compras",

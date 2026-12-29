@@ -23,6 +23,7 @@
   "cancel": "取消",
   "delete": "移除此便签",
   "deleted": "便签已从冰箱移除",
+  "restoreFailed": "无法恢复便签。",
   "added": "便签已贴到冰箱上",
   "emptyHint": "给家人留张小便签，它会显示在这里和信息屏上。",
   "by": "{{name}} 留言",

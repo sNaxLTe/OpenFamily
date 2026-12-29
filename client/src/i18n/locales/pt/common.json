@@ -31,7 +31,8 @@
     "import": "Importar",
     "clear": "Limpar",
     "send": "Enviar",
-    "loadMore": "Carregar mais"
+    "loadMore": "Carregar mais",
+    "undo": "Desfazer"
   },
   "states": {
     "loading": "Carregando…",

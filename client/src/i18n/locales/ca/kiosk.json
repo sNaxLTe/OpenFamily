@@ -78,5 +78,15 @@
     "month": "Tasques d'aquest mes"
   },
   "todayGroup": "Avui",
-  "whereaboutsTomorrow": "On és cadascú demà"
+  "whereaboutsTomorrow": "On és cadascú demà",
+  "freshness": {
+    "justNow": "al dia · ara mateix",
+    "fresh": "al dia · fa {{minutes}} min",
+    "stale": "darrera actualització fa {{minutes}} min"
+  },
+  "members": {
+    "title": "Filtrar per membre",
+    "hint": "Només es mostren les cites, tasques i horaris dels membres seleccionats. Cap membre seleccionat = mostrar-ho tot.",
+    "toggle": "Mostrar els elements de {{name}}"
+  }
 }

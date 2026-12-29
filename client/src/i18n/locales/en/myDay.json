@@ -1,0 +1,23 @@
+{
+  "greeting": "Hello {{name}}",
+  "now": "Now",
+  "inMinutes": "in {{count}} min",
+  "nextToday": "Later today",
+  "overdue": "Overdue",
+  "empty": {
+    "noProfileTitle": "No profile linked to your account",
+    "noProfileBody": "Your day shows the appointments and tasks of the family profile linked to your account. A parent can link one on the Family page.",
+    "noItemsTitle": "Nothing for you today",
+    "noItemsBody": "No appointment or task is assigned to you today. Enjoy your day."
+  },
+  "quickActions": {
+    "title": "Quick actions",
+    "task": "+ Task",
+    "expense": "+ Expense",
+    "appointment": "+ Appointment"
+  },
+  "goToFamily": "Open the Family page",
+  "errors": {
+    "load": "Could not load your day."
+  }
+}

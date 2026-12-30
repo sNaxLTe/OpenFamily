@@ -8,6 +8,15 @@ import { useCategories } from '../hooks/useCategories';
 import { cn } from '../lib/utils';
 import { cleanIngredientForShopping } from '../lib/ingredientParser';
 import { foldText, matchesWords } from '../lib/textSearch';
+import { useAuth } from '../contexts/AuthContext';
+import RecipeDetailDialog from '../components/app/RecipeDetailDialog';
+import { triggerMealieSyncInBackground, type RecipeSyncIntegration } from '../lib/recipeSyncTrigger';
+import { overlayStateId } from '../lib/useHistoryAwareOverlay';
+import {
+    recipeCategoryColor,
+    recipeDifficultyColor,
+    type RecipeDetailRecipe,
+} from '../lib/recipeDetail';
 
 /** Recipe returned by POST /api/ai/refine-recipe — a subset of ImportedRecipe:
  *  the model reorganises what it was given, it does not invent tags or an image. */
@@ -37,62 +46,7 @@ interface ImportedRecipe {
     image_url: string | null;
 }
 
-interface Recipe {
-    id: string;
-    name: string;
-    category: string;
-    description?: string;
-    ingredients: string[];
-    instructions: string[];
-    prep_time?: number;
-    cook_time?: number;
-    servings?: number;
-    difficulty?: string;
-    tags?: string[];
-    image_url?: string;
-}
-
-interface SectionGroup {
-    title: string | null;
-    items: string[];
-}
-
-function groupItemsBySection(items: string[]): SectionGroup[] {
-    if (!Array.isArray(items)) return [];
-    const groups: SectionGroup[] = [];
-    let currentGroup: SectionGroup = { title: null, items: [] };
-
-    for (const rawItem of items) {
-        const item = rawItem ? rawItem.trim() : '';
-        if (!item) continue;
-
-        const match = item.match(/^\[([^\]]+)\]\s*(.*)/) || item.match(/^(?:##|###)\s*(.*)/);
-
-        if (match) {
-            const sectionTitle = match[1].trim();
-            const textContent = match[2] ? match[2].trim() : '';
-
-            if (currentGroup.title !== sectionTitle) {
-                if (currentGroup.items.length > 0) {
-                    groups.push(currentGroup);
-                }
-                currentGroup = { title: sectionTitle, items: [] };
-            }
-
-            if (textContent) {
-                currentGroup.items.push(textContent);
-            }
-        } else {
-            currentGroup.items.push(item);
-        }
-    }
-
-    if (currentGroup.items.length > 0) {
-        groups.push(currentGroup);
-    }
-
-    return groups;
-}
+type Recipe = RecipeDetailRecipe;
 
 export interface ShoppingItemDraft {
     name: string;
@@ -124,6 +78,7 @@ const RecipeImage: React.FC<{ src?: string | null; alt: string }> = ({ src, alt 
 
 const Recipes: React.FC = () => {
     const { t } = useTranslation(['recipes', 'common']);
+    const { user } = useAuth();
     // Family-customizable list (Settings → Categories); defaults are translated,
     // custom names are shown as-is.
     const { categories: familyCategories } = useCategories();
@@ -307,6 +262,28 @@ const Recipes: React.FC = () => {
     }, []);
     useWebSocketUpdates('recipes', () => { void loadRecipes(); });
 
+    // W7: existing recipes render first; a connected Mealie sync runs silently
+    // in background for parents and refreshes this page only after success.
+    useEffect(() => {
+        let active = true;
+        const trigger = async () => {
+            try {
+                const response = await api.get<{ success: boolean; data: RecipeSyncIntegration[] }>('/api/integrations');
+                if (!active) return;
+                await triggerMealieSyncInBackground({
+                    integrations: response.success ? response.data : [],
+                    canManage: Boolean(user && user.role !== 'enfant'),
+                    post: (integrationId) => api.post(`/api/integrations/${integrationId}/sync`, {}),
+                    onSynced: async () => { if (active) await loadRecipes(); },
+                });
+            } catch {
+                // Automatic sync is silent; the initial recipe load is independent.
+            }
+        };
+        void trigger();
+        return () => { active = false; };
+    }, [user?.id]);
+
     const loadRecipes = async () => {
         try {
             const response = await api.get<{ success: boolean; data: Recipe[] }>('/api/recipes');
@@ -381,6 +358,19 @@ const Recipes: React.FC = () => {
             image_url: recipe.image_url || '',
         });
         setDialogOpen(true);
+    };
+
+    // Detail → edit is a history handoff, not two independent openings. The
+    // detail closes first and pops its entry; opening the editor from the
+    // resulting popstate prevents the two overlay hooks from cancelling each
+    // other (and leaves exactly one entry for the editor to pop on close).
+    const handleEditFromDetail = (recipe: Recipe) => {
+        const openEditor = () => handleEdit(recipe);
+        if (!overlayStateId(window.history.state)) {
+            openEditor();
+            return;
+        }
+        window.addEventListener('popstate', openEditor, { once: true });
     };
 
     const handleImportSubmit = async (e: React.FormEvent) => {
@@ -505,33 +495,8 @@ const Recipes: React.FC = () => {
         return true;
     });
 
-    const getDifficultyColor = (difficulty?: string) => {
-        switch (difficulty) {
-            case 'Facile':
-                return 'success';
-            case 'Moyen':
-                return 'warning';
-            case 'Difficile':
-                return 'danger';
-            default:
-                return 'default';
-        }
-    };
-
-    const getCategoryColor = (category: string) => {
-        switch (category) {
-            case 'Entrée':
-                return 'primary';
-            case 'Plat':
-                return 'success';
-            case 'Dessert':
-                return 'secondary';
-            case 'Snack':
-                return 'warning';
-            default:
-                return 'default';
-        }
-    };
+    const getDifficultyColor = recipeDifficultyColor;
+    const getCategoryColor = recipeCategoryColor;
 
     if (loading) {
         return (
@@ -933,131 +898,14 @@ const Recipes: React.FC = () => {
                 </form>
             </Dialog>
 
-            {/* Detail Dialog */}
-            {viewingRecipe && (
-                <Dialog
-                    open={detailDialogOpen}
-                    onOpenChange={setDetailDialogOpen}
-                    title={viewingRecipe.name}
-                    description={viewingRecipe.description}
-                >
-                    <div className="space-y-6">
-                        <div className="flex flex-wrap gap-2">
-                            <Badge variant={getCategoryColor(viewingRecipe.category)}>
-                                {categoryLabel(viewingRecipe.category)}
-                            </Badge>
-                            {viewingRecipe.difficulty && (
-                                <Badge variant={getDifficultyColor(viewingRecipe.difficulty)}>
-                                    {difficultyLabel(viewingRecipe.difficulty)}
-                                </Badge>
-                            )}
-                            {viewingRecipe.tags?.map((tag) => (
-                                <Badge key={tag} variant="default">
-                                    {tag}
-                                </Badge>
-                            ))}
-                        </div>
-
-                        <div className="flex gap-6 text-body-sm">
-                            {viewingRecipe.prep_time && (
-                                <div>
-                                    <span className="text-muted-foreground">{t('recipes:detail.prep')}</span>{' '}
-                                    <span className="font-medium">{viewingRecipe.prep_time} {t('recipes:detail.minUnit')}</span>
-                                </div>
-                            )}
-                            {viewingRecipe.cook_time && (
-                                <div>
-                                    <span className="text-muted-foreground">{t('recipes:detail.cook')}</span>{' '}
-                                    <span className="font-medium">{viewingRecipe.cook_time} {t('recipes:detail.minUnit')}</span>
-                                </div>
-                            )}
-                            {viewingRecipe.servings && (
-                                <div>
-                                    <span className="text-muted-foreground">{t('recipes:detail.servings')}</span>{' '}
-                                    <span className="font-medium">{viewingRecipe.servings}</span>
-                                </div>
-                            )}
-                        </div>
-
-                        <div>
-                            <h3 className="text-body font-semibold mb-3">{t('recipes:detail.ingredients')}</h3>
-                            {groupItemsBySection(viewingRecipe.ingredients).map((group, groupIdx) => (
-                                <div key={groupIdx} className="mb-4 last:mb-0">
-                                    {group.title && (
-                                        <h4 className="text-body-sm font-semibold text-nexus-blue border-b border-border/40 pb-1 mb-2 flex items-center gap-1.5">
-                                            <span className="w-2 h-2 rounded-full bg-nexus-blue inline-block"></span>
-                                            {group.title}
-                                        </h4>
-                                    )}
-                                    <ul className="space-y-2">
-                                        {group.items.map((ingredient, index) => (
-                                            <li key={index} className="flex items-start gap-2 text-body-sm">
-                                                <span className="text-nexus-blue mt-1">•</span>
-                                                <span>{ingredient}</span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </div>
-                            ))}
-                        </div>
-
-                        <div>
-                            <h3 className="text-body font-semibold mb-3">{t('recipes:detail.instructions')}</h3>
-                            {groupItemsBySection(viewingRecipe.instructions).map((group, groupIdx) => (
-                                <div key={groupIdx} className="mb-4 last:mb-0">
-                                    {group.title && (
-                                        <h4 className="text-body-sm font-semibold text-nexus-blue border-b border-border/40 pb-1 mb-2 flex items-center gap-1.5">
-                                            <span className="w-2 h-2 rounded-full bg-nexus-blue inline-block"></span>
-                                            {group.title}
-                                        </h4>
-                                    )}
-                                    <ol className="space-y-3">
-                                        {group.items.map((instruction, index) => (
-                                            <li key={index} className="flex gap-3 text-body-sm">
-                                                <span className="flex-shrink-0 w-6 h-6 rounded-full bg-nexus-blue text-white flex items-center justify-center text-label font-medium">
-                                                    {index + 1}
-                                                </span>
-                                                <span className="flex-1 pt-0.5">{instruction}</span>
-                                            </li>
-                                        ))}
-                                    </ol>
-                                </div>
-                            ))}
-                        </div>
-
-                        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-3 pt-4 border-t">
-                            <Button
-                                variant="secondary"
-                                onClick={() => openShoppingModal(viewingRecipe)}
-                                title={t('recipes:shopping.button')}
-                                className="w-full sm:w-auto whitespace-nowrap"
-                            >
-                                <ShoppingCart className="h-4 w-4 mr-2 text-emerald-600 flex-shrink-0" />
-                                {t('recipes:shopping.button')}
-                            </Button>
-                            <div className="flex gap-2 w-full sm:w-auto">
-                                <Button
-                                    variant="secondary"
-                                    onClick={() => setDetailDialogOpen(false)}
-                                    className="flex-1 sm:flex-none whitespace-nowrap"
-                                >
-                                    {t('common:actions.close')}
-                                </Button>
-                                <Button
-                                    onClick={() => {
-                                        setDetailDialogOpen(false);
-                                        handleEdit(viewingRecipe);
-                                    }}
-                                    className="flex-1 sm:flex-none whitespace-nowrap"
-                                >
-                                    <Edit2 className="h-4 w-4 mr-2 flex-shrink-0" />
-                                    {t('common:actions.edit')}
-                                </Button>
-                            </div>
-                        </div>
-                    </div>
-                </Dialog>
-            )}
+            {/* Detail Dialog (shared with MealPlanning, W1/W2) */}
+            <RecipeDetailDialog
+                recipe={viewingRecipe}
+                open={detailDialogOpen}
+                onOpenChange={setDetailDialogOpen}
+                onAddToShopping={openShoppingModal}
+                onEdit={handleEditFromDetail}
+            />
 
             {/* Shopping List Ingredient Selection Dialog */}
             <Dialog

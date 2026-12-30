@@ -39,7 +39,12 @@
     "unassigned": "Sin asignar",
     "allFrequencies": "Todas las frecuencias",
     "allCategories": "Todas las categorías",
-    "noCategory": "Sin categoría"
+    "noCategory": "Sin categoría",
+    "durationLabel": "Tengo:",
+    "durationOption_one": "{{count}} min",
+    "durationOption_other": "{{count}} min",
+    "withoutDuration_one": "+{{count}} sin duración",
+    "withoutDuration_other": "+{{count}} sin duración"
   },
   "empty": {
     "none": "Todavía no hay tareas. ¡Crea la primera!",
@@ -72,7 +77,12 @@
       "hint": "Entre 1 y 365 días, o 1 y 12 meses.",
       "days": "días",
       "months": "meses"
-    }
+    },
+    "estimatedMinutes": "Duración estimada (opcional, en minutos)",
+    "estimatedMinutesHint": "De 1 a 480 minutos. Se usa con el filtro «Tengo X min».",
+    "estimatedPresets": "Duraciones rápidas",
+    "minutesShort_one": "{{count}} min",
+    "minutesShort_other": "{{count}} min"
   },
   "approval": {
     "pendingBadge": "Esperando aprobación",
@@ -94,7 +104,8 @@
     "approveTask": "No se puede aprobar esta tarea.",
     "rejectTask": "No se puede rechazar esta tarea.",
     "customFrequency": "Indica un número entre 1 y 365 días (o 1 y 12 meses).",
-    "invalidReminder": "Recordatorio no válido: de J-0 a J-7 y hora en cuartos (p. ej. 08:00, 08:15…)."
+    "invalidReminder": "Recordatorio no válido: de J-0 a J-7 y hora en cuartos (p. ej. 08:00, 08:15…).",
+    "estimatedMinutes": "Introduce un número entero de minutos entre 1 y 480."
   },
   "categories": {
     "Cuisine": "Cocina",
@@ -118,5 +129,17 @@
     "recapNote": "Cada mañana a las 08:00 recibirás un resumen de tus tareas del día, independientemente de este ajuste.",
     "roundedTime": "Hora del recordatorio redondeada: {{from}} → {{to}}"
   },
-  "toggleTask": "Marcar tarea"
+  "toggleTask": "Marcar tarea",
+  "overdue": {
+    "title": "Atrasadas",
+    "postponeAll": "Aplazar todas para hoy",
+    "postponeOne": "Aplazar «{{title}}» para hoy",
+    "postpone": "Aplazar para hoy",
+    "postponing": "Aplazando…",
+    "success_one": "{{count}} tarea aplazada para hoy",
+    "success_other": "{{count}} tareas aplazadas para hoy",
+    "partial_one": "{{success}} de {{count}} tarea aplazada · {{failed}} con error",
+    "partial_other": "{{success}} de {{count}} tareas aplazadas · {{failed}} con error",
+    "error": "No se pudieron aplazar las tareas seleccionadas."
+  }
 }

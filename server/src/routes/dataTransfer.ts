@@ -8,7 +8,7 @@ import { OPENFAMILY_VERSION } from '../version';
 import { cleanContent, cleanImage, cleanLink } from '../lib/postFields';
 import { cleanImageUrl } from '../lib/recipeImage';
 import { isLanguageCode } from '../lib/languages';
-import { parseIsoDay } from '../lib/taskRecurrence';
+import { normalizeEstimatedMinutesInput, parseIsoDay } from '../lib/taskRecurrence';
 
 const PORTABLE_FORMAT = 'openfamily-portable';
 const PORTABLE_VERSION = '2.0';
@@ -40,7 +40,7 @@ const IMPORT_COLUMNS: Record<string, ReadonlySet<string>> = {
     tasks: new Set([
         'id', 'title', 'description', 'is_completed', 'due_date', 'frequency',
         'priority', 'assigned_to', 'completed_at', 'points', 'pending_approval', 'category',
-        'created_at', 'updated_at',
+        'estimated_minutes', 'created_at', 'updated_at',
     ]),
     recipes: new Set([
         'id', 'name', 'category', 'description', 'ingredients', 'instructions',
@@ -785,6 +785,10 @@ router.post('/import', requireParent, importBodyParser, async (req: AuthRequest,
 
         await importRows('tasks', importData.tasks, (row) => {
             row.assigned_to = sanitizeMemberArray(row.assigned_to, familyMemberIds);
+            if (row.estimated_minutes !== undefined) {
+                const estimated = normalizeEstimatedMinutesInput({ estimated_minutes: row.estimated_minutes });
+                row.estimated_minutes = estimated.ok ? estimated.value : null;
+            }
             return row;
         });
         const taskIds = await loadOwnedIds(client, 'tasks', userId);

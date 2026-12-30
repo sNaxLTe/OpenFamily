@@ -10,6 +10,7 @@ import {
     expandTaskOccurrences,
     isValidRecurringTaskRow,
     nextTaskDueDateOnComplete,
+    normalizeEstimatedMinutesInput,
     normalizeCustomFrequencyInput,
     normalizeTaskAnchorInput,
     normalizeTaskReminderInput,
@@ -155,7 +156,7 @@ router.post('/', async (req: AuthRequest, res) => {
     try {
         const {
             title, description, due_date, frequency, priority, assigned_to, points, category,
-            recurrence_anchor, recurrence_custom_value, recurrence_custom_unit,
+            recurrence_anchor, recurrence_custom_value, recurrence_custom_unit, estimated_minutes,
         } = req.body;
 
         const cleanedTitle = typeof title === 'string' ? title.trim() : '';
@@ -169,6 +170,11 @@ router.post('/', async (req: AuthRequest, res) => {
         const reminders = normalizeTaskReminderInput(req.body);
         if (!reminders.ok) {
             return res.status(400).json({ success: false, error: `Invalid ${reminders.field}` });
+        }
+
+        const estimatedMinutes = normalizeEstimatedMinutesInput({ estimated_minutes });
+        if (!estimatedMinutes.ok) {
+            return res.status(400).json({ success: false, error: `Invalid ${estimatedMinutes.field}` });
         }
 
         // Ancrage de la récurrence (post-version n°2) : absent = NULL (défaut
@@ -215,8 +221,8 @@ router.post('/', async (req: AuthRequest, res) => {
             : 0;
 
         const result = await query(
-            `INSERT INTO tasks (user_id, title, description, due_date, frequency, priority, assigned_to, points, category, recurrence_anchor, recurrence_custom_value, recurrence_custom_unit, reminder_offset_days, reminder_time, reminder_overdue)
-       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING *`,
+            `INSERT INTO tasks (user_id, title, description, due_date, frequency, priority, assigned_to, points, category, recurrence_anchor, recurrence_custom_value, recurrence_custom_unit, reminder_offset_days, reminder_time, reminder_overdue, estimated_minutes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11, $12, $13, $14, $15, $16) RETURNING *`,
             [
                 req.userId,
                 cleanedTitle,
@@ -233,6 +239,7 @@ router.post('/', async (req: AuthRequest, res) => {
                 reminders.fields.reminder_offset_days ?? null,
                 reminders.fields.reminder_time ?? null,
                 reminders.fields.reminder_overdue ?? false,
+                estimatedMinutes.value ?? null,
             ]
         );
 
@@ -393,7 +400,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
         }
         const {
             title, description, is_completed, due_date, frequency, priority, assigned_to, points, category,
-            recurrence_anchor, recurrence_custom_value, recurrence_custom_unit,
+            recurrence_anchor, recurrence_custom_value, recurrence_custom_unit, estimated_minutes,
         } = req.body;
 
         // Rappels push (fonctionnalité 14) : mêmes bornes qu'au POST ; un
@@ -401,6 +408,11 @@ router.put('/:id', async (req: AuthRequest, res) => {
         const reminders = normalizeTaskReminderInput(req.body);
         if (!reminders.ok) {
             return res.status(400).json({ success: false, error: `Invalid ${reminders.field}` });
+        }
+
+        const estimatedMinutes = normalizeEstimatedMinutesInput({ estimated_minutes });
+        if (!estimatedMinutes.ok) {
+            return res.status(400).json({ success: false, error: `Invalid ${estimatedMinutes.field}` });
         }
 
         // The previous state drives the reward logic (false→true transition only).
@@ -436,6 +448,10 @@ router.put('/:id', async (req: AuthRequest, res) => {
 
         if (due_date !== undefined) {
             pushUpdate('due_date', toNullIfEmpty(due_date));
+        }
+
+        if (estimatedMinutes.value !== undefined) {
+            pushUpdate('estimated_minutes', estimatedMinutes.value);
         }
 
         if (frequency !== undefined) {

@@ -39,7 +39,12 @@
     "unassigned": "Non assignées",
     "allFrequencies": "Toutes fréquences",
     "allCategories": "Toutes catégories",
-    "noCategory": "Sans catégorie"
+    "noCategory": "Sans catégorie",
+    "durationLabel": "J’ai :",
+    "durationOption_one": "{{count}} min",
+    "durationOption_other": "{{count}} min",
+    "withoutDuration_one": "+{{count}} sans durée",
+    "withoutDuration_other": "+{{count}} sans durée"
   },
   "empty": {
     "none": "Aucune tâche pour le moment. Créez votre première tâche !",
@@ -72,7 +77,12 @@
       "hint": "Entre 1 et 365 jours, ou 1 et 12 mois.",
       "days": "jours",
       "months": "mois"
-    }
+    },
+    "estimatedMinutes": "Durée estimée (facultatif, en minutes)",
+    "estimatedMinutesHint": "De 1 à 480 minutes. Utilisée par le filtre « J’ai X min ».",
+    "estimatedPresets": "Durées rapides",
+    "minutesShort_one": "{{count}} min",
+    "minutesShort_other": "{{count}} min"
   },
   "approval": {
     "pendingBadge": "En attente de validation",
@@ -94,7 +104,8 @@
     "approveTask": "Impossible de valider cette tâche.",
     "rejectTask": "Impossible de refuser cette tâche.",
     "customFrequency": "Indiquez un nombre entre 1 et 365 jours (ou 1 et 12 mois).",
-    "invalidReminder": "Rappel invalide : J-0 à J-7 et heure au quart d'heure (ex. 08:00, 08:15…)."
+    "invalidReminder": "Rappel invalide : J-0 à J-7 et heure au quart d'heure (ex. 08:00, 08:15…).",
+    "estimatedMinutes": "Indiquez un nombre entier de minutes entre 1 et 480."
   },
   "categories": {
     "Cuisine": "Cuisine",
@@ -118,5 +129,17 @@
     "recapNote": "Un récap de tes tâches du jour part chaque matin à 08:00, indépendamment de ce réglage.",
     "roundedTime": "Heure du rappel arrondie : {{from}} → {{to}}"
   },
-  "toggleTask": "Cocher ou décocher la tâche"
+  "toggleTask": "Cocher ou décocher la tâche",
+  "overdue": {
+    "title": "En retard",
+    "postponeAll": "Tout reporter à aujourd’hui",
+    "postponeOne": "Reporter « {{title}} » à aujourd’hui",
+    "postpone": "Reporter à aujourd’hui",
+    "postponing": "Report en cours…",
+    "success_one": "{{count}} tâche reportée à aujourd’hui",
+    "success_other": "{{count}} tâches reportées à aujourd’hui",
+    "partial_one": "{{success}} sur {{count}} tâche reportée · {{failed}} en échec",
+    "partial_other": "{{success}} sur {{count}} tâches reportées · {{failed}} en échec",
+    "error": "Impossible de reporter les tâches sélectionnées."
+  }
 }

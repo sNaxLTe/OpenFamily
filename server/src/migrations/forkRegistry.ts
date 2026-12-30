@@ -79,4 +79,14 @@ export const forkMigrations: readonly Migration[] = [
              ON task_completions(task_id, completed_date)`,
         ],
     },
+    {
+        // Lot W (W6): optional estimated duration for a task. NULL preserves
+        // the exact behaviour of every existing row and older client.
+        id: 'snax/0005-tasks-estimated-minutes',
+        statements: [
+            `ALTER TABLE tasks
+             ADD COLUMN IF NOT EXISTS estimated_minutes INTEGER
+             CHECK (estimated_minutes IS NULL OR estimated_minutes BETWEEN 1 AND 480)`,
+        ],
+    },
 ];

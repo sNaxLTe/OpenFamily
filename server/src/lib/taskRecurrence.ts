@@ -372,6 +372,36 @@ export const normalizeTaskReminderInput = (body: {
     return { ok: true, fields };
 };
 
+export const TASK_ESTIMATED_MINUTES_MIN = 1;
+export const TASK_ESTIMATED_MINUTES_MAX = 480;
+
+/**
+ * Optional task duration (W6). undefined means « absent » (notably: do not
+ * change the column on PUT), while null/'' clears it. Any other value must be
+ * an integer between 1 and 480 minutes; booleans and numeric arrays are not
+ * accepted as numbers.
+ */
+export const normalizeEstimatedMinutesInput = (body: {
+    estimated_minutes?: unknown;
+}): { ok: true; value: number | null | undefined } | { ok: false; field: 'estimated_minutes' } => {
+    const raw = body.estimated_minutes;
+    if (raw === undefined) return { ok: true, value: undefined };
+    if (raw === null || (typeof raw === 'string' && raw.trim() === '')) return { ok: true, value: null };
+    if (typeof raw !== 'number' && typeof raw !== 'string') {
+        return { ok: false, field: 'estimated_minutes' };
+    }
+    // Strings are accepted only as plain decimal notation: Number() would
+    // otherwise silently turn '0x10' into 16 or '1e2' into 100.
+    if (typeof raw === 'string' && !/^\d+$/.test(raw.trim())) {
+        return { ok: false, field: 'estimated_minutes' };
+    }
+    const value = typeof raw === 'string' ? Number(raw.trim()) : raw;
+    if (!Number.isInteger(value) || value < TASK_ESTIMATED_MINUTES_MIN || value > TASK_ESTIMATED_MINUTES_MAX) {
+        return { ok: false, field: 'estimated_minutes' };
+    }
+    return { ok: true, value };
+};
+
 /**
  * Prochaine échéance à la complétion d'une tâche récurrente (calculée pour
  * être écrite DANS LA MÊME requête que la complétion, côté route PUT) :

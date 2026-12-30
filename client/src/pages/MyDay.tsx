@@ -25,10 +25,7 @@ import {
     appointmentMemberIds,
     buildMyDay,
     firstName,
-    naiveMs,
-    nowNaiveMs,
     readMyDayCache,
-    soonMinutes,
     writeMyDayCache,
     type MyDayAppointment,
     type MyDayMember,
@@ -37,6 +34,7 @@ import {
 } from '../lib/myDay';
 import { Badge, Button, Card, CardContent } from '../components/ui';
 import LocationLink from '../components/app/LocationLink';
+import RelativeEventTimeBadge from '../components/app/RelativeEventTimeBadge';
 import { useHolidays } from '../hooks/useHolidays';
 import { HolidayBanner } from '../components/app/HolidayDayBadges';
 
@@ -268,6 +266,9 @@ const MyDay: React.FC = () => {
                         <Clock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                         {timeLabel(apt)}
                     </span>
+                    <span className="mt-1 block empty:hidden">
+                        <RelativeEventTimeBadge startTime={apt.start_time} allDay={apt.is_all_day} now={now} />
+                    </span>
                     {memberChips(appointmentPeople(apt), appointmentColor(apt))}
                 </span>
                 <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -333,7 +334,6 @@ const MyDay: React.FC = () => {
             );
         }
         const apt = hero.appointment;
-        const soon = soonMinutes(naiveMs(apt.start_time), nowNaiveMs(now));
         return (
             <section aria-label={t('myDay:now')}>
                 {heading}
@@ -347,11 +347,7 @@ const MyDay: React.FC = () => {
                         <span className="min-w-0 flex-1">
                             <span className="flex flex-wrap items-center gap-2">
                                 <span className="truncate text-body font-semibold text-foreground">{apt.title}</span>
-                                {soon !== null && (
-                                    <Badge variant="primary" className="tabular-nums">
-                                        {t('myDay:inMinutes', { count: soon })}
-                                    </Badge>
-                                )}
+                                <RelativeEventTimeBadge startTime={apt.start_time} allDay={apt.is_all_day} now={now} />
                             </span>
                             <span className="mt-1 flex items-center gap-2 text-[28px] font-bold leading-tight text-foreground tabular-nums">
                                 <Clock className="h-6 w-6 shrink-0" aria-hidden="true" />

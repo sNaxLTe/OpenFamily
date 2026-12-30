@@ -39,7 +39,16 @@
     "unassigned": "Без исполнителя",
     "allFrequencies": "Все повторения",
     "allCategories": "Все категории",
-    "noCategory": "Без категории"
+    "noCategory": "Без категории",
+    "durationLabel": "У меня есть:",
+    "durationOption_one": "{{count}} мин",
+    "durationOption_few": "{{count}} мин",
+    "durationOption_many": "{{count}} мин",
+    "durationOption_other": "{{count}} мин",
+    "withoutDuration_one": "+{{count}} без длительности",
+    "withoutDuration_few": "+{{count}} без длительности",
+    "withoutDuration_many": "+{{count}} без длительности",
+    "withoutDuration_other": "+{{count}} без длительности"
   },
   "empty": {
     "none": "Задач пока нет. Создайте первую!",
@@ -72,7 +81,14 @@
       "hint": "От 1 до 365 дней или от 1 до 12 месяцев.",
       "days": "дн.",
       "months": "мес."
-    }
+    },
+    "estimatedMinutes": "Оценка длительности (необязательно, в минутах)",
+    "estimatedMinutesHint": "От 1 до 480 минут. Используется фильтром «У меня есть X мин».",
+    "estimatedPresets": "Быстрый выбор длительности",
+    "minutesShort_one": "{{count}} мин",
+    "minutesShort_few": "{{count}} мин",
+    "minutesShort_many": "{{count}} мин",
+    "minutesShort_other": "{{count}} мин"
   },
   "approval": {
     "pendingBadge": "Ожидает подтверждения",
@@ -94,7 +110,8 @@
     "approveTask": "Не удалось подтвердить задачу.",
     "rejectTask": "Не удалось отклонить задачу.",
     "customFrequency": "Введите число от 1 до 365 дней (или от 1 до 12 месяцев).",
-    "invalidReminder": "Некорректное напоминание: от J-0 до J-7 и время с точностью до 15 минут (напр. 08:00, 08:15…)."
+    "invalidReminder": "Некорректное напоминание: от J-0 до J-7 и время с точностью до 15 минут (напр. 08:00, 08:15…).",
+    "estimatedMinutes": "Введите целое число минут от 1 до 480."
   },
   "categories": {
     "Cuisine": "Кухня",
@@ -118,5 +135,21 @@
     "recapNote": "Каждое утро в 08:00 отправляется сводка ваших задач на день, независимо от этой настройки.",
     "roundedTime": "Время напоминания округлено: {{from}} → {{to}}"
   },
-  "toggleTask": "Отметить задачу"
+  "toggleTask": "Отметить задачу",
+  "overdue": {
+    "title": "Просрочено",
+    "postponeAll": "Перенести все на сегодня",
+    "postponeOne": "Перенести «{{title}}» на сегодня",
+    "postpone": "Перенести на сегодня",
+    "postponing": "Переносим…",
+    "success_one": "{{count}} задача перенесена на сегодня",
+    "success_few": "{{count}} задачи перенесены на сегодня",
+    "success_many": "{{count}} задач перенесено на сегодня",
+    "success_other": "{{count}} задачи перенесено на сегодня",
+    "partial_one": "Перенесено {{success}} из {{count}} задачи · ошибок: {{failed}}",
+    "partial_few": "Перенесено {{success}} из {{count}} задач · ошибок: {{failed}}",
+    "partial_many": "Перенесено {{success}} из {{count}} задач · ошибок: {{failed}}",
+    "partial_other": "Перенесено {{success}} из {{count}} задач · ошибок: {{failed}}",
+    "error": "Не удалось перенести выбранные задачи."
+  }
 }

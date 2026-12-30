@@ -10,6 +10,19 @@ interface DemoGeneration {
     };
 }
 
+interface DemoTask {
+    id: string;
+    title: string;
+    is_completed: boolean;
+    due_date?: string | null;
+    estimated_minutes?: number | null;
+}
+
+interface DemoTaskResponse {
+    success: boolean;
+    data: DemoTask;
+}
+
 const generate = (body: unknown) => mockRequest<DemoGeneration>('POST', '/api/meals/generate', body);
 
 describe('demo meal generator', () => {
@@ -60,5 +73,28 @@ describe('demo meal generator', () => {
             .rejects.toThrow('invalid_generate_request');
         await expect(generate({ week: '2027-02-01', types: ['Unknown'], replace: false }))
             .rejects.toThrow('invalid_generate_request');
+    });
+});
+
+describe('demo Lot W tasks', () => {
+    it('seeds durations and an overdue task, then applies partial PUTs without losing fields', async () => {
+        const list = await mockRequest<{ success: boolean; data: DemoTask[] }>('GET', '/api/tasks');
+        expect(list.data.some((task) => task.estimated_minutes != null)).toBe(true);
+        const pad = (value: number) => String(value).padStart(2, '0');
+        const now = new Date();
+        const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+        const overdue = list.data.find((task) => !task.is_completed
+            && typeof task.due_date === 'string'
+            && task.due_date.slice(0, 10) < today);
+        expect(overdue).toBeDefined();
+
+        const postponed = await mockRequest<DemoTaskResponse>('PUT', `/api/tasks/${overdue!.id}`, { due_date: today });
+        expect(postponed.data.due_date).toBe(today);
+        expect(postponed.data.title).toBe(overdue!.title);
+
+        const timed = list.data.find((task) => task.estimated_minutes != null)!;
+        const updated = await mockRequest<DemoTaskResponse>('PUT', `/api/tasks/${timed.id}`, { estimated_minutes: 45 });
+        expect(updated.data.estimated_minutes).toBe(45);
+        expect(updated.data.title).toBe(timed.title);
     });
 });

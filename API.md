@@ -130,7 +130,8 @@ they cannot be changed or deleted (`409 birthday_read_only`): a date of birth is
 To check off a shopping item, send `{"is_checked": true}` to `PUT /api/shopping/{id}`. To
 complete a task, send `{"is_completed": true}` to `PUT /api/tasks/{id}`. A change only needs the
 fields that change. On a recurring task this also writes or removes the real-day journal entry for
-today on the family clock.
+today on the family clock. `due_date` may be sent alone to postpone a task. The optional
+`estimated_minutes` field accepts `null` or an integer from 1 to 480; `null` clears the estimate.
 
 For recurring-task history, `GET /api/tasks/completions` takes an inclusive `from`/`to` ISO-day range
 of at most 366 days. Its `completions` are real days actually checked; its `occurrences` are a

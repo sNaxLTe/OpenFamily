@@ -7,7 +7,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useCategories } from '../hooks/useCategories';
 import { softLabelStyle } from '../lib/eventColor';
 import { api } from '../lib/api';
-import { Plus, CheckSquare, Square, Trash2, Edit2, Filter, TrendingUp, Star, Hourglass, Check, X } from 'lucide-react';
+import { Plus, CheckSquare, Square, Trash2, Edit2, Filter, TrendingUp, Star, Hourglass, Check, X, CalendarClock } from 'lucide-react';
 import { Card, CardContent, Button, Dialog, Input, Select, Textarea, DatePicker, Badge, useToast } from '../components/ui';
 import { format, parseISO } from 'date-fns';
 import { dateLocale } from '../i18n/format';
@@ -23,6 +23,9 @@ import {
 } from '../lib/taskMemberFilter';
 import { deleteWithUndo } from '../lib/undoDelete';
 import { canUndoTaskDeletion } from '../lib/taskUndo';
+import { countTasksWithoutDuration, taskMatchesDurationFilter } from '../lib/taskDurationFilter';
+import { partitionOverdueTasks, postponeTasksToDate } from '../lib/taskPostpone';
+import { ymdInZone } from '../lib/recurrences';
 
 interface Task {
     id: string;
@@ -30,6 +33,7 @@ interface Task {
     description?: string;
     is_completed: boolean;
     due_date?: string;
+    estimated_minutes?: number | null;
     frequency?: string;
     /** Recurrence anchor (post-version n°2): 'calendar' (null, default) or 'completion'. */
     recurrence_anchor?: string | null;
@@ -214,6 +218,10 @@ const Tasks: React.FC = () => {
     const [filterCategory, setFilterCategory] = useState<string>(savedFilters?.category ?? DEFAULT_FILTERS.category);
     const savedMemberIds = useRef(readTaskMemberFilter(localStorage, user?.id)).current;
     const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>(savedMemberIds);
+    // W6: contextual « I have X minutes » filter, deliberately not persisted.
+    const [selectedDuration, setSelectedDuration] = useState<number | null>(null);
+    const [postponing, setPostponing] = useState(false);
+    const [estimatedMinutesError, setEstimatedMinutesError] = useState('');
     const [error, setError] = useState('');
 
     // Form state
@@ -221,6 +229,7 @@ const Tasks: React.FC = () => {
         title: '',
         description: '',
         due_date: '',
+        estimated_minutes: '',
         frequency: 'Une fois',
         recurrence_anchor: 'calendar',
         recurrence_custom_value: '',
@@ -352,9 +361,24 @@ const Tasks: React.FC = () => {
             reminderOffset = offset;
             reminderTime = rounded;
         }
+
+        const estimatedRaw = formData.estimated_minutes.trim();
+        let estimatedMinutes: number | null = null;
+        if (estimatedRaw) {
+            const parsed = Number(estimatedRaw);
+            if (!/^\d+$/.test(estimatedRaw) || !Number.isInteger(parsed) || parsed < 1 || parsed > 480) {
+                setEstimatedMinutesError(t('tasks:errors.estimatedMinutes'));
+                document.getElementById('estimated-minutes')?.focus();
+                return;
+            }
+            estimatedMinutes = parsed;
+        }
+        setEstimatedMinutesError('');
+
         try {
             const payload: Record<string, unknown> = {
                 ...formData,
+                estimated_minutes: estimatedMinutes,
                 // Children never send points; the server ignores it anyway.
                 points: isParent ? parseInt(formData.points, 10) || 0 : undefined,
                 // Anchor only meaningful for a recurring task; sent as null
@@ -403,6 +427,36 @@ const Tasks: React.FC = () => {
         } catch (error) {
             console.error('Failed to toggle task:', error);
             setError(error instanceof Error ? error.message : t('tasks:errors.toggleTask'));
+        }
+    };
+
+    const handlePostpone = async (tasksToPostpone: Task[]) => {
+        if (postponing || tasksToPostpone.length === 0) return;
+        setPostponing(true);
+        const today = ymdInZone(new Date(), user?.timezone);
+        try {
+            const result = await postponeTasksToDate(
+                tasksToPostpone,
+                today,
+                (path, body) => api.put(path, body),
+            );
+            await Promise.all([loadTasks(), loadStats()]);
+            if (result.failed.length === 0) {
+                showToast({ title: t('tasks:overdue.success', { count: result.succeeded.length }) });
+            } else {
+                showToast({
+                    title: t('tasks:overdue.partial', {
+                        count: result.succeeded.length + result.failed.length,
+                        success: result.succeeded.length,
+                        failed: result.failed.length,
+                    }),
+                });
+            }
+        } catch (error) {
+            console.error('Failed to postpone tasks:', error);
+            showToast({ title: t('tasks:overdue.error') });
+        } finally {
+            setPostponing(false);
         }
     };
 
@@ -459,6 +513,7 @@ const Tasks: React.FC = () => {
                     title: task.title,
                     description: task.description || '',
                     due_date: task.due_date ? task.due_date.slice(0, 10) : '',
+                    estimated_minutes: task.estimated_minutes ?? null,
                     frequency: 'Une fois',
                     recurrence_anchor: null,
                     recurrence_custom_value: null,
@@ -490,6 +545,7 @@ const Tasks: React.FC = () => {
 
     const handleEdit = (task: Task) => {
         setEditingTask(task);
+        setEstimatedMinutesError('');
         setFormData({
             title: task.title,
             description: task.description || '',
@@ -497,6 +553,7 @@ const Tasks: React.FC = () => {
             // ("yyyy-MM-ddTHH:mm:ss" / "yyyy-MM-dd HH:mm:ss"); the first 10 chars
             // are always the local date — no Date round-trip (and no UTC shift).
             due_date: task.due_date ? task.due_date.slice(0, 10) : '',
+            estimated_minutes: task.estimated_minutes != null ? String(task.estimated_minutes) : '',
             frequency: task.frequency || 'Une fois',
             recurrence_anchor: task.recurrence_anchor === 'completion' ? 'completion' : 'calendar',
             recurrence_custom_value: task.recurrence_custom_value != null ? String(task.recurrence_custom_value) : '',
@@ -517,10 +574,12 @@ const Tasks: React.FC = () => {
 
     const resetForm = () => {
         setEditingTask(null);
+        setEstimatedMinutesError('');
         setFormData({
             title: '',
             description: '',
             due_date: '',
+            estimated_minutes: '',
             frequency: 'Une fois',
             recurrence_anchor: 'calendar',
             recurrence_custom_value: '',
@@ -569,7 +628,7 @@ const Tasks: React.FC = () => {
         if (!categories.task.includes(filterCategory)) setFilterCategory('');
     }, [categories.task, filterCategory]);
 
-    const filteredTasks = tasks.filter((task) => {
+    const matchingTasks = tasks.filter((task) => {
         if (filterPriority && task.priority !== filterPriority) return false;
         if (filterFrequency && (task.frequency || 'Une fois') !== filterFrequency) return false;
         if (filterCategory === NO_CATEGORY && task.category) return false;
@@ -579,6 +638,12 @@ const Tasks: React.FC = () => {
         if (!taskMatchesMemberFilter(task, selectedMemberIds)) return false;
         return true;
     });
+
+    const filteredTasks = matchingTasks.filter((task) => taskMatchesDurationFilter(task, selectedDuration));
+    const withoutDurationCount = selectedDuration === null ? 0 : countTasksWithoutDuration(matchingTasks);
+    const today = ymdInZone(new Date(), user?.timezone);
+    const { overdue: overdueTasks, remaining: remainingTasks } = partitionOverdueTasks(filteredTasks, today);
+    const orderedTasks = [...overdueTasks, ...remainingTasks];
 
     const getPriorityColor = (priority?: string) => {
         switch (priority) {
@@ -701,7 +766,7 @@ const Tasks: React.FC = () => {
                             ]}
                             className="min-h-11 w-28 sm:w-40"
                         />
-                        {(filterPriority || filterStatus !== 'all' || selectedMemberIds.length > 0 || filterFrequency || filterCategory) && (
+                        {(filterPriority || filterStatus !== 'all' || selectedMemberIds.length > 0 || filterFrequency || filterCategory || selectedDuration !== null) && (
                             <Button
                                 variant="ghost"
                                 size="sm"
@@ -711,6 +776,7 @@ const Tasks: React.FC = () => {
                                     setSelectedMemberIds([]);
                                     setFilterFrequency('');
                                     setFilterCategory('');
+                                    setSelectedDuration(null);
                                 }}
                             >
                                 {t('common:actions.reset')}
@@ -749,6 +815,30 @@ const Tasks: React.FC = () => {
                 </button>
             </div>
 
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('tasks:filters.durationLabel')}>
+                <span className="text-caption font-medium">{t('tasks:filters.durationLabel')}</span>
+                {[10, 15, 30, 60].map((minutes) => {
+                    const selected = selectedDuration === minutes;
+                    return (
+                        <button
+                            key={minutes}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => setSelectedDuration((current) => current === minutes ? null : minutes)}
+                            className="inline-flex min-h-11 items-center rounded-pill border px-3 text-caption font-medium tabular-nums"
+                            style={memberFilterPillStyle('#DC4A60', isDark, selected)}
+                        >
+                            {t('tasks:filters.durationOption', { count: minutes })}
+                        </button>
+                    );
+                })}
+                {selectedDuration !== null && withoutDurationCount > 0 && (
+                    <span className="text-caption text-muted-foreground tabular-nums" aria-live="polite">
+                        {t('tasks:filters.withoutDuration', { count: withoutDurationCount })}
+                    </span>
+                )}
+            </div>
+
             {/* Tasks List: two side by side on a wide screen */}
             <div className="grid grid-cols-1 gap-1.5 2xl:grid-cols-2">
                 {filteredTasks.length === 0 ? (
@@ -763,9 +853,29 @@ const Tasks: React.FC = () => {
                         </CardContent>
                     </Card>
                 ) : (
-                    filteredTasks.map((task) => (
+                    orderedTasks.map((task, index) => (
+                        <React.Fragment key={task.id}>
+                            {overdueTasks.length > 0 && index === 0 && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 2xl:col-span-2">
+                                    <h2 className="text-h2 font-semibold text-destructive">{t('tasks:overdue.title')}</h2>
+                                    {overdueTasks.length >= 2 && (
+                                        <Button
+                                            type="button"
+                                            variant="secondary"
+                                            size="sm"
+                                            disabled={postponing}
+                                            onClick={() => void handlePostpone(overdueTasks)}
+                                        >
+                                            <CalendarClock className="h-4 w-4 mr-2" />
+                                            {postponing ? t('tasks:overdue.postponing') : t('tasks:overdue.postponeAll')}
+                                        </Button>
+                                    )}
+                                </div>
+                            )}
+                            {overdueTasks.length > 0 && index === overdueTasks.length && (
+                                <h2 className="text-h2 font-semibold 2xl:col-span-2">{t('tasks:title')}</h2>
+                            )}
                         <Card
-                            key={task.id}
                             className={`transition-all hover:shadow-md ${task.pending_approval
                                 ? 'border-amber-300 bg-amber-50/50 dark:border-amber-900 dark:bg-amber-950/20'
                                 : task.is_completed ? 'opacity-60' : ''}`}
@@ -866,6 +976,19 @@ const Tasks: React.FC = () => {
                                                         </Button>
                                                     </>
                                                 )}
+                                                {index < overdueTasks.length && (
+                                                    <Button
+                                                        type="button"
+                                                        variant="secondary"
+                                                        size="sm"
+                                                        disabled={postponing}
+                                                        aria-label={t('tasks:overdue.postponeOne', { title: task.title })}
+                                                        onClick={() => void handlePostpone([task])}
+                                                    >
+                                                        <CalendarClock className="h-4 w-4 mr-1" />
+                                                        {t('tasks:overdue.postpone')}
+                                                    </Button>
+                                                )}
                                                 <Button
                                                     variant="ghost"
                                                     size="sm"
@@ -888,6 +1011,7 @@ const Tasks: React.FC = () => {
                                 </div>
                             </CardContent>
                         </Card>
+                        </React.Fragment>
                     ))
                 )}
             </div>
@@ -992,6 +1116,43 @@ const Tasks: React.FC = () => {
                         value={formData.due_date}
                         onChange={(value) => setFormData({ ...formData, due_date: value })}
                     />
+                    <div>
+                        <Input
+                            id="estimated-minutes"
+                            label={t('tasks:form.estimatedMinutes')}
+                            type="text"
+                            inputMode="numeric"
+                            value={formData.estimated_minutes}
+                            error={estimatedMinutesError}
+                            onChange={(e) => {
+                                setFormData({ ...formData, estimated_minutes: e.target.value });
+                                setEstimatedMinutesError('');
+                            }}
+                            placeholder="30"
+                        />
+                        <p className="mt-1 text-micro text-muted-foreground">{t('tasks:form.estimatedMinutesHint')}</p>
+                        <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label={t('tasks:form.estimatedPresets')}>
+                            {[5, 10, 15, 20, 30, 45, 60].map((minutes) => {
+                                const selected = formData.estimated_minutes === String(minutes);
+                                return (
+                                    <Button
+                                        key={minutes}
+                                        type="button"
+                                        size="sm"
+                                        variant={selected ? 'primary' : 'secondary'}
+                                        aria-pressed={selected}
+                                        onClick={() => {
+                                            setFormData({ ...formData, estimated_minutes: String(minutes) });
+                                            setEstimatedMinutesError('');
+                                        }}
+                                        className="tabular-nums"
+                                    >
+                                        {t('tasks:form.minutesShort', { count: minutes })}
+                                    </Button>
+                                );
+                            })}
+                        </div>
+                    </div>
                     {/* Rappels push (fonctionnalité 14) — même permission que l'édition de tâche. */}
                     <div className="rounded-input border border-border bg-surface-2/40 p-3 space-y-2">
                         <p className="text-label font-medium text-foreground">{t('tasks:reminders.title')}</p>

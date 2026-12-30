@@ -77,8 +77,10 @@ const completionsFor = async (taskId: string) => {
 };
 
 describe('migration snax/0004-task-completions', () => {
-    it('is appended, recorded, and creates only the lightweight journal columns, unique key and index', async () => {
-        expect(forkMigrations[forkMigrations.length - 1]?.id).toBe('snax/0004-task-completions');
+    it('keeps its registry position after snax/0003, is recorded, and creates only the lightweight journal columns, unique key and index', async () => {
+        const migrationIndex = forkMigrations.findIndex((migration) => migration.id === 'snax/0004-task-completions');
+        expect(migrationIndex).toBeGreaterThan(0);
+        expect(forkMigrations[migrationIndex - 1]?.id).toBe('snax/0003-school-holidays');
         expect(() => validateRegistry(forkMigrations)).not.toThrow();
         const recorded = await query(
             "SELECT id FROM openfamily_schema_migrations WHERE id = 'snax/0004-task-completions'",

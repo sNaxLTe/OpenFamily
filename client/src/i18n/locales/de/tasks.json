@@ -39,7 +39,12 @@
     "unassigned": "Nicht zugewiesen",
     "allFrequencies": "Alle Häufigkeiten",
     "allCategories": "Alle Kategorien",
-    "noCategory": "Ohne Kategorie"
+    "noCategory": "Ohne Kategorie",
+    "durationLabel": "Ich habe:",
+    "durationOption_one": "{{count}} Min.",
+    "durationOption_other": "{{count}} Min.",
+    "withoutDuration_one": "+{{count}} ohne Dauerangabe",
+    "withoutDuration_other": "+{{count}} ohne Dauerangabe"
   },
   "empty": {
     "none": "Noch keine Aufgaben. Erstelle deine erste Aufgabe!",
@@ -72,7 +77,12 @@
       "hint": "Zwischen 1 und 365 Tagen oder 1 und 12 Monaten.",
       "days": "Tage",
       "months": "Monate"
-    }
+    },
+    "estimatedMinutes": "Geschätzte Dauer (optional, in Minuten)",
+    "estimatedMinutesHint": "Von 1 bis 480 Minuten. Wird für den Filter „Ich habe X Min.“ verwendet.",
+    "estimatedPresets": "Schnellauswahl der Dauer",
+    "minutesShort_one": "{{count}} Min.",
+    "minutesShort_other": "{{count}} Min."
   },
   "approval": {
     "pendingBadge": "Wartet auf Bestätigung",
@@ -94,7 +104,8 @@
     "approveTask": "Diese Aufgabe konnte nicht bestätigt werden.",
     "rejectTask": "Diese Aufgabe konnte nicht abgelehnt werden.",
     "customFrequency": "Geben Sie eine Zahl zwischen 1 und 365 Tagen (oder 1 und 12 Monaten) an.",
-    "invalidReminder": "Ungültige Erinnerung: J-0 bis J-7 und Uhrzeit im Viertelstundentakt (z. B. 08:00, 08:15…)."
+    "invalidReminder": "Ungültige Erinnerung: J-0 bis J-7 und Uhrzeit im Viertelstundentakt (z. B. 08:00, 08:15…).",
+    "estimatedMinutes": "Gib eine ganze Minutenzahl zwischen 1 und 480 ein."
   },
   "categories": {
     "Cuisine": "Küche",
@@ -118,5 +129,17 @@
     "recapNote": "Jeden Morgen um 08:00 erhältst du eine Zusammenfassung deiner heutigen Aufgaben, unabhängig von dieser Einstellung.",
     "roundedTime": "Erinnerungszeit gerundet: {{from}} → {{to}}"
   },
-  "toggleTask": "Aufgabe abhaken"
+  "toggleTask": "Aufgabe abhaken",
+  "overdue": {
+    "title": "Überfällig",
+    "postponeAll": "Alle auf heute verschieben",
+    "postponeOne": "„{{title}}“ auf heute verschieben",
+    "postpone": "Auf heute verschieben",
+    "postponing": "Wird verschoben…",
+    "success_one": "{{count}} Aufgabe auf heute verschoben",
+    "success_other": "{{count}} Aufgaben auf heute verschoben",
+    "partial_one": "{{success}} von {{count}} Aufgabe verschoben · {{failed}} fehlgeschlagen",
+    "partial_other": "{{success}} von {{count}} Aufgaben verschoben · {{failed}} fehlgeschlagen",
+    "error": "Die ausgewählten Aufgaben konnten nicht verschoben werden."
+  }
 }

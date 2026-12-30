@@ -17,6 +17,15 @@ import { MEAL_TYPE_VALUES } from '@openfamily/shared';
 const router = Router();
 router.use(authMiddleware);
 
+// W7: per-process guard against concurrent Mealie syncs. The database
+// last_synced_at throttle below covers every device; this Set closes the
+// small race between two simultaneous requests inside this server process.
+const mealieSyncsInProgress = new Set<string>();
+const skippedMealieSync = (reason: 'throttled' | 'sync_in_progress') => ({
+    success: true as const,
+    data: { imported: 0, errors: 0, skipped: true as const, reason },
+});
+
 // GET /api/integrations
 router.get('/', async (req: AuthRequest, res) => {
     try {
@@ -301,10 +310,44 @@ router.post('/:id/sync', requireParent, async (req: AuthRequest, res) => {
             id: string; type: string; base_url: string;
             encrypted_credentials: string; config: Record<string, unknown>;
         };
+        const isMealie = integ.type === 'mealie';
 
-        await query("UPDATE integrations SET status = 'syncing', updated_at = NOW() WHERE id = $1", [integ.id]);
+        // Acquire before the first throttle await: two requests can then never
+        // both pass the last_synced_at check inside this process.
+        if (isMealie) {
+            if (mealieSyncsInProgress.has(integ.id)) {
+                return res.json(skippedMealieSync('sync_in_progress'));
+            }
+            mealieSyncsInProgress.add(integ.id);
+        }
+
+        // Non-Mealie integrations keep their exact pre-W7 error path: this
+        // UPDATE was outside the inner try and failures reached the generic
+        // outer 500 handler. Mealie updates only after its throttle check.
+        if (!isMealie) {
+            await query("UPDATE integrations SET status = 'syncing', updated_at = NOW() WHERE id = $1", [integ.id]);
+        }
 
         try {
+            if (isMealie) {
+                // last_synced_at records successful syncs. A recent error row
+                // also counts as an attempt, so a failing upstream cannot be
+                // retried on every page mount; the no-op leaves both untouched.
+                const recent = await query(
+                    `SELECT 1 FROM integrations
+                     WHERE id = $1 AND family_id = $2
+                       AND (
+                           last_synced_at > NOW() - INTERVAL '6 hours'
+                           OR (status = 'error' AND updated_at > NOW() - INTERVAL '6 hours')
+                       )`,
+                    [integ.id, req.userId]
+                );
+                if (recent.rows.length > 0) {
+                    return res.json(skippedMealieSync('throttled'));
+                }
+                await query("UPDATE integrations SET status = 'syncing', updated_at = NOW() WHERE id = $1", [integ.id]);
+            }
+
             // Re-validate the stored URL at use time (DNS answers can change).
             await assertSafeIntegrationUrl(integ.base_url);
 
@@ -331,6 +374,8 @@ router.post('/:id/sync', requireParent, async (req: AuthRequest, res) => {
             const msg = syncError instanceof Error ? syncError.message : 'Sync error';
             await query("UPDATE integrations SET status = 'error', last_error = $2, updated_at = NOW() WHERE id = $1", [integ.id, msg]);
             res.status(500).json({ success: false, error: msg });
+        } finally {
+            if (isMealie) mealieSyncsInProgress.delete(integ.id);
         }
     } catch {
         res.status(500).json({ success: false, error: 'Internal server error' });

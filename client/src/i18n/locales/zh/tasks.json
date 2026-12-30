@@ -39,7 +39,10 @@
     "unassigned": "未指派",
     "allFrequencies": "所有频率",
     "allCategories": "所有分类",
-    "noCategory": "无分类"
+    "noCategory": "无分类",
+    "durationLabel": "我有：",
+    "durationOption_other": "{{count}} 分钟",
+    "withoutDuration_other": "+{{count}} 项未填时长"
   },
   "empty": {
     "none": "还没有任务，创建第一项任务吧！",
@@ -72,7 +75,11 @@
       "hint": "1–365 天，或 1–12 个月。",
       "days": "天",
       "months": "个月"
-    }
+    },
+    "estimatedMinutes": "预计时长（可选，单位：分钟）",
+    "estimatedMinutesHint": "1 到 480 分钟。用于“我有 X 分钟”筛选器。",
+    "estimatedPresets": "快速选择时长",
+    "minutesShort_other": "{{count}} 分钟"
   },
   "approval": {
     "pendingBadge": "等待批准",
@@ -94,7 +101,8 @@
     "approveTask": "无法批准此任务。",
     "rejectTask": "无法拒绝此任务。",
     "customFrequency": "请输入 1–365 天（或 1–12 个月）之间的数值。",
-    "invalidReminder": "提醒无效：J-0 至 J-7，时间需为一刻钟（如 08:00、08:15…）。"
+    "invalidReminder": "提醒无效：J-0 至 J-7，时间需为一刻钟（如 08:00、08:15…）。",
+    "estimatedMinutes": "请输入 1 到 480 之间的整数分钟数。"
   },
   "categories": {
     "Cuisine": "厨房",
@@ -118,5 +126,15 @@
     "recapNote": "每天早上 08:00 会发送当天任务摘要，与此设置无关。",
     "roundedTime": "提醒时间已四舍五入：{{from}} → {{to}}"
   },
-  "toggleTask": "切换任务完成状态"
+  "toggleTask": "切换任务完成状态",
+  "overdue": {
+    "title": "已逾期",
+    "postponeAll": "全部改期到今天",
+    "postponeOne": "将“{{title}}”改期到今天",
+    "postpone": "改期到今天",
+    "postponing": "正在改期……",
+    "success_other": "已将 {{count}} 项任务改期到今天",
+    "partial_other": "已改期 {{success}}/{{count}} 项 · 失败 {{failed}} 项",
+    "error": "无法改期所选任务。"
+  }
 }

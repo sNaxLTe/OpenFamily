@@ -39,7 +39,12 @@
     "unassigned": "Sense assignar",
     "allFrequencies": "Totes les freqüències",
     "allCategories": "Totes les categories",
-    "noCategory": "Sense categoria"
+    "noCategory": "Sense categoria",
+    "durationLabel": "Tinc:",
+    "durationOption_one": "{{count}} min",
+    "durationOption_other": "{{count}} min",
+    "withoutDuration_one": "+{{count}} sense durada",
+    "withoutDuration_other": "+{{count}} sense durada"
   },
   "empty": {
     "none": "Encara no hi ha tasques. Crea la primera!",
@@ -72,7 +77,12 @@
       "hint": "Entre 1 i 365 dies, o 1 i 12 mesos.",
       "days": "dies",
       "months": "mesos"
-    }
+    },
+    "estimatedMinutes": "Durada estimada (opcional, en minuts)",
+    "estimatedMinutesHint": "De 1 a 480 minuts. S’utilitza amb el filtre «Tinc X min».",
+    "estimatedPresets": "Durades ràpides",
+    "minutesShort_one": "{{count}} min",
+    "minutesShort_other": "{{count}} min"
   },
   "approval": {
     "pendingBadge": "Pendent d'aprovació",
@@ -94,7 +104,8 @@
     "approveTask": "No s'ha pogut aprovar aquesta tasca.",
     "rejectTask": "No s'ha pogut rebutjar aquesta tasca.",
     "customFrequency": "Indiqueu un nombre entre 1 i 365 dies (o 1 i 12 mesos).",
-    "invalidReminder": "Recordatori no vàlid: de J-0 a J-7 i hora en quarts (p. ex. 08:00, 08:15…)."
+    "invalidReminder": "Recordatori no vàlid: de J-0 a J-7 i hora en quarts (p. ex. 08:00, 08:15…).",
+    "estimatedMinutes": "Introduïu un nombre enter de minuts entre 1 i 480."
   },
   "categories": {
     "Cuisine": "Cuina",
@@ -118,5 +129,17 @@
     "recapNote": "Cada matí a les 08:00 reps un resum de les teves tasques del dia, independentment d’aquest ajust.",
     "roundedTime": "Hora del recordatori arrodonida: {{from}} → {{to}}"
   },
-  "toggleTask": "Marca la tasca"
+  "toggleTask": "Marca la tasca",
+  "overdue": {
+    "title": "Endarrerides",
+    "postponeAll": "Posposa-les totes per a avui",
+    "postponeOne": "Posposa «{{title}}» per a avui",
+    "postpone": "Posposa per a avui",
+    "postponing": "S’està posposant…",
+    "success_one": "{{count}} tasca posposada per a avui",
+    "success_other": "{{count}} tasques posposades per a avui",
+    "partial_one": "{{success}} de {{count}} tasca posposada · {{failed}} amb error",
+    "partial_other": "{{success}} de {{count}} tasques posposades · {{failed}} amb error",
+    "error": "No s’han pogut posposar les tasques seleccionades."
+  }
 }

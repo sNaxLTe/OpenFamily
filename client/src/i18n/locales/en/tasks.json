@@ -39,7 +39,12 @@
     "unassigned": "Unassigned",
     "allFrequencies": "All frequencies",
     "allCategories": "All categories",
-    "noCategory": "No category"
+    "noCategory": "No category",
+    "durationLabel": "I have:",
+    "durationOption_one": "{{count}} min",
+    "durationOption_other": "{{count}} min",
+    "withoutDuration_one": "+{{count}} with no duration",
+    "withoutDuration_other": "+{{count}} with no duration"
   },
   "empty": {
     "none": "No tasks yet. Create your first task!",
@@ -72,7 +77,12 @@
       "hint": "Between 1 and 365 days, or 1 and 12 months.",
       "days": "days",
       "months": "months"
-    }
+    },
+    "estimatedMinutes": "Estimated duration (optional, in minutes)",
+    "estimatedMinutesHint": "From 1 to 480 minutes. Used by the “I have X min” filter.",
+    "estimatedPresets": "Quick duration choices",
+    "minutesShort_one": "{{count}} min",
+    "minutesShort_other": "{{count}} min"
   },
   "approval": {
     "pendingBadge": "Awaiting approval",
@@ -94,7 +104,8 @@
     "approveTask": "Unable to approve this task.",
     "rejectTask": "Unable to reject this task.",
     "customFrequency": "Enter a number between 1 and 365 days (or 1 and 12 months).",
-    "invalidReminder": "Invalid reminder: day J-0 to J-7 and a quarter-hour time (e.g. 08:00, 08:15…)."
+    "invalidReminder": "Invalid reminder: day J-0 to J-7 and a quarter-hour time (e.g. 08:00, 08:15…).",
+    "estimatedMinutes": "Enter a whole number of minutes between 1 and 480."
   },
   "categories": {
     "Cuisine": "Kitchen",
@@ -118,5 +129,17 @@
     "recapNote": "A recap of your tasks for the day is sent every morning at 08:00, regardless of this setting.",
     "roundedTime": "Reminder time rounded: {{from}} → {{to}}"
   },
-  "toggleTask": "Toggle task done"
+  "toggleTask": "Toggle task done",
+  "overdue": {
+    "title": "Overdue",
+    "postponeAll": "Postpone all to today",
+    "postponeOne": "Postpone “{{title}}” to today",
+    "postpone": "Postpone to today",
+    "postponing": "Postponing…",
+    "success_one": "{{count}} task postponed to today",
+    "success_other": "{{count}} tasks postponed to today",
+    "partial_one": "{{success}} of {{count}} task postponed · {{failed}} failed",
+    "partial_other": "{{success}} of {{count}} tasks postponed · {{failed}} failed",
+    "error": "Unable to postpone the selected tasks."
+  }
 }

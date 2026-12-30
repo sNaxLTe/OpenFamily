@@ -39,7 +39,12 @@
     "unassigned": "Sem responsável",
     "allFrequencies": "Todas as frequências",
     "allCategories": "Todas as categorias",
-    "noCategory": "Sem categoria"
+    "noCategory": "Sem categoria",
+    "durationLabel": "Tenho:",
+    "durationOption_one": "{{count}} min",
+    "durationOption_other": "{{count}} min",
+    "withoutDuration_one": "+{{count}} sem duração",
+    "withoutDuration_other": "+{{count}} sem duração"
   },
   "empty": {
     "none": "Nenhuma tarefa cadastrada. Crie sua primeira tarefa!",
@@ -72,7 +77,12 @@
       "hint": "Entre 1 e 365 dias, ou 1 e 12 meses.",
       "days": "dias",
       "months": "meses"
-    }
+    },
+    "estimatedMinutes": "Duração estimada (opcional, em minutos)",
+    "estimatedMinutesHint": "De 1 a 480 minutos. Usada pelo filtro «Tenho X min».",
+    "estimatedPresets": "Durações rápidas",
+    "minutesShort_one": "{{count}} min",
+    "minutesShort_other": "{{count}} min"
   },
   "approval": {
     "pendingBadge": "Aguardando aprovação",
@@ -94,7 +104,8 @@
     "approveTask": "Não foi possível aprovar esta tarefa.",
     "rejectTask": "Não foi possível rejeitar esta tarefa.",
     "customFrequency": "Indique um número entre 1 e 365 dias (ou 1 e 12 meses).",
-    "invalidReminder": "Lembrete inválido: dia J-0 a J-7 e hora em quartos de hora (ex. 08:00, 08:15…)."
+    "invalidReminder": "Lembrete inválido: dia J-0 a J-7 e hora em quartos de hora (ex. 08:00, 08:15…).",
+    "estimatedMinutes": "Introduza um número inteiro de minutos entre 1 e 480."
   },
   "categories": {
     "Cuisine": "Cozinha",
@@ -118,5 +129,17 @@
     "recapNote": "Um resumo das suas tarefas do dia é enviado todas as manhãs às 08:00, independentemente desta definição.",
     "roundedTime": "Hora do lembrete arredondada: {{from}} → {{to}}"
   },
-  "toggleTask": "Marcar tarefa"
+  "toggleTask": "Marcar tarefa",
+  "overdue": {
+    "title": "Atrasadas",
+    "postponeAll": "Adiar todas para hoje",
+    "postponeOne": "Adiar «{{title}}» para hoje",
+    "postpone": "Adiar para hoje",
+    "postponing": "Adiando…",
+    "success_one": "{{count}} tarefa adiada para hoje",
+    "success_other": "{{count}} tarefas adiadas para hoje",
+    "partial_one": "{{success}} de {{count}} tarefa adiada · {{failed}} com erro",
+    "partial_other": "{{success}} de {{count}} tarefas adiadas · {{failed}} com erro",
+    "error": "Não foi possível adiar as tarefas selecionadas."
+  }
 }

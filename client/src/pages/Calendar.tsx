@@ -18,6 +18,7 @@ import { useTheme } from '../contexts/ThemeContext';
 import { useCategories } from '../hooks/useCategories';
 import ReminderPicker, { reminderMinutesOf } from '../components/app/ReminderPicker';
 import LocationLink from '../components/app/LocationLink';
+import RelativeEventTimeBadge from '../components/app/RelativeEventTimeBadge';
 import ExternalCalendars from '../components/app/ExternalCalendars';
 import { useHolidays } from '../hooks/useHolidays';
 import { naiveDay, publicHolidayOn, schoolHolidaysOn } from '../lib/holidays';
@@ -182,6 +183,7 @@ const Calendar: React.FC = () => {
     const [budgetCategory, setBudgetCategory] = useState('Maison');
     const [budgetIsExpense, setBudgetIsExpense] = useState(true);
     const [currentDate, setCurrentDate] = useState(new Date());
+    const [now, setNow] = useState(() => new Date());
     // The month grid includes leading/trailing days from adjacent months: at
     // New Year it can touch two calendar years, and both need their holidays.
     const holidayState = useHolidays([
@@ -299,6 +301,11 @@ const Calendar: React.FC = () => {
         date: Date;
         appointments: Appointment[];
     } | null>(null);
+
+    useEffect(() => {
+        const id = window.setInterval(() => setNow(new Date()), 60_000);
+        return () => window.clearInterval(id);
+    }, []);
 
     useEffect(() => {
         let active = true;
@@ -1295,6 +1302,7 @@ const Calendar: React.FC = () => {
                                             {apt.title}
                                         </h4>
                                         <div className="flex flex-wrap items-center gap-3 text-body-sm text-muted-foreground">
+                                            <RelativeEventTimeBadge startTime={apt.start_time} allDay={apt.is_all_day} now={now} />
                                             <div className="flex items-center gap-1">
                                                 <CalendarIcon className="w-4 h-4" />
                                                 {format(new Date(apt.start_time), 'dd MMM yyyy', { locale: dateLocale() })}

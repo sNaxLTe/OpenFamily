@@ -14,6 +14,8 @@ import {
 import { addDays, differenceInCalendarDays, format, isSameDay, startOfWeek } from 'date-fns';
 import { Button } from '../components/ui/Button';
 import { Dialog, useToast } from '../components/ui';
+import LocationLink from '../components/app/LocationLink';
+import RelativeEventTimeBadge from '../components/app/RelativeEventTimeBadge';
 import { useNavigate } from 'react-router-dom';
 import FamilyNotes, { type FamilyNote } from '../components/app/FamilyNotes';
 import { dashboardAgendaDays, dashboardAgendaRange } from '../lib/dashboardAgenda';
@@ -34,6 +36,7 @@ interface Appointment {
     description?: string;
     start_time: string;
     end_time?: string;
+    location?: string;
     family_members_data?: Array<{ id: string; name: string; color: string }>;
     is_all_day?: boolean;
     kind?: string;
@@ -137,6 +140,7 @@ const Dashboard: React.FC = () => {
     const [homePantry, setHomePantry] = useState<HomePantryItem[]>([]);
     const [homeBirthdays, setHomeBirthdays] = useState<HomeBirthday[]>([]);
     const [loading, setLoading] = useState(true);
+    const [now, setNow] = useState(() => new Date());
     const [customizing, setCustomizing] = useState(false);
     const navigate = useNavigate();
     const { showToast } = useToast();
@@ -151,6 +155,11 @@ const Dashboard: React.FC = () => {
             homeTaskOperations.current.clear();
             loadAllGeneration.current += 1;
         };
+    }, []);
+
+    useEffect(() => {
+        const id = window.setInterval(() => setNow(new Date()), 60_000);
+        return () => window.clearInterval(id);
     }, []);
 
     const prefs = dashboardPrefs ?? DEFAULT_DASHBOARD_PREFS;
@@ -390,7 +399,10 @@ const Dashboard: React.FC = () => {
                                                 : appt.is_all_day ? <span className="font-sans text-micro">{t('calendar:form.allDay')}</span> : fmtTime(appt.start_time)}
                                         </div>
                                         <div className="min-w-0">
-                                            <p className="text-body font-medium text-foreground">{appt.title}</p>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <p className="text-body font-medium text-foreground">{appt.title}</p>
+                                                <RelativeEventTimeBadge startTime={appt.start_time} allDay={appt.is_all_day} now={now} />
+                                            </div>
                                             {appt.description && (
                                                 <p className="text-caption text-muted-foreground mt-0.5">{appt.description}</p>
                                             )}
@@ -403,6 +415,11 @@ const Dashboard: React.FC = () => {
                                                             {member.name}
                                                         </span>
                                                     ))}
+                                                </div>
+                                            )}
+                                            {appt.location && (
+                                                <div className="mt-1">
+                                                    <LocationLink address={appt.location} />
                                                 </div>
                                             )}
                                         </div>

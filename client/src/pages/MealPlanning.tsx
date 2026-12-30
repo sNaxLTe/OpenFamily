@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { api } from '../lib/api';
-import { Plus, ChevronLeft, ChevronRight, Edit2, Trash2, ShoppingCart, Sparkles, Loader2, UtensilsCrossed, Download, Settings2, Check } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Edit2, Trash2, ShoppingCart, Sparkles, Loader2, UtensilsCrossed, Download, Settings2, Check, Eye } from 'lucide-react';
 import { Card, CardContent, Button, Dialog, Input, Select, Textarea, useToast } from '../components/ui';
 import { format, startOfWeek, endOfWeek, eachDayOfInterval, addWeeks, subWeeks, isToday } from 'date-fns';
 import { dateLocale, weekStartsOn } from '../i18n/format';
@@ -11,6 +11,9 @@ import { useAiEnabled } from '../lib/aiStatus';
 import { useAuth } from '../contexts/AuthContext';
 import { aiErrorKey } from '../components/app/MagicInput';
 import { MEAL_TYPE_VALUES, type MealType } from '@openfamily/shared';
+import RecipeDetailDialog from '../components/app/RecipeDetailDialog';
+import { triggerMealieSyncInBackground, type RecipeSyncIntegration } from '../lib/recipeSyncTrigger';
+import type { RecipeDetailRecipe } from '../lib/recipeDetail';
 import {
     defaultMealGeneratorSettings,
     loadMealGeneratorSettings,
@@ -31,12 +34,7 @@ interface MealPlan {
     };
 }
 
-interface Recipe {
-    id: string;
-    name: string;
-    category: string;
-    ingredients?: string[];
-}
+type Recipe = RecipeDetailRecipe;
 
 interface IngredientLine {
     key: string; // normalized (trimmed, lowercase) ingredient text
@@ -124,6 +122,8 @@ const MealPlanning: React.FC = () => {
     const [generatorMode, setGeneratorMode] = useState<'generate' | 'settings'>('generate');
     const [generating, setGenerating] = useState(false);
     const [generatorError, setGeneratorError] = useState('');
+    const [viewingRecipeId, setViewingRecipeId] = useState<string | null>(null);
+    const viewingRecipe = recipes.find((recipe) => recipe.id === viewingRecipeId) ?? null;
 
     const [formData, setFormData] = useState({
         meal_type: 'Déjeuner',
@@ -137,11 +137,26 @@ const MealPlanning: React.FC = () => {
         loadRecipes();
     }, [currentWeek]);
     useEffect(() => {
-        // The import button only makes sense once Tandoor is connected.
-        api.get<{ success: boolean; data: Array<{ type: string }> }>('/api/integrations')
-            .then((response) => setTandoorAvailable(Boolean(response.success && response.data.some((i) => i.type === 'tandoor'))))
-            .catch(() => setTandoorAvailable(false));
-    }, []);
+        let active = true;
+        const loadIntegrations = async () => {
+            try {
+                const response = await api.get<{ success: boolean; data: RecipeSyncIntegration[] }>('/api/integrations');
+                if (!active) return;
+                const integrations = response.success ? response.data : [];
+                setTandoorAvailable(integrations.some((integration) => integration.type === 'tandoor'));
+                await triggerMealieSyncInBackground({
+                    integrations,
+                    canManage: Boolean(user && user.role !== 'enfant'),
+                    post: (integrationId) => api.post(`/api/integrations/${integrationId}/sync`, {}),
+                    onSynced: async () => { if (active) await loadRecipes(); },
+                });
+            } catch {
+                if (active) setTandoorAvailable(false);
+            }
+        };
+        void loadIntegrations();
+        return () => { active = false; };
+    }, [user?.id]);
     useEffect(() => {
         const loaded = loadMealGeneratorSettings(user?.id);
         setGeneratorSettings(loaded);
@@ -720,6 +735,7 @@ const MealPlanning: React.FC = () => {
                                 <div className="space-y-1.5">
                                     {MEAL_TYPES.map((mealType) => {
                                         const meal = getMealForSlot(day, mealType);
+                                        const viewedRecipe = recipes.find((recipe) => recipe.id === meal?.recipe_id);
                                         return (
                                             <div
                                                 key={mealType}
@@ -736,6 +752,21 @@ const MealPlanning: React.FC = () => {
                                                 </span>
                                                 {meal ? (
                                                     <>
+                                                        {viewedRecipe && (
+                                                            <button
+                                                                type="button"
+                                                                title={`${t('recipes:card.view')} — ${viewedRecipe.name}`}
+                                                                aria-label={`${t('recipes:card.view')} — ${viewedRecipe.name}`}
+                                                                onClick={(e) => {
+                                                                    e.stopPropagation();
+                                                                    setViewingRecipeId(viewedRecipe.id);
+                                                                }}
+                                                                onKeyDown={(e) => e.stopPropagation()}
+                                                                className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-input hover:bg-card/70"
+                                                            >
+                                                                <Eye className="h-4 w-4" />
+                                                            </button>
+                                                        )}
                                                         <span className="min-w-0 flex-1 break-words text-center text-body-sm font-medium">
                                                             {meal.recipe?.name || meal.custom_meal}
                                                         </span>
@@ -789,6 +820,7 @@ const MealPlanning: React.FC = () => {
                                     </div>
                                     {weekDays.map((day) => {
                                         const meal = getMealForSlot(day, mealType);
+                                        const viewedRecipe = recipes.find((recipe) => recipe.id === meal?.recipe_id);
                                         return (
                                             <div
                                                 key={`${day.toISOString()}-${mealType}`}
@@ -811,6 +843,21 @@ const MealPlanning: React.FC = () => {
                                                             </div>
                                                         )}
                                                         <div className="mt-auto flex items-center justify-end gap-1 pt-1">
+                                                            {viewedRecipe && (
+                                                                <button
+                                                                    type="button"
+                                                                    aria-label={`${t('recipes:card.view')} — ${viewedRecipe.name}`}
+                                                                    title={`${t('recipes:card.view')} — ${viewedRecipe.name}`}
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setViewingRecipeId(viewedRecipe.id);
+                                                                    }}
+                                                                    onKeyDown={(e) => e.stopPropagation()}
+                                                                    className="flex h-11 w-11 items-center justify-center rounded-input hover:bg-card/70"
+                                                                >
+                                                                    <Eye className="h-4 w-4" />
+                                                                </button>
+                                                            )}
                                                             <button
                                                                 aria-label={t('common:actions.edit')}
                                                                 onClick={(e) => {
@@ -851,6 +898,7 @@ const MealPlanning: React.FC = () => {
             {/* Dialog */}
             <Dialog
                 open={dialogOpen}
+                dismissible={!viewingRecipe}
                 onOpenChange={setDialogOpen}
                 title={editingMeal ? t('meals:dialog.editTitle') : t('meals:dialog.addTitle')}
                 description={
@@ -907,6 +955,18 @@ const MealPlanning: React.FC = () => {
                                     })),
                             ]}
                         />
+                        {formData.recipe_id && recipes.some((recipe) => recipe.id === formData.recipe_id) && (
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                className="mt-2"
+                                onClick={() => setViewingRecipeId(formData.recipe_id)}
+                            >
+                                <Eye className="h-4 w-4 mr-2" />
+                                {t('recipes:card.view')}
+                            </Button>
+                        )}
                     </div>
                     {!formData.recipe_id && (
                         <Input
@@ -931,6 +991,13 @@ const MealPlanning: React.FC = () => {
                     </div>
                 </form>
             </Dialog>
+
+            {/* W1/W2: stacked above the meal editor without touching formData. */}
+            <RecipeDetailDialog
+                recipe={viewingRecipe}
+                open={Boolean(viewingRecipe)}
+                onOpenChange={(open) => { if (!open) setViewingRecipeId(null); }}
+            />
 
             {/* Add ingredients to shopping list dialog */}
             <Dialog

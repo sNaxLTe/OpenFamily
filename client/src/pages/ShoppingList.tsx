@@ -1298,7 +1298,7 @@ const ShoppingList: React.FC = () => {
             </Card>
 
             <div className="sticky bottom-20 z-20 rounded-card border border-border bg-card px-4 py-3 shadow-surface lg:bottom-4 xl:col-start-2 xl:row-start-4">
-                <div className="flex items-center justify-between text-caption">
+                <div className="flex items-center justify-between text-caption [padding-inline-end:5rem] lg:[padding-inline-end:0]">
                     <span className="text-muted-foreground">{t('shopping:footer.estimatedTotal')}</span>
                     <span className="text-body font-semibold text-foreground tabular-nums">{formatCurrency(totalPrice, currency)}</span>
                 </div>

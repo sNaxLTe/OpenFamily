@@ -76,6 +76,8 @@
   },
   "generator": {
     "generate": "Genera",
+    "fillWeek": "Omple la setmana",
+    "saveSettings": "Desa la configuració",
     "settings": "Configuració",
     "dialogTitle": "Genera la setmana",
     "dialogDescription": "Setmana del {{start}} al {{end}}. Amb els mateixos ajustos i receptes, el resultat sempre és el mateix.",

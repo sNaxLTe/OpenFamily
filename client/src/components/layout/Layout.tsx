@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useHistoryAwareOverlay } from '../../lib/useHistoryAwareOverlay';
+import { useScreenOrientation } from '../../hooks/useScreenOrientation';
 import { Button } from '../ui/Button';
 import { NotificationBell } from '../ui/NotificationBell';
 import { DemoBanner } from '../app/DemoBanner';
@@ -66,6 +67,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
     const { t } = useTranslation('nav');
     const { logout, isModuleEnabled } = useAuth();
     const { setTheme, actualTheme } = useTheme();
+    const screenOrientation = useScreenOrientation();
 
     const visibleQuickActions = quickActions.filter((item) => !item.module || isModuleEnabled(item.module));
     const [quickActionsOpen, setQuickActionsOpen] = React.useState(false);
@@ -139,24 +141,27 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
     const iconsOnly = narrow && barItems.length > 6;
 
     return (
-        <div className="min-h-screen bg-background font-sans text-foreground">
+        <div
+            className="app-shell min-h-screen bg-background font-sans text-foreground"
+            data-screen-orientation={screenOrientation}
+        >
             {quickActionsOpen && (
                 <div className="fixed inset-0 z-40 bg-black/30 backdrop-blur-sm" />
             )}
 
-            <div>
+            <div className="app-content">
                 <DemoBanner />
                 {/* Slim header on every width: the page's title, its actions. */}
-                <header className="sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur-md">
+                <header className="app-header sticky top-0 z-30 border-b border-border bg-background/90 backdrop-blur-md">
                     {/* The page takes the width of the screen up to a limit past
                         which lines get too long to read: nothing is gained by
                         leaving half of a wide screen empty. */}
-                    <div className="mx-auto flex h-16 w-full max-w-[1760px] items-center justify-between px-4 lg:px-8 2xl:px-10">
-                        <h1 className="text-caption font-semibold text-foreground">
+                    <div className="app-header-inner mx-auto flex h-16 w-full max-w-[1760px] items-center justify-between px-4 lg:px-8 2xl:px-10">
+                        <h1 className="app-header-title text-caption font-semibold text-foreground">
                             {pageTitle}
                         </h1>
 
-                        <div className="flex items-center gap-2">
+                        <div className="app-header-actions flex items-center gap-2">
                             <MagicInputButton />
                             {/* One tap to the wall display, from any page */}
                             {isModuleEnabled('kiosk') && (
@@ -164,7 +169,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                                     to="/kiosk"
                                     aria-label={t('kiosk:settings.open')}
                                     title={t('kiosk:settings.open')}
-                                    className="btn-nexus btn-secondary flex h-10 w-10 shrink-0 items-center justify-center"
+                                    className="app-rail-control btn-nexus btn-secondary flex h-11 w-11 shrink-0 items-center justify-center"
                                 >
                                     <MonitorPlay className="h-4 w-4" />
                                 </Link>
@@ -177,6 +182,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                                     size="icon"
                                     onClick={toggleTheme}
                                     aria-label={t('user.toggleTheme')}
+                                    className="app-rail-control"
                                 >
                                     {actualTheme === 'dark' ? (
                                         <Sun className="h-4 w-4" />
@@ -189,7 +195,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                                     size="icon"
                                     onClick={logout}
                                     aria-label={t('user.logout')}
-                                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    className="app-rail-control text-destructive hover:bg-destructive/10 hover:text-destructive"
                                 >
                                     <LogOut className="h-4 w-4" />
                                 </Button>
@@ -198,7 +204,10 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                     </div>
                 </header>
 
-                <main className="mx-auto w-full max-w-[1760px] px-4 pb-28 pt-6 lg:px-8 lg:pb-32 lg:pt-8 2xl:px-10">
+                <main className="app-main mx-auto w-full max-w-[1760px] px-4 pb-28 pt-6 lg:px-8 lg:pb-32 lg:pt-8 2xl:px-10">
+                    <h1 className="app-landscape-title mb-4 text-caption font-semibold text-foreground">
+                        {pageTitle}
+                    </h1>
                     {isOffline && (
                         <div role="status" aria-live="polite" className="mb-4 flex items-center gap-2 rounded-card border border-amber-300 bg-amber-50 px-4 py-2.5 text-caption text-amber-700 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-400">
                             <WifiOff className="h-4 w-4 flex-shrink-0" />
@@ -214,7 +223,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                 <button
                     type="button"
                     onClick={() => setQuickActionsOpen((open) => !open)}
-                    className="fixed bottom-24 right-4 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-surface-hover transition-all duration-fast ease-soft hover:bg-primary-hover active:scale-[0.98] lg:bottom-28 lg:right-8"
+                    className="app-fab fixed bottom-24 right-4 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-surface-hover transition-all duration-fast ease-soft hover:bg-primary-hover active:scale-[0.98] lg:bottom-28 lg:right-8"
                     aria-label={t('quickActions.title')}
                 >
                     <Plus className="h-6 w-6" />
@@ -226,7 +235,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                 aria-modal="false"
                 aria-label={t('quickActions.title')}
                 className={cn(
-                    'fixed inset-x-4 bottom-44 z-50 rounded-card border border-border bg-card p-4 shadow-surface-hover md:inset-x-auto md:bottom-44 md:right-8 md:w-80',
+                    'app-quick-actions fixed inset-x-4 bottom-44 z-50 rounded-card border border-border bg-card p-4 shadow-surface-hover md:inset-x-auto md:bottom-44 md:right-8 md:w-80',
                     'transition-all duration-base ease-soft',
                     quickActionsOpen
                         ? 'pointer-events-auto translate-y-0 opacity-100'
@@ -260,11 +269,11 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                 slots the labels go and the icons stay readable. */}
             <nav
                 aria-label={t('bar.label')}
-                className="fixed inset-x-0 bottom-0 z-40 bg-background/95 pb-safe backdrop-blur"
+                className="app-bottom-nav fixed inset-x-0 bottom-0 z-40 bg-background/95 pb-safe backdrop-blur"
             >
                 <div
                     className={cn(
-                        'grid grid-cols-[repeat(var(--tabs),minmax(0,1fr))] gap-1 px-2 py-2',
+                        'app-nav-list grid grid-cols-[repeat(var(--tabs),minmax(0,1fr))] gap-1 px-2 py-2',
                         'min-[480px]:gap-1.5 min-[480px]:px-4 lg:gap-2 lg:px-8 lg:py-2.5'
                     )}
                     style={{ '--tabs': barItems.length } as React.CSSProperties}
@@ -281,16 +290,17 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                                 aria-current={active ? 'page' : undefined}
                                 title={label}
                                 className={cn(
-                                    'flex flex-col items-center justify-center gap-1 rounded-input px-1 py-2',
+                                    'app-nav-link flex flex-col items-center justify-center gap-1 rounded-input px-1 py-2',
                                     'transition-colors duration-fast ease-soft',
                                     active
                                         ? 'bg-primary-soft text-primary'
                                         : 'text-muted-foreground hover:bg-surface-2 hover:text-foreground'
                                 )}
                             >
-                                <Icon className={cn('h-5 w-5 shrink-0', iconsOnly && 'h-6 w-6')} />
+                                <Icon className={cn('app-nav-icon h-5 w-5 shrink-0', iconsOnly && 'h-6 w-6')} />
                                 <span
                                     className={cn(
+                                        'app-nav-label',
                                         'max-w-full truncate text-[10px] font-medium leading-none min-[480px]:text-[11px] lg:text-caption',
                                         iconsOnly && 'hidden'
                                     )}

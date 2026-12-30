@@ -66,6 +66,7 @@ export interface MyDayTask {
     id: string;
     title: string;
     is_completed: boolean;
+    pending_approval?: boolean;
     due_date?: string | null;
     created_at?: string;
     assigned_to?: string[];

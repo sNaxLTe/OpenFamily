@@ -13,12 +13,13 @@ interface DialogProps {
     children: React.ReactNode;
     className?: string;
     /**
-     * Default true: tap outside the dialog and back/swipe-back close it.
-     * Set false on EDITING dialogs (unsaved input): outside taps are ignored
-     * and back/swipe-back is consumed silently — only the X button or an
-     * explicit action button closes. Escape stays active (voluntary key).
+     * Default true: tap outside the dialog closes it. Set false on EDITING
+     * dialogs (unsaved input) to ignore outside taps. Back/swipe-back follows
+     * `closeOnPop`, which defaults to `dismissible`; Escape stays active.
      */
     dismissible?: boolean;
+    /** Optional independent history behaviour; defaults to `dismissible`. */
+    closeOnPop?: boolean;
 }
 
 export const Dialog: React.FC<DialogProps> = ({
@@ -29,12 +30,13 @@ export const Dialog: React.FC<DialogProps> = ({
     children,
     className,
     dismissible = true,
+    closeOnPop,
 }) => {
     const { t } = useTranslation('common');
     // History-aware on every Dialog: back/swipe-back closes the dialog instead
-    // of leaving the app (standalone PWA). With dismissible={false} the pop is
-    // consumed silently instead (see useHistoryAwareOverlay).
-    useHistoryAwareOverlay(open, () => onOpenChange(false), { closeOnPop: dismissible });
+    // of leaving the app (standalone PWA). closeOnPop may differ from
+    // dismissible when a stacked detail must close before its parent editor.
+    useHistoryAwareOverlay(open, () => onOpenChange(false), { closeOnPop: closeOnPop ?? dismissible });
 
     return (
         <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>

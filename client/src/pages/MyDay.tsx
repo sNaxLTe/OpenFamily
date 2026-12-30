@@ -5,7 +5,9 @@ import { format } from 'date-fns';
 import {
     Sunrise,
     Clock,
+    Check,
     CheckSquare,
+    Undo2,
     Calendar as CalendarIcon,
     Wallet,
     AlertCircle,
@@ -32,7 +34,7 @@ import {
     type MyDayTask,
     type MyDayTimelineItem,
 } from '../lib/myDay';
-import { Badge, Button, Card, CardContent } from '../components/ui';
+import { Badge, Button, Card, CardContent, useToast } from '../components/ui';
 import LocationLink from '../components/app/LocationLink';
 import RelativeEventTimeBadge from '../components/app/RelativeEventTimeBadge';
 import { useHolidays } from '../hooks/useHolidays';
@@ -61,15 +63,24 @@ import { HolidayBanner } from '../components/app/HolidayDayBadges';
  */
 
 const MyDay: React.FC = () => {
-    const { t } = useTranslation(['myDay', 'common', 'calendar', 'holidays']);
+    const { t } = useTranslation(['myDay', 'common', 'calendar', 'holidays', 'tasks', 'kiosk']);
     const { user, isModuleEnabled } = useAuth();
     const { actualTheme } = useTheme();
     const isDark = actualTheme === 'dark';
     const navigate = useNavigate();
+    const { showToast } = useToast();
 
     const [members, setMembers] = React.useState<MyDayMember[]>([]);
     const [appointments, setAppointments] = React.useState<MyDayAppointment[]>([]);
     const [tasks, setTasks] = React.useState<MyDayTask[]>([]);
+    const [doneTasks, setDoneTasks] = React.useState<MyDayTask[]>([]);
+    const [pendingTaskIds, setPendingTaskIds] = React.useState<Set<string>>(new Set());
+    const doneTaskTimers = React.useRef<Map<string, number>>(new Map());
+    const taskOperationCounter = React.useRef(0);
+    const taskOperations = React.useRef<Map<string, number>>(new Map());
+    const taskOverlays = React.useRef<Map<string, boolean>>(new Map());
+    const taskRevision = React.useRef(0);
+    const loadCounter = React.useRef(0);
     const [loading, setLoading] = React.useState(true);
     const [error, setError] = React.useState('');
     const [now, setNow] = React.useState(() => new Date());
@@ -81,8 +92,25 @@ const MyDay: React.FC = () => {
     // quick action that would open then immediately dismiss itself.
     const canCreate = Boolean(user?.is_owner) || (user?.role ?? '').toLowerCase() !== 'enfant';
 
+    React.useEffect(() => {
+        const timers = doneTaskTimers.current;
+        const operations = taskOperations.current;
+        const overlays = taskOverlays.current;
+        return () => {
+            timers.forEach((timer) => window.clearTimeout(timer));
+            timers.clear();
+            operations.clear();
+            overlays.clear();
+            taskRevision.current += 1;
+            loadCounter.current += 1;
+        };
+    }, []);
+
     const load = async () => {
         if (!userId) return;
+        const loadId = ++loadCounter.current;
+        const revision = taskRevision.current;
+        const isCurrent = () => loadId === loadCounter.current && revision === taskRevision.current;
         // Naive local bounds — appointment times are stored as local
         // "YYYY-MM-DDTHH:mm:ss" strings, so the window must not be UTC.
         const { start, end } = scopeApiRange('today', new Date());
@@ -94,9 +122,17 @@ const MyDay: React.FC = () => {
                 ),
                 api.get<{ success: boolean; data: MyDayTask[] }>('/api/tasks'),
             ]);
+            // A WS load may have started before a tap or before a newer load.
+            // Its older snapshot must never overwrite the optimistic state or
+            // the newer server truth. Pending taps are reapplied when the load
+            // itself is current; settled taps accept the server recurrence state.
+            if (!isCurrent()) return;
             const nextMembers = famRes.success ? famRes.data : [];
             const nextAppointments = aptRes.success ? aptRes.data : [];
-            const nextTasks = taskRes.success ? taskRes.data : [];
+            const nextTasks = (taskRes.success ? taskRes.data : []).map((task) => {
+                const optimistic = taskOverlays.current.get(task.id);
+                return optimistic === undefined ? task : { ...task, is_completed: optimistic };
+            });
             setMembers(nextMembers);
             setAppointments(nextAppointments);
             setTasks(nextTasks);
@@ -110,9 +146,9 @@ const MyDay: React.FC = () => {
         } catch (e) {
             console.error('MyDay load error:', e);
             // A cached view may still be on screen: the error must not blank it.
-            setError(t('myDay:errors.load'));
+            if (isCurrent()) setError(t('myDay:errors.load'));
         } finally {
-            setLoading(false);
+            if (loadId === loadCounter.current) setLoading(false);
         }
     };
 
@@ -139,6 +175,104 @@ const MyDay: React.FC = () => {
         const id = window.setInterval(() => setNow(new Date()), 60_000);
         return () => window.clearInterval(id);
     }, []);
+
+    // Same immediate completion + five-second undo as the Dashboard widget.
+    // Recurrence calculation stays entirely server-side and is not changed here.
+    const clearDoneTaskTimer = (id: string) => {
+        const timer = doneTaskTimers.current.get(id);
+        if (timer !== undefined) window.clearTimeout(timer);
+        doneTaskTimers.current.delete(id);
+    };
+
+    const scheduleDoneTaskExpiry = (id: string) => {
+        clearDoneTaskTimer(id);
+        const timer = window.setTimeout(() => {
+            setDoneTasks((current) => current.filter((item) => item.id !== id));
+            doneTaskTimers.current.delete(id);
+        }, 5_000);
+        doneTaskTimers.current.set(id, timer);
+    };
+
+    const nextTaskOperation = (id: string, isCompleted: boolean): number | null => {
+        // One in-flight PUT per task. The controls are disabled as well, and
+        // this ref guard closes the gap before React renders that disabled state.
+        if (taskOperations.current.has(id)) return null;
+        const operation = ++taskOperationCounter.current;
+        taskOperations.current.set(id, operation);
+        taskOverlays.current.set(id, isCompleted);
+        setPendingTaskIds((current) => new Set(current).add(id));
+        taskRevision.current += 1;
+        return operation;
+    };
+
+    const settleTaskOperation = (id: string, operation: number): boolean => {
+        if (taskOperations.current.get(id) !== operation) return false;
+        taskOperations.current.delete(id);
+        taskOverlays.current.delete(id);
+        setPendingTaskIds((current) => {
+            const next = new Set(current);
+            next.delete(id);
+            return next;
+        });
+        // Loads that began before the PUT settled are now obsolete, including
+        // the WS load triggered by the PUT itself. The explicit load below is
+        // the one allowed to accept the server's recurring-task reset.
+        taskRevision.current += 1;
+        return true;
+    };
+
+    const completeMyDayTask = (task: MyDayTask) => {
+        const operation = nextTaskOperation(task.id, true);
+        if (operation === null) return;
+        setTasks((current) => current.map((item) => item.id === task.id ? { ...item, is_completed: true } : item));
+        setDoneTasks((current) => [...current.filter((item) => item.id !== task.id), { ...task, is_completed: true }]);
+        clearDoneTaskTimer(task.id);
+        void api.put<{ success: boolean; data: MyDayTask }>(`/api/tasks/${task.id}`, { is_completed: true })
+            .then((response) => {
+                if (!settleTaskOperation(task.id, operation)) return;
+                if (response.data?.pending_approval) {
+                    clearDoneTaskTimer(task.id);
+                    setDoneTasks((current) => current.filter((item) => item.id !== task.id));
+                    showToast({
+                        title: t('tasks:approval.toastTitle'),
+                        description: t('tasks:approval.toastDescription'),
+                    });
+                } else {
+                    // The five seconds of usable undo start when the PUT is
+                    // confirmed, never while a slow request disables the button.
+                    scheduleDoneTaskExpiry(task.id);
+                }
+                void load();
+            })
+            .catch(() => {
+                if (!settleTaskOperation(task.id, operation)) return;
+                clearDoneTaskTimer(task.id);
+                setDoneTasks((current) => current.filter((item) => item.id !== task.id));
+                setTasks((current) => current.map((item) => item.id === task.id ? { ...item, is_completed: false } : item));
+                showToast({ title: t('tasks:errors.toggleTask') });
+                void load();
+            });
+    };
+
+    const undoMyDayTask = (task: MyDayTask) => {
+        const operation = nextTaskOperation(task.id, false);
+        if (operation === null) return;
+        clearDoneTaskTimer(task.id);
+        setDoneTasks((current) => current.filter((item) => item.id !== task.id));
+        setTasks((current) => current.map((item) => item.id === task.id ? { ...item, is_completed: false } : item));
+        void api.put(`/api/tasks/${task.id}`, { is_completed: false })
+            .then(() => {
+                if (settleTaskOperation(task.id, operation)) void load();
+            })
+            .catch(() => {
+                if (!settleTaskOperation(task.id, operation)) return;
+                setTasks((current) => current.map((item) => item.id === task.id ? { ...item, is_completed: true } : item));
+                setDoneTasks((current) => [...current.filter((item) => item.id !== task.id), task]);
+                scheduleDoneTaskExpiry(task.id);
+                showToast({ title: t('tasks:errors.toggleTask') });
+                void load();
+            });
+    };
 
     const view = buildMyDay({ members, appointments, tasks, userId, now });
     const displayName = firstName(view.profile?.name ?? user?.name);
@@ -282,31 +416,50 @@ const MyDay: React.FC = () => {
     );
 
     const renderTaskRow = (task: MyDayTask, opts?: { overdue?: boolean; hero?: boolean }) => (
-        <Link
+        <div
             key={task.id}
-            to={taskHref(task)}
-            className={cn(cardClass, linkClass, opts?.hero && 'border-primary/30 bg-primary-soft/40 hover:bg-primary-soft/60')}
+            className={cn(
+                cardClass,
+                'flex items-start gap-1 p-1',
+                opts?.hero && 'border-primary/30 bg-primary-soft/40 hover:bg-primary-soft/60',
+            )}
         >
-            <CheckSquare
-                className={cn('mt-0.5 h-5 w-5 shrink-0', opts?.overdue ? 'text-destructive' : 'text-muted-foreground')}
-                aria-hidden="true"
-            />
-            <span className="min-w-0 flex-1">
-                <span className="block truncate text-body font-medium text-foreground">{task.title}</span>
-                {opts?.hero && (
-                    <span className="mt-1 block text-[28px] font-bold leading-tight text-foreground tabular-nums">
-                        {t('common:actions.today')}
-                    </span>
-                )}
-                {opts?.overdue && task.due_date && (
-                    <span className="mt-0.5 block text-caption text-destructive tabular-nums">
-                        {format(new Date(`${task.due_date.slice(0, 10)}T12:00:00`), 'd MMM', { locale: dateLocale() })}
-                    </span>
-                )}
-                {memberChips(taskPeople(task), DEFAULT_EVENT_COLOR)}
-            </span>
-            <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        </Link>
+            <Link
+                to={taskHref(task)}
+                className="flex min-h-11 min-w-0 flex-1 items-start gap-3 rounded-card p-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+                <span className="min-w-0 flex-1">
+                    <span className="block truncate text-body font-medium text-foreground">{task.title}</span>
+                    {opts?.hero && (
+                        <span className="mt-1 block text-[28px] font-bold leading-tight text-foreground tabular-nums">
+                            {t('common:actions.today')}
+                        </span>
+                    )}
+                    {opts?.overdue && task.due_date && (
+                        <span className="mt-0.5 block text-caption text-destructive tabular-nums">
+                            {format(new Date(`${task.due_date.slice(0, 10)}T12:00:00`), 'd MMM', { locale: dateLocale() })}
+                        </span>
+                    )}
+                    {memberChips(taskPeople(task), DEFAULT_EVENT_COLOR)}
+                </span>
+                <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </Link>
+            <button
+                type="button"
+                onClick={() => completeMyDayTask(task)}
+                aria-label={t('tasks:toggleTask')}
+                disabled={pendingTaskIds.has(task.id)}
+                className="m-1 flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-input disabled:cursor-not-allowed disabled:opacity-50"
+            >
+                <span
+                    className={cn(
+                        'h-5 w-5 rounded-full border-2',
+                        opts?.overdue ? 'border-destructive/60' : 'border-muted-foreground/50',
+                    )}
+                    aria-hidden="true"
+                />
+            </button>
+        </div>
     );
 
     const renderTimelineItem = (item: MyDayTimelineItem) =>
@@ -399,6 +552,28 @@ const MyDay: React.FC = () => {
                 >
                     {error}
                 </p>
+            )}
+
+            {doneTasks.length > 0 && (
+                <ul className="divide-y divide-border rounded-card border border-border bg-card" aria-live="polite">
+                    {doneTasks.map((task) => (
+                        <li key={`done-${task.id}`} className="flex items-center gap-2 rounded-input bg-success/10 px-2 py-1.5 text-success">
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 border-success bg-success text-white" aria-hidden="true">
+                                <Check className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="min-w-0 flex-1 truncate text-caption line-through">{task.title}</span>
+                            <button
+                                type="button"
+                                onClick={() => undoMyDayTask(task)}
+                                disabled={pendingTaskIds.has(task.id)}
+                                className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-input px-2 text-caption font-medium underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                <Undo2 className="h-4 w-4" aria-hidden="true" />
+                                {t('kiosk:undo')}
+                            </button>
+                        </li>
+                    ))}
+                </ul>
             )}
 
             {view.profile === null ? (

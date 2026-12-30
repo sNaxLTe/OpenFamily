@@ -319,6 +319,7 @@ export const MagicInputButton: React.FC = () => {
                 onClick={() => setOpen(true)}
                 aria-label={t('ai:magic.open')}
                 title={`${t('ai:magic.open')} (Ctrl+K)`}
+                className="app-rail-control"
             >
                 <Sparkles className="h-4 w-4 text-primary" />
             </Button>

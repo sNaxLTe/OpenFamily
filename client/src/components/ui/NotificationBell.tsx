@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { Bell, BellOff, CheckCheck } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -35,14 +36,83 @@ export const NotificationBell: React.FC = () => {
 
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLDivElement>(null);
+    const panelRef = useRef<HTMLDivElement>(null);
+    const wasOpen = useRef(false);
+    const panelId = React.useId();
     const navigate = useNavigate();
+    const [panelPosition, setPanelPosition] = useState({ top: 72, end: 16 });
+
+    // The panel is portaled to body: a fixed element inside the landscape
+    // header would otherwise be positioned relative to that header's
+    // backdrop-filter, not to the viewport. These coordinates are used only
+    // in portrait; the landscape stylesheet assigns the space between rails.
+    useLayoutEffect(() => {
+        if (!open) return;
+        const updatePosition = () => {
+            const rect = ref.current?.getBoundingClientRect();
+            if (!rect) return;
+            setPanelPosition({
+                top: Math.round(rect.bottom + 8),
+                end: Math.max(8, Math.round(window.innerWidth - rect.right)),
+            });
+        };
+        updatePosition();
+        window.addEventListener('resize', updatePosition);
+        window.addEventListener('scroll', updatePosition, true);
+        return () => {
+            window.removeEventListener('resize', updatePosition);
+            window.removeEventListener('scroll', updatePosition, true);
+        };
+    }, [open]);
+
+    useLayoutEffect(() => {
+        if (open) {
+            wasOpen.current = true;
+            panelRef.current?.focus();
+            return;
+        }
+        if (!wasOpen.current) return;
+        wasOpen.current = false;
+        ref.current?.querySelector<HTMLButtonElement>('button')?.focus();
+    }, [open]);
 
     // B1: the dropdown is protected — back/swipe-back is consumed silently and
     // an outside tap no longer closes it; the bell button or Escape does.
     useHistoryAwareOverlay(open, () => setOpen(false), { closeOnPop: false });
     useEffect(() => {
         if (!open) return;
-        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setOpen(false);
+                return;
+            }
+            if (e.key !== 'Tab') return;
+            const panel = panelRef.current;
+            if (!panel) return;
+            const items = Array.from(panel.querySelectorAll<HTMLElement>('button:not([disabled]), a[href]'))
+                .filter((item) => item.getClientRects().length > 0);
+            if (items.length === 0) {
+                e.preventDefault();
+                panel.focus();
+                return;
+            }
+            const first = items[0];
+            const last = items[items.length - 1];
+            const active = document.activeElement;
+            if (!panel.contains(active)) {
+                e.preventDefault();
+                (e.shiftKey ? last : first).focus();
+            } else if (active === panel && e.shiftKey) {
+                e.preventDefault();
+                last.focus();
+            } else if (e.shiftKey && active === first) {
+                e.preventDefault();
+                last.focus();
+            } else if (!e.shiftKey && active === last) {
+                e.preventDefault();
+                first.focus();
+            }
+        };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
     }, [open]);
@@ -79,13 +149,16 @@ export const NotificationBell: React.FC = () => {
     // The in-app notification list works everywhere; only the push-subscribe UI
     // (in Settings) depends on Push API support — so always render the bell.
     return (
-        <div ref={ref} className="relative">
+        <div ref={ref} className="app-notifications relative">
             <Button
                 variant="secondary"
                 size="icon"
                 onClick={handleOpen}
                 aria-label={t('title')}
-                className="relative"
+                aria-expanded={open}
+                aria-controls={panelId}
+                aria-haspopup="dialog"
+                className="app-rail-control relative"
             >
                 <Bell className="h-4 w-4" />
                 {unreadCount > 0 && (
@@ -95,8 +168,20 @@ export const NotificationBell: React.FC = () => {
                 )}
             </Button>
 
-            {open && (
-                <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-card border border-border bg-card shadow-surface-hover">
+            {open && createPortal(
+                <div
+                    ref={panelRef}
+                    id={panelId}
+                    role="dialog"
+                    aria-modal="false"
+                    aria-label={t('title')}
+                    tabIndex={-1}
+                    className="app-notifications-panel fixed z-50 w-80 rounded-card border border-border bg-card shadow-surface-hover focus:outline-none"
+                    style={{
+                        '--app-notifications-top': `${panelPosition.top}px`,
+                        '--app-notifications-end': `${panelPosition.end}px`,
+                    } as React.CSSProperties}
+                >
                     {/* Header */}
                     <div className="flex items-center justify-between border-b border-border px-4 py-3">
                         <span className="text-caption font-semibold text-foreground">{t('title')}</span>
@@ -104,7 +189,7 @@ export const NotificationBell: React.FC = () => {
                             <button
                                 type="button"
                                 onClick={() => void markAllAsRead()}
-                                className="flex items-center gap-1 text-micro text-primary hover:text-primary/80"
+                                className="inline-flex min-h-11 items-center gap-1 text-micro text-primary hover:text-primary/80"
                             >
                                 <CheckCheck className="h-3.5 w-3.5" />
                                 {t('markAll')}
@@ -126,7 +211,7 @@ export const NotificationBell: React.FC = () => {
                                     type="button"
                                     onClick={() => handleMarkAsRead(n)}
                                     className={cn(
-                                        'flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2',
+                                        'flex min-h-11 w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2',
                                         !n.is_read && 'bg-primary-soft/30'
                                     )}
                                 >
@@ -154,12 +239,13 @@ export const NotificationBell: React.FC = () => {
                         <Link
                             to="/settings"
                             onClick={() => setOpen(false)}
-                            className="block text-center text-micro text-primary hover:text-primary/80"
+                            className="flex min-h-11 items-center justify-center text-center text-micro text-primary hover:text-primary/80"
                         >
                             {t('manage')}
                         </Link>
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
         </div>
     );

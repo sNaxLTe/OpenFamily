@@ -171,6 +171,11 @@
     "chartRecurring": "Регулярные",
     "chartOneOff": "Разовые",
     "chartIncome": "Доходы",
+    "stackType": "По типу",
+    "stackCategory": "По категории",
+    "otherCategories": "Другие категории",
+    "uncategorized": "Без категории",
+    "legendTitle": "Категории за год",
     "recurring": {
       "title": "Регулярные {{year}}",
       "seriesCount_one": "{{count}} активная серия",

@@ -92,22 +92,27 @@ export const buildMonthPrefill = (year: number, month: number): ReportPrefill | 
 
 /**
  * Category drill-down: custom range = the whole viewed year, split by
- * category, filtered to that one category, expenses. The category name is
- * kept whole (commas included) as a single array entry.
+ * category, filtered to that one category, expenses. Every raw name is kept
+ * whole as a single array entry: commas, leading/trailing whitespace, blank
+ * legacy values and NFC/NFD variants must survive the round trip unchanged.
  */
-export const buildCategoryPrefill = (year: number, category: string): ReportPrefill | null => {
+export const buildCategoriesPrefill = (year: number, categories: readonly string[]): ReportPrefill | null => {
     const bounds = yearBounds(year);
-    const name = category.trim();
-    if (!bounds || !name) return null;
+    const names = [...new Set(categories)];
+    if (!bounds || names.length === 0) return null;
     return {
         preset: 'custom',
         startDate: bounds.start,
         endDate: bounds.end,
         type: 'expenses',
         split: 'category',
-        categories: [name],
+        categories: names,
     };
 };
+
+/** Single-category convenience wrapper kept for the existing annual limits. */
+export const buildCategoryPrefill = (year: number, category: string): ReportPrefill | null =>
+    buildCategoriesPrefill(year, [category]);
 
 /** Append exact category names to a report request, commas included. */
 export const appendExactCategoryParams = (

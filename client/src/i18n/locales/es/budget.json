@@ -159,6 +159,11 @@
     "chartRecurring": "Recurrente",
     "chartOneOff": "Puntual",
     "chartIncome": "Ingresos",
+    "stackType": "Por tipo",
+    "stackCategory": "Por categoría",
+    "otherCategories": "Otras categorías",
+    "uncategorized": "Sin categoría",
+    "legendTitle": "Categorías del año",
     "recurring": {
       "title": "Recurrentes {{year}}",
       "seriesCount_one": "{{count}} serie activa",

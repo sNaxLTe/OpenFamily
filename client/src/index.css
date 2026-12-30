@@ -190,6 +190,14 @@
   .surface-panel {
     @apply rounded-card border border-border bg-surface;
   }
+
+  /* Portaled to body so backdrop-filter on the header cannot become its
+     containing block. Landscape overrides these portrait coordinates. */
+  .app-notifications-panel {
+    inset-block-start: var(--app-notifications-top, 4.5rem);
+    inset-inline-end: var(--app-notifications-end, 1rem);
+    max-inline-size: calc(100vw - 1rem);
+  }
 }
 
 @layer utilities {
@@ -205,6 +213,191 @@
   .pb-safe {
     padding-bottom: env(safe-area-inset-bottom);
   }
+}
+
+/* Phone landscape: the chrome moves to mirrored side rails instead of
+   consuming two horizontal bands. Native flex rails keep every icon and label
+   upright and let the slots scroll without a transformed scroll container. */
+.app-landscape-title {
+  display: none;
+}
+
+:root[data-screen-orientation^='landscape'] {
+  --app-header-rail: 4rem;
+  --app-nav-rail: 5.5rem;
+  --app-rail-start: calc(var(--app-header-rail) + env(safe-area-inset-left, 0px));
+  --app-rail-end: calc(var(--app-nav-rail) + env(safe-area-inset-right, 0px));
+}
+
+:root[data-screen-orientation='landscape-270'] {
+  --app-rail-start: calc(var(--app-nav-rail) + env(safe-area-inset-left, 0px));
+  --app-rail-end: calc(var(--app-header-rail) + env(safe-area-inset-right, 0px));
+}
+
+:root[data-screen-orientation^='landscape'] .app-content {
+  padding-inline-start: var(--app-rail-start);
+  padding-inline-end: var(--app-rail-end);
+}
+
+:root[data-screen-orientation^='landscape'] .app-header {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inset-inline-end: auto;
+  inline-size: var(--app-rail-start);
+  block-size: auto;
+  max-block-size: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-block-end-width: 0;
+  border-inline-end-width: 1px;
+  padding-inline-start: env(safe-area-inset-left, 0px);
+}
+
+:root[data-screen-orientation^='landscape'] .app-header-inner {
+  inline-size: 100%;
+  max-inline-size: none;
+  block-size: auto;
+  min-block-size: 100%;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding-inline: 0.5rem;
+  padding-block: calc(0.75rem + env(safe-area-inset-top, 0px)) calc(0.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+:root[data-screen-orientation^='landscape'] .app-header-title {
+  display: none;
+}
+
+:root[data-screen-orientation^='landscape'] .app-header-actions {
+  inline-size: 100%;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+:root[data-screen-orientation^='landscape'] .app-header-actions .app-rail-control {
+  inline-size: 2.75rem;
+  min-inline-size: 2.75rem;
+  block-size: 2.75rem;
+  min-block-size: 2.75rem;
+}
+
+:root[data-screen-orientation^='landscape'] .app-header-actions .app-rail-control:active,
+:root[data-screen-orientation^='landscape'] .app-nav-link:active {
+  opacity: 0.75;
+}
+
+:root[data-screen-orientation^='landscape'] .app-main {
+  padding-block-start: calc(1rem + env(safe-area-inset-top, 0px));
+  padding-block-end: calc(1rem + env(safe-area-inset-bottom, 0px));
+}
+
+:root[data-screen-orientation^='landscape'] .app-landscape-title {
+  display: block;
+}
+
+:root[data-screen-orientation^='landscape'] .app-bottom-nav {
+  inset-block: 0;
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+  inline-size: var(--app-rail-end);
+  padding-block: 0;
+  padding-inline-end: env(safe-area-inset-right, 0px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-inline-start-width: 1px;
+}
+
+:root[data-screen-orientation^='landscape'] .app-nav-list {
+  display: flex;
+  inline-size: 100%;
+  block-size: auto;
+  min-block-size: 100%;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding-inline: 0.5rem;
+  padding-block: calc(0.5rem + env(safe-area-inset-top, 0px)) calc(0.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+:root[data-screen-orientation^='landscape'] .app-nav-link {
+  inline-size: 100%;
+  min-inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  flex: none;
+  padding-inline: 0.25rem;
+  padding-block: 0.5rem;
+}
+
+:root[data-screen-orientation^='landscape'] .app-nav-label {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+:root[data-screen-orientation^='landscape'] .app-fab {
+  inset-inline-end: calc(var(--app-rail-end) + 1rem);
+  inset-block-end: calc(1rem + env(safe-area-inset-bottom, 0px));
+}
+
+:root[data-screen-orientation^='landscape'] .app-quick-actions {
+  inset-inline-start: auto;
+  inset-inline-end: calc(var(--app-rail-end) + 1rem);
+  inset-block-end: calc(5rem + env(safe-area-inset-bottom, 0px));
+  inline-size: min(20rem, calc(100vw - var(--app-rail-start) - var(--app-rail-end) - 2rem));
+  max-block-size: calc(100vh - 6rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-block-size: calc(100dvh - 6rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+:root[data-screen-orientation^='landscape'] .app-toast-viewport {
+  inset-inline-start: calc(var(--app-rail-start) + 1rem);
+  inset-inline-end: calc(var(--app-rail-end) + 1rem);
+  inset-block-end: calc(5rem + env(safe-area-inset-bottom, 0px));
+  inline-size: auto;
+  max-inline-size: none;
+}
+
+:root[data-screen-orientation^='landscape'] .app-notifications-panel {
+  position: fixed;
+  inset-inline-start: calc(var(--app-rail-start) + 0.5rem);
+  inset-inline-end: calc(var(--app-rail-end) + 0.5rem);
+  inset-block-start: calc(0.5rem + env(safe-area-inset-top, 0px));
+  inset-block-end: auto;
+  inline-size: auto;
+  max-inline-size: none;
+  max-block-size: calc(100vh - 1rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  max-block-size: calc(100dvh - 1rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  margin: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+:root[data-screen-orientation^='landscape'] :focus {
+  scroll-margin-block-start: 1rem;
+  scroll-margin-block-end: 1rem;
+}
+
+:root[data-screen-orientation='landscape-270'] .app-header {
+  inset-inline-start: auto;
+  inset-inline-end: 0;
+  inline-size: var(--app-rail-end);
+  padding-inline-start: 0;
+  padding-inline-end: env(safe-area-inset-right, 0px);
+  border-inline-start-width: 1px;
+  border-inline-end-width: 0;
+}
+
+:root[data-screen-orientation='landscape-270'] .app-bottom-nav {
+  inset-inline-start: 0;
+  inset-inline-end: auto;
+  inline-size: var(--app-rail-start);
+  padding-inline-start: env(safe-area-inset-left, 0px);
+  padding-inline-end: 0;
+  border-inline-start-width: 0;
+  border-inline-end-width: 1px;
 }
 
 @media (prefers-reduced-motion: reduce) {

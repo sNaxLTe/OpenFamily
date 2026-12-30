@@ -2271,15 +2271,15 @@ const parseListParam = (value: unknown): string[] => {
         .filter(Boolean);
 };
 
-// Lot T3: repeated singular `category` params are exact values, so a category
-// whose name contains a comma survives the drill-down. The legacy plural
-// `categories=A,B` syntax above remains unchanged for older clients.
+// Lot T3: repeated singular `category` params are exact raw values, so commas,
+// whitespace and Unicode normalization variants survive the drill-down. The
+// legacy plural `categories=A,B` syntax above remains unchanged for old clients.
+// An absent param means no filter; a present empty param exactly matches a
+// legacy empty category instead of silently widening the report to all rows.
 const parseExactListParam = (value: unknown): string[] => {
     if (value === undefined) return [];
     const raw = Array.isArray(value) ? value : [value];
-    return raw
-        .map((item) => String(item).trim())
-        .filter(Boolean);
+    return raw.map((item) => String(item));
 };
 
 const round2 = (value: number): number => Math.round(value * 100) / 100;

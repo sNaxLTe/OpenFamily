@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { format } from 'date-fns';
 import {
@@ -14,12 +14,22 @@ import { formatCurrency } from '../../lib/utils';
 import { dateLocale, intlLocale } from '../../i18n/format';
 import { useWebSocketUpdates } from '../../hooks/useWebSocketUpdates';
 import ChartCard from '../../components/app/ChartCard';
+import ChartErrorBoundary from '../../components/app/ChartErrorBoundary';
 import { useToast } from '../../components/ui';
 import { CategorySelect, Field, Sheet } from './budgetParts';
 import ForecastCard from './ForecastCard';
 import { yearDelta } from '../../lib/budgetHero';
-import { buildCategoryPrefill, buildMonthPrefill, type ReportPrefill } from '../../lib/reportPrefill';
+import { buildCategoriesPrefill, buildCategoryPrefill, buildMonthPrefill, type ReportPrefill } from '../../lib/reportPrefill';
 import { deleteWithUndo } from '../../lib/undoDelete';
+import {
+    buildCategoryColorMap,
+    buildMonthlyCategorySeries,
+    getOtherCategoryColor,
+    type BudgetCategoryShare,
+} from '../../lib/budgetCategoryColors';
+import { useCategories } from '../../hooks/useCategories';
+import { useTheme } from '../../contexts/ThemeContext';
+import { useAuth } from '../../contexts/AuthContext';
 
 // Annual view of the classic Budget tab (feature 1): year recap, 12-month
 // chart with the recurring / one-off split, the annual recurring block
@@ -83,6 +93,27 @@ const toNumber = (v: unknown): number => {
     return 0;
 };
 
+type AnnualStackMode = 'type' | 'category';
+
+const annualStackKey = (userId: string): string => `openfamily.budgetAnnualStack.${userId}`;
+
+const readAnnualStackMode = (userId: string | undefined): AnnualStackMode => {
+    if (!userId) return 'type';
+    try {
+        // Deliberately no fallback to the old unscoped key: this mode has not
+        // been released, and a shared-device account must not inherit another
+        // account's choice. Invalid/missing values keep the legacy type chart.
+        return localStorage.getItem(annualStackKey(userId)) === 'category' ? 'category' : 'type';
+    } catch {
+        return 'type';
+    }
+};
+
+const writeAnnualStackMode = (userId: string | undefined, mode: AnnualStackMode): void => {
+    if (!userId) return;
+    try { localStorage.setItem(annualStackKey(userId), mode); } catch { /* non-fatal */ }
+};
+
 interface Props {
     year: number;
     currency: string;
@@ -95,12 +126,17 @@ interface Props {
 const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLabel, onDrillDown }) => {
     const { t } = useTranslation(['budget', 'common']);
     const { showToast } = useToast();
+    const { categories: familyCategories } = useCategories();
+    const { actualTheme } = useTheme();
+    const { user } = useAuth();
+    const userId = user?.id;
     const [annual, setAnnual] = useState<AnnualStats | null>(null);
     const [monthly, setMonthly] = useState<MonthlyStat[]>([]);
     const [schedule, setSchedule] = useState<ScheduleOccurrence[]>([]);
     const [yearEntries, setYearEntries] = useState<YearEntry[]>([]);
     const [annualLimits, setAnnualLimits] = useState<AnnualLimit[]>([]);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState('');
 
     const [filterCategory, setFilterCategory] = useState('');
     const [filterType, setFilterType] = useState<'all' | 'expense' | 'income'>('all');
@@ -112,16 +148,24 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
     // Feature 11: the projection card is only mounted while this toggle is on,
     // so /api/budget/forecast is never requested while it is closed.
     const [showForecast, setShowForecast] = useState(false);
+    const [stackMode, setStackMode] = useState<AnnualStackMode>(() => readAnnualStackMode(userId));
+    useEffect(() => { setStackMode(readAnnualStackMode(userId)); }, [userId]);
 
     const yearStart = `${year}-01-01`;
     const yearEnd = `${year}-12-31`;
 
-    // Guard against setState after unmount: the view unmounts as soon as the
-    // user flips back to the month view while a load is in flight.
+    // Guard against setState after unmount and against out-of-order responses:
+    // a slow 2025 load must never overwrite a newer 2026 view (or a WS refresh).
     const aliveRef = useRef(true);
-    useEffect(() => () => { aliveRef.current = false; }, []);
+    const loadCounter = useRef(0);
+    useEffect(() => () => {
+        aliveRef.current = false;
+        loadCounter.current += 1;
+    }, []);
 
     const load = useCallback(async () => {
+        const loadId = ++loadCounter.current;
+        const isCurrent = () => aliveRef.current && loadId === loadCounter.current;
         try {
             const [annualRes, monthlyRes, scheduleRes, entriesRes, limitsRes] = await Promise.all([
                 api.get<{ success: boolean; data: AnnualStats }>(`/api/budget/statistics/annual?year=${year}`),
@@ -134,7 +178,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                 ),
                 api.get<{ success: boolean; data: AnnualLimit[] }>(`/api/budget/limits/annual?year=${year}`),
             ]);
-            if (!aliveRef.current) return;
+            if (!isCurrent()) return;
             if (annualRes.success) setAnnual(annualRes.data);
             if (monthlyRes.success) setMonthly(monthlyRes.data);
             if (scheduleRes.success) {
@@ -146,14 +190,29 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
             if (limitsRes.success) {
                 setAnnualLimits(limitsRes.data.map((l) => ({ ...l, monthly_limit: toNumber(l.monthly_limit) })));
             }
+            setLoadError('');
         } catch (err) {
             console.error('Annual budget load error', err);
+            if (isCurrent()) setLoadError(t('budget:errors.load'));
         } finally {
-            if (aliveRef.current) setLoading(false);
+            if (isCurrent()) setLoading(false);
         }
-    }, [year, yearStart, yearEnd]);
+    }, [year, yearStart, yearEnd, t]);
 
-    useEffect(() => { aliveRef.current = true; setLoading(true); void load(); }, [load]);
+    useLayoutEffect(() => {
+        aliveRef.current = true;
+        setLoading(true);
+        // A year prop change invalidates every dataset synchronously. If the
+        // new year fails, no total or drill-down from the previous year remains.
+        setAnnual(null);
+        setMonthly([]);
+        setSchedule([]);
+        setYearEntries([]);
+        setAnnualLimits([]);
+        setSheetLimit(false);
+        setLoadError('');
+        void load();
+    }, [load]);
     useWebSocketUpdates('budget', () => { void load(); });
 
     const cur = (v: number) => formatCurrency(v, currency);
@@ -172,6 +231,39 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
         oneOff: Math.max(m.totalExpenses - (m.recurringExpenses ?? 0), 0),
     })), [monthly, year]);
 
+    // Optional category split: the five largest annual expense categories and
+    // one explicit "Other" share. The legacy recurring/one-off mode stays the
+    // default; the choice is local to this account/device.
+    const categorySeries = useMemo(
+        () => buildMonthlyCategorySeries(yearEntries, schedule, year),
+        [yearEntries, schedule, year]
+    );
+    const categoryChartData = useMemo(() => categorySeries.rows.map((row) => ({
+        ...row,
+        month: monthShort(row.monthIndex),
+    })), [categorySeries, year]);
+    const categoryColorMap = useMemo(() => {
+        const names = categorySeries.shares.flatMap((share) => share.categories);
+        return buildCategoryColorMap(
+            [...familyCategories.budget, ...names],
+            familyCategories.budget,
+            actualTheme === 'dark'
+        );
+    }, [categorySeries, familyCategories.budget, actualTheme]);
+    const activeChartData = stackMode === 'category' ? categoryChartData : chartData;
+    const hasChartData = stackMode === 'category'
+        ? categorySeries.rows.some((row) => row.income !== 0 || row.totalExpenses !== 0)
+        : chartData.some((m) => m.income !== 0 || m.recurring !== 0 || m.oneOff !== 0);
+    const annualChartIncome = useMemo(
+        () => categorySeries.rows.reduce((sum, row) => sum + row.income, 0),
+        [categorySeries]
+    );
+
+    const changeStackMode = (mode: AnnualStackMode) => {
+        setStackMode(mode);
+        writeAnnualStackMode(userId, mode);
+    };
+
     // T3 drill-down: build the Explorer prefill for a month / a category of the
     // viewed year and hand it to the parent (which switches to the Explorer tab).
     const drillMonth = (month: number) => {
@@ -181,6 +273,17 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
     const drillCategory = (category: string) => {
         const prefill = buildCategoryPrefill(year, category);
         if (prefill) onDrillDown(prefill);
+    };
+    const drillCategoryShare = (share: BudgetCategoryShare) => {
+        const prefill = buildCategoriesPrefill(year, share.categories);
+        if (prefill) onDrillDown(prefill);
+    };
+    const categoryShareLabel = (share: BudgetCategoryShare): string => {
+        if (share.isOther) return t('budget:annual.otherCategories');
+        const raw = share.categories[0];
+        // A whitespace-only legacy value is still a real stored category. Give
+        // it a visible accessible label without changing the raw filter value.
+        return raw.trim().length > 0 ? categoryLabel(raw) : t('budget:annual.uncategorized');
     };
 
     // Recurring annual block (feature 2, read-only).
@@ -297,6 +400,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
     }
 
     const hasData = annual !== null && (annual.totalIncome !== 0 || annual.totalExpenses !== 0);
+    const dataUnavailable = Boolean(loadError && annual === null);
     // E2: "vs N-1" is the hero of the annual view; hidden when N-1 has no data.
     const vsPrev = yearDelta(annual);
 
@@ -314,7 +418,13 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
     return (
         <div className="pt-4 [&>*]:mb-3 [&>*]:break-inside-avoid xl:columns-2 xl:gap-6">
 
-            {!hasData && (
+            {loadError && (
+                <p role="alert" className="rounded-card border border-destructive/30 bg-destructive/10 px-4 py-3 text-caption text-destructive">
+                    {loadError}
+                </p>
+            )}
+
+            {!hasData && !loadError && (
                 <p className="rounded-card border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
                     {t('budget:annual.noData', { year })}
                 </p>
@@ -358,9 +468,11 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                 subtitle={`${year}`}
                 action={(
                     <button
+                        type="button"
                         onClick={() => setShowForecast((v) => !v)}
                         aria-pressed={showForecast}
-                        className={`flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                        disabled={dataUnavailable}
+                        className={`flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                             showForecast
                                 ? 'border-primary bg-primary/10 text-primary'
                                 : 'border-border text-muted-foreground hover:text-foreground'
@@ -371,28 +483,102 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                     </button>
                 )}
             >
-                {chartData.some((m) => m.income !== 0 || m.recurring !== 0 || m.oneOff !== 0) ? (
+                <div className="mb-3 flex w-fit rounded-full border border-border p-0.5">
+                    {(['type', 'category'] as const).map((mode) => (
+                        <button
+                            key={mode}
+                            type="button"
+                            onClick={() => changeStackMode(mode)}
+                            aria-pressed={stackMode === mode}
+                            className={`min-h-11 whitespace-nowrap rounded-full border px-3 text-xs transition-colors ${
+                                stackMode === mode
+                                    ? 'border-primary bg-primary/10 font-semibold text-primary'
+                                    : 'border-transparent font-medium text-muted-foreground hover:text-foreground'
+                            }`}
+                        >
+                            {t(mode === 'type' ? 'budget:annual.stackType' : 'budget:annual.stackCategory')}
+                        </button>
+                    ))}
+                </div>
+                {hasChartData ? (
                     <>
-                        <ResponsiveContainer width="100%" height={260}>
-                            <BarChart
-                                data={chartData}
-                                onClick={(state: any) => {
-                                    // Pointer convenience: tapping a bar drills into that
-                                    // month. The chip buttons below are the keyboard/touch
-                                    // equivalent (the SVG bars themselves cannot take focus).
-                                    const mi = state?.activePayload?.[0]?.payload?.monthIndex;
-                                    if (typeof mi === 'number') drillMonth(mi);
-                                }}
-                            >
-                                <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                                <YAxis tick={{ fontSize: 11 }} width={40} />
-                                <Tooltip formatter={(v: number) => cur(v)} />
-                                <Legend wrapperStyle={{ fontSize: 12 }} />
-                                <Bar dataKey="income" name={t('budget:annual.chartIncome')} fill="#10b981" radius={[4, 4, 0, 0]} />
-                                <Bar dataKey="recurring" name={t('budget:annual.chartRecurring')} stackId="expenses" fill="#ef4444" />
-                                <Bar dataKey="oneOff" name={t('budget:annual.chartOneOff')} stackId="expenses" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                            </BarChart>
-                        </ResponsiveContainer>
+                        <ChartErrorBoundary key={stackMode}>
+                            <ResponsiveContainer width="100%" height={260}>
+                                <BarChart
+                                    data={activeChartData}
+                                    onClick={(state: any) => {
+                                        // Pointer convenience: tapping a bar drills into that
+                                        // month. The select below is the keyboard/touch
+                                        // equivalent (the SVG bars themselves cannot take focus).
+                                        const mi = state?.activePayload?.[0]?.payload?.monthIndex;
+                                        if (typeof mi === 'number') drillMonth(mi);
+                                    }}
+                                >
+                                    <XAxis dataKey="month" tick={{ fontSize: 11 }} />
+                                    <YAxis tick={{ fontSize: 11 }} width={40} />
+                                    <Tooltip formatter={(v: number) => cur(v)} />
+                                    {stackMode === 'type' && <Legend wrapperStyle={{ fontSize: 12 }} />}
+                                    <Bar dataKey="income" name={t('budget:annual.chartIncome')} fill="#10b981" radius={[4, 4, 0, 0]} />
+                                    {stackMode === 'type' ? (
+                                        <>
+                                            <Bar dataKey="recurring" name={t('budget:annual.chartRecurring')} stackId="expenses" fill="#ef4444" />
+                                            <Bar dataKey="oneOff" name={t('budget:annual.chartOneOff')} stackId="expenses" fill="#f59e0b" radius={[4, 4, 0, 0]} />
+                                        </>
+                                    ) : categorySeries.shares.map((share, index) => (
+                                        <Bar
+                                            key={share.key}
+                                            dataKey={share.key}
+                                            name={categoryShareLabel(share)}
+                                            stackId="expenses"
+                                            fill={share.isOther
+                                                ? getOtherCategoryColor(actualTheme === 'dark')
+                                                : categoryColorMap.get(share.categories[0]) ?? getOtherCategoryColor(actualTheme === 'dark')}
+                                            radius={index === categorySeries.shares.length - 1 ? [4, 4, 0, 0] : undefined}
+                                        />
+                                    ))}
+                                </BarChart>
+                            </ResponsiveContainer>
+                        </ChartErrorBoundary>
+
+                        {stackMode === 'category' && (
+                            <div className="mt-3">
+                                <p className="text-xs font-medium text-muted-foreground">
+                                    {t('budget:annual.legendTitle')}
+                                </p>
+                                <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
+                                    <div className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-xs">
+                                        <span className="h-3 w-3 shrink-0 rounded-sm bg-[#10b981]" aria-hidden="true" />
+                                        <span className="min-w-0 flex-1 truncate">{t('budget:annual.chartIncome')}</span>
+                                        <span className="shrink-0 font-medium tabular-nums">{cur(annualChartIncome)}</span>
+                                    </div>
+                                    {categorySeries.shares.map((share) => {
+                                        const label = categoryShareLabel(share);
+                                        const color = share.isOther
+                                            ? getOtherCategoryColor(actualTheme === 'dark')
+                                            : categoryColorMap.get(share.categories[0]) ?? getOtherCategoryColor(actualTheme === 'dark');
+                                        return (
+                                            <button
+                                                key={share.key}
+                                                type="button"
+                                                onClick={() => drillCategoryShare(share)}
+                                                title={t('budget:annual.drilldown.exploreCategory', { category: label })}
+                                                aria-label={t('budget:annual.drilldown.exploreCategory', { category: label })}
+                                                className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-left text-xs transition-colors hover:bg-surface-2"
+                                            >
+                                                <span
+                                                    className="h-3 w-3 shrink-0 rounded-sm border border-black/10"
+                                                    style={{ backgroundColor: color }}
+                                                    aria-hidden="true"
+                                                />
+                                                <span className="min-w-0 flex-1 truncate">{label}</span>
+                                                <span className="shrink-0 font-medium tabular-nums">{cur(share.total)}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+
                         {/* T3: bars are the pointer path; ONE select is the
                             keyboard/touch alternative. Twelve simultaneous
                             buttons would compete for attention, so the months
@@ -417,17 +603,18 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                             </select>
                         </div>
                     </>
-                ) : (
+                ) : !loadError ? (
                     <p className="py-8 text-center text-sm text-muted-foreground">{t('budget:annual.noData', { year })}</p>
-                )}
+                ) : null}
             </ChartCard>
 
             {/* ── Projection card (feature 11, read-only) ─────────────────── */}
-            {showForecast && (
+            {showForecast && !dataUnavailable && (
                 <ForecastCard year={year} currency={currency} monthly={monthly} />
             )}
 
             {/* ── Recurring annual block (feature 2, read-only) ───────────── */}
+            {!dataUnavailable && (
             <section>
                 <div className="mb-2 mt-4 flex flex-wrap items-center gap-2">
                     <div className="flex items-center gap-2">
@@ -541,8 +728,10 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                     )}
                 </div>
             </section>
+            )}
 
             {/* ── Annual limits (feature 4) ───────────────────────────────── */}
+            {!dataUnavailable && (
             <ChartCard
                 title={t('budget:annual.limits.title')}
                 subtitle={t('budget:annual.limits.subtitle')}
@@ -613,6 +802,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                     </div>
                 )}
             </ChartCard>
+            )}
 
             {/* Sheet : plafond annuel */}
             <Sheet

@@ -393,7 +393,7 @@ const Recurrences: React.FC = () => {
                             <tr>
                                 <th
                                     scope="col"
-                                    className="sticky left-0 top-0 z-40 min-w-32 border-b border-r border-border bg-card px-3 py-3 text-caption font-semibold text-foreground"
+                                    className="sticky left-0 top-0 z-40 min-w-24 border-b border-r border-border bg-card px-3 py-3 text-caption font-semibold text-foreground"
                                 >
                                     {t('recurrences:daysHeader')}
                                 </th>
@@ -401,10 +401,10 @@ const Recurrences: React.FC = () => {
                                     <th
                                         key={task.id}
                                         scope="col"
-                                        className="sticky top-0 z-30 min-w-40 max-w-44 border-b border-r border-border bg-card px-3 py-3 align-top"
+                                        className="sticky top-0 z-30 min-w-24 max-w-28 border-b border-r border-border bg-card px-2 py-2 align-top"
                                         data-recurrence-task={task.id}
                                     >
-                                        <div className="w-36 max-w-full">
+                                        <div className="w-24 max-w-full">
                                             <p className="truncate text-caption font-semibold text-foreground" title={task.title}>{task.title}</p>
                                             {task.assigned_to_members && task.assigned_to_members.length > 0 && (
                                                 <span className="mt-1.5 flex flex-wrap gap-1">
@@ -433,7 +433,7 @@ const Recurrences: React.FC = () => {
                                         <th
                                             scope="row"
                                             className={cn(
-                                                'sticky left-0 z-20 min-w-32 border-b border-r border-border px-3 py-2 text-left font-normal',
+                                                'sticky left-0 z-20 min-w-24 border-b border-r border-border px-3 py-2 text-left font-normal',
                                                 isToday ? 'bg-primary-soft/60' : 'bg-card',
                                             )}
                                         >

@@ -80,7 +80,7 @@ export const AppToastProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                     </ToastPrimitive.Root>
                 ))}
 
-                <ToastPrimitive.Viewport className="fixed bottom-20 right-4 z-[100] flex w-[360px] max-w-[calc(100vw-2rem)] flex-col gap-2 outline-none" />
+                <ToastPrimitive.Viewport className="app-toast-viewport fixed bottom-20 right-4 z-[100] flex w-[360px] max-w-[calc(100vw-2rem)] flex-col gap-2 outline-none" />
             </ToastPrimitive.Provider>
         </ToastContext.Provider>
     );

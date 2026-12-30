@@ -76,6 +76,8 @@
   },
   "generator": {
     "generate": "Generar",
+    "fillWeek": "Completar la semana",
+    "saveSettings": "Guardar los ajustes",
     "settings": "Ajustes",
     "dialogTitle": "Generar la semana",
     "dialogDescription": "Semana del {{start}} al {{end}}. Con los mismos ajustes y recetas, el resultado siempre es el mismo.",

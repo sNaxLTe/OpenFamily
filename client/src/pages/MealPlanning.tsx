@@ -87,6 +87,7 @@ const MealPlanning: React.FC = () => {
     const [recipeQuery, setRecipeQuery] = useState('');
     const [loading, setLoading] = useState(true);
     const [dialogOpen, setDialogOpen] = useState(false);
+    const [detailDialogOpen, setDetailDialogOpen] = useState(false);
     const [editingMeal, setEditingMeal] = useState<MealPlan | null>(null);
     const [selectedDate, setSelectedDate] = useState<Date | null>(null);
     const [selectedMealType, setSelectedMealType] = useState<string>('');
@@ -119,11 +120,14 @@ const MealPlanning: React.FC = () => {
     const [generatorSettings, setGeneratorSettings] = useState<MealGeneratorSettings>(defaultMealGeneratorSettings);
     const [generatorDraft, setGeneratorDraft] = useState<MealGeneratorSettings>(defaultMealGeneratorSettings);
     const [generatorDialogOpen, setGeneratorDialogOpen] = useState(false);
-    const [generatorMode, setGeneratorMode] = useState<'generate' | 'settings'>('generate');
     const [generating, setGenerating] = useState(false);
     const [generatorError, setGeneratorError] = useState('');
     const [viewingRecipeId, setViewingRecipeId] = useState<string | null>(null);
     const viewingRecipe = recipes.find((recipe) => recipe.id === viewingRecipeId) ?? null;
+    const openRecipeDetail = (recipeId: string) => {
+        setViewingRecipeId(recipeId);
+        setDetailDialogOpen(true);
+    };
 
     const [formData, setFormData] = useState({
         meal_type: 'Déjeuner',
@@ -530,9 +534,8 @@ const MealPlanning: React.FC = () => {
         types: [...settings.types],
     });
 
-    const openGeneratorDialog = (mode: 'generate' | 'settings') => {
+    const openGeneratorDialog = () => {
         setGeneratorDraft(copyGeneratorSettings(generatorSettings));
-        setGeneratorMode(mode);
         setGeneratorError('');
         setGeneratorDialogOpen(true);
     };
@@ -554,15 +557,19 @@ const MealPlanning: React.FC = () => {
         setGeneratorError('');
     };
 
-    const handleGeneratorSubmit = async () => {
+    const saveGeneratorSettingsOnly = () => {
         if (generatorDraft.types.length === 0) {
             setGeneratorError(t('meals:generator.noTypes'));
             return;
         }
-        if (generatorMode === 'settings') {
-            persistGeneratorSettings(generatorDraft);
-            setGeneratorDialogOpen(false);
-            showToast({ title: t('meals:generator.settingsSaved') });
+        persistGeneratorSettings(generatorDraft);
+        setGeneratorDialogOpen(false);
+        showToast({ title: t('meals:generator.settingsSaved') });
+    };
+
+    const handleGeneratorSubmit = async () => {
+        if (generatorDraft.types.length === 0) {
+            setGeneratorError(t('meals:generator.noTypes'));
             return;
         }
 
@@ -684,13 +691,9 @@ const MealPlanning: React.FC = () => {
                     >
                         <ChevronRight className="w-4 h-4" />
                     </Button>
-                    <Button size="sm" onClick={() => openGeneratorDialog('generate')}>
+                    <Button size="sm" onClick={openGeneratorDialog}>
                         <UtensilsCrossed className="w-4 h-4 mr-2" />
-                        {t('meals:generator.generate')}
-                    </Button>
-                    <Button size="sm" variant="secondary" onClick={() => openGeneratorDialog('settings')}>
-                        <Settings2 className="w-4 h-4 mr-2" />
-                        {t('meals:generator.settings')}
+                        {t('meals:generator.fillWeek')}
                     </Button>
                     <Button size="sm" onClick={openShoppingDialog}>
                         <ShoppingCart className="w-4 h-4 mr-2" />
@@ -759,7 +762,7 @@ const MealPlanning: React.FC = () => {
                                                                 aria-label={`${t('recipes:card.view')} — ${viewedRecipe.name}`}
                                                                 onClick={(e) => {
                                                                     e.stopPropagation();
-                                                                    setViewingRecipeId(viewedRecipe.id);
+                                                                    openRecipeDetail(viewedRecipe.id);
                                                                 }}
                                                                 onKeyDown={(e) => e.stopPropagation()}
                                                                 className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-input hover:bg-card/70"
@@ -850,7 +853,7 @@ const MealPlanning: React.FC = () => {
                                                                     title={`${t('recipes:card.view')} — ${viewedRecipe.name}`}
                                                                     onClick={(e) => {
                                                                         e.stopPropagation();
-                                                                        setViewingRecipeId(viewedRecipe.id);
+                                                                        openRecipeDetail(viewedRecipe.id);
                                                                     }}
                                                                     onKeyDown={(e) => e.stopPropagation()}
                                                                     className="flex h-11 w-11 items-center justify-center rounded-input hover:bg-card/70"
@@ -898,7 +901,8 @@ const MealPlanning: React.FC = () => {
             {/* Dialog */}
             <Dialog
                 open={dialogOpen}
-                dismissible={!viewingRecipe}
+                dismissible={false}
+                closeOnPop={!detailDialogOpen}
                 onOpenChange={setDialogOpen}
                 title={editingMeal ? t('meals:dialog.editTitle') : t('meals:dialog.addTitle')}
                 description={
@@ -961,7 +965,7 @@ const MealPlanning: React.FC = () => {
                                 variant="secondary"
                                 size="sm"
                                 className="mt-2"
-                                onClick={() => setViewingRecipeId(formData.recipe_id)}
+                                onClick={() => openRecipeDetail(formData.recipe_id)}
                             >
                                 <Eye className="h-4 w-4 mr-2" />
                                 {t('recipes:card.view')}
@@ -992,11 +996,12 @@ const MealPlanning: React.FC = () => {
                 </form>
             </Dialog>
 
-            {/* W1/W2: stacked above the meal editor without touching formData. */}
+            {/* W1/W2: independent open state keeps the detail mounted during
+                its history pop, so closing it cannot cascade into the editor. */}
             <RecipeDetailDialog
                 recipe={viewingRecipe}
-                open={Boolean(viewingRecipe)}
-                onOpenChange={(open) => { if (!open) setViewingRecipeId(null); }}
+                open={detailDialogOpen}
+                onOpenChange={setDetailDialogOpen}
             />
 
             {/* Add ingredients to shopping list dialog */}
@@ -1073,11 +1078,11 @@ const MealPlanning: React.FC = () => {
             <Dialog
                 open={generatorDialogOpen}
                 onOpenChange={(open) => { if (!open && !generating) setGeneratorDialogOpen(false); }}
-                title={generatorMode === 'generate' ? t('meals:generator.dialogTitle') : t('meals:generator.settings')}
-                description={generatorMode === 'generate' ? t('meals:generator.dialogDescription', {
+                title={t('meals:generator.dialogTitle')}
+                description={t('meals:generator.dialogDescription', {
                     start: format(weekStart, 'dd MMM', { locale: dateLocale() }),
                     end: format(weekEnd, 'dd MMM yyyy', { locale: dateLocale() }),
-                }) : undefined}
+                })}
                 dismissible={false}
             >
                 <form
@@ -1159,7 +1164,7 @@ const MealPlanning: React.FC = () => {
                         </div>
                     )}
 
-                    <div className="flex justify-end gap-3 pt-2">
+                    <div className="flex flex-wrap justify-end gap-2 pt-2">
                         <Button
                             type="button"
                             variant="secondary"
@@ -1169,17 +1174,23 @@ const MealPlanning: React.FC = () => {
                         >
                             {t('common:actions.cancel')}
                         </Button>
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={generating}
+                            onClick={saveGeneratorSettingsOnly}
+                        >
+                            <Settings2 className="w-4 h-4 mr-2" />
+                            {t('meals:generator.saveSettings')}
+                        </Button>
                         <Button type="submit" size="sm" disabled={generating}>
                             {generating ? (
                                 <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                            ) : generatorMode === 'settings' ? (
-                                <Check className="w-4 h-4 mr-2" />
                             ) : (
                                 <UtensilsCrossed className="w-4 h-4 mr-2" />
                             )}
-                            {generatorMode === 'settings'
-                                ? t('common:actions.save')
-                                : t('meals:generator.submit')}
+                            {t('meals:generator.submit')}
                         </Button>
                     </div>
                 </form>

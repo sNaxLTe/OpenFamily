@@ -223,6 +223,8 @@ const Tasks: React.FC = () => {
     const [postponing, setPostponing] = useState(false);
     const [estimatedMinutesError, setEstimatedMinutesError] = useState('');
     const [error, setError] = useState('');
+    const tasksLoadCounter = useRef(0);
+    const statsLoadCounter = useRef(0);
 
     // Form state
     const [formData, setFormData] = useState({
@@ -250,6 +252,10 @@ const Tasks: React.FC = () => {
         loadTasks();
         loadFamilyMembers();
         loadStats();
+        return () => {
+            tasksLoadCounter.current += 1;
+            statsLoadCounter.current += 1;
+        };
     }, []);
     useWebSocketUpdates('tasks', () => { void loadTasks(); void loadStats(); });
 
@@ -288,16 +294,18 @@ const Tasks: React.FC = () => {
     }, [searchParams, setSearchParams, tasks]);
 
     const loadTasks = async () => {
+        const loadId = ++tasksLoadCounter.current;
+        const isCurrent = () => loadId === tasksLoadCounter.current;
         try {
             const response = await api.get<{ success: boolean; data: Task[] }>('/api/tasks');
-            if (response.success) {
+            if (response.success && isCurrent()) {
                 setTasks(response.data);
             }
         } catch (error) {
             console.error('Failed to load tasks:', error);
-            setError(error instanceof Error ? error.message : t('tasks:errors.loadTasks'));
+            if (isCurrent()) setError(error instanceof Error ? error.message : t('tasks:errors.loadTasks'));
         } finally {
-            setLoading(false);
+            if (isCurrent()) setLoading(false);
         }
     };
 
@@ -314,14 +322,16 @@ const Tasks: React.FC = () => {
     };
 
     const loadStats = async () => {
+        const loadId = ++statsLoadCounter.current;
+        const isCurrent = () => loadId === statsLoadCounter.current;
         try {
             const response = await api.get<{ success: boolean; data: TaskStats }>('/api/tasks/statistics');
-            if (response.success) {
+            if (response.success && isCurrent()) {
                 setStats(response.data);
             }
         } catch (error) {
             console.error('Failed to load stats:', error);
-            setError(error instanceof Error ? error.message : t('tasks:errors.loadStats'));
+            if (isCurrent()) setError(error instanceof Error ? error.message : t('tasks:errors.loadStats'));
         }
     };
 
@@ -484,10 +494,9 @@ const Tasks: React.FC = () => {
 
     const handleDelete = async (task: Task) => {
         // T2: undo is restricted to a simple pending one-off without points,
-        // approval/completion history or dedicated reminder. More complex
-        // tasks keep confirm(): re-creating them through public POST+PUT would
-        // be a new completion transition, could award points twice and would
-        // change the task_id used by reward history and reminder dedup.
+        // approval/completion history or custom recurrence. Custom dedicated
+        // reminders keep confirm(): their idempotence log cascades on delete.
+        // The default day-J 08:00 reminder is recap-covered and safe to restore.
         if (!canUndoTaskDeletion(task)) {
             if (!confirm(t('tasks:confirmDelete'))) return;
             try {
@@ -502,13 +511,13 @@ const Tasks: React.FC = () => {
 
         try {
             await deleteWithUndo({
-                remove: async () => {
-                    await api.delete(`/api/tasks/${task.id}`);
-                    await Promise.all([loadTasks(), loadStats()]);
-                },
-                // Simple tasks have no completion/reward/reminder history to
-                // reapply: one POST restores all their editable fields and
-                // never fires the completion transition.
+                // Only the DELETE gates the undo toast. Refreshes are independent:
+                // a failed GET must never turn a confirmed deletion into an error
+                // or suppress the restore action.
+                remove: () => api.delete(`/api/tasks/${task.id}`),
+                // One POST restores every editable field, including the
+                // recap-covered default reminder, without firing a completion
+                // transition or a dedicated reminder push.
                 restore: () => api.post('/api/tasks', {
                     title: task.title,
                     description: task.description || '',
@@ -522,8 +531,8 @@ const Tasks: React.FC = () => {
                     category: task.category || '',
                     assigned_to: task.assigned_to || [],
                     points: 0,
-                    reminder_offset_days: null,
-                    reminder_time: null,
+                    reminder_offset_days: task.reminder_offset_days ?? null,
+                    reminder_time: task.reminder_time ?? null,
                     reminder_overdue: false,
                 }),
                 title: t('tasks:deletedWithUndo', { title: task.title }),
@@ -537,6 +546,9 @@ const Tasks: React.FC = () => {
                     void loadStats();
                 },
             });
+            setTasks((current) => current.filter((item) => item.id !== task.id));
+            void loadTasks();
+            void loadStats();
         } catch (error) {
             console.error('Failed to delete task:', error);
             setError(friendlyApiError(error, t, 'tasks:errors.deleteTask'));
@@ -669,8 +681,9 @@ const Tasks: React.FC = () => {
         );
     }
 
+    // Block-end space lets the last row's actions scroll clear of the global FAB/nav.
     return (
-        <div className="mx-auto max-w-6xl space-y-4 2xl:max-w-[1600px]">
+        <div className="mx-auto max-w-6xl space-y-4 [padding-block-end:5rem] 2xl:max-w-[1600px]">
             {error ? (
                 <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
                     {error}
@@ -936,7 +949,12 @@ const Tasks: React.FC = () => {
                                                     )}
                                                     {task.due_date && (
                                                         <Badge variant="default" className="!min-h-[18px] !px-2 !py-0 tabular-nums">
-                                                            {t('tasks:due', { date: format(parseISO(task.due_date), 'dd MMM yyyy', { locale: dateLocale() }) })}
+                                                            <span className="sr-only">
+                                                                {t('tasks:due', { date: format(parseISO(task.due_date), 'dd MMM yyyy', { locale: dateLocale() }) })}
+                                                            </span>
+                                                            <time aria-hidden="true" dateTime={task.due_date.slice(0, 10)}>
+                                                                {format(parseISO(task.due_date), 'dd MMM yyyy', { locale: dateLocale() })}
+                                                            </time>
                                                         </Badge>
                                                     )}
                                                 {/* H2: l'étiquette de l'assigné prend sa couleur

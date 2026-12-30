@@ -159,6 +159,11 @@
     "chartRecurring": "Wiederkehrend",
     "chartOneOff": "Einmalig",
     "chartIncome": "Einnahmen",
+    "stackType": "Nach Typ",
+    "stackCategory": "Nach Kategorie",
+    "otherCategories": "Andere Kategorien",
+    "uncategorized": "Ohne Kategorie",
+    "legendTitle": "Kategorien des Jahres",
     "recurring": {
       "title": "Wiederkehrend {{year}}",
       "seriesCount_one": "{{count}} aktive Serie",

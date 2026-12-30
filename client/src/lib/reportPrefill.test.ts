@@ -4,6 +4,7 @@ import {
     yearBounds,
     buildMonthPrefill,
     buildCategoryPrefill,
+    buildCategoriesPrefill,
     appendExactCategoryParams,
 } from './reportPrefill';
 
@@ -96,17 +97,41 @@ describe('buildCategoryPrefill', () => {
         expect(p?.categories).toHaveLength(1);
     });
 
-    it('returns null for an empty or blank category', () => {
-        expect(buildCategoryPrefill(2026, '')).toBeNull();
-        expect(buildCategoryPrefill(2026, '   ')).toBeNull();
+    it('preserves empty and whitespace-only legacy values exactly', () => {
+        expect(buildCategoryPrefill(2026, '')?.categories).toEqual(['']);
+        expect(buildCategoryPrefill(2026, '   ')?.categories).toEqual(['   ']);
+        expect(buildCategoryPrefill(2026, ' Courses')?.categories).toEqual([' Courses']);
+    });
+});
+
+describe('buildCategoriesPrefill', () => {
+    it('keeps every raw category in the Other group as an exact filter entry', () => {
+        expect(buildCategoriesPrefill(2026, ['C', 'D', 'C', '  '])).toEqual({
+            preset: 'custom',
+            startDate: '2026-01-01',
+            endDate: '2026-12-31',
+            type: 'expenses',
+            split: 'category',
+            categories: ['C', 'D', '  '],
+        });
+    });
+
+    it('keeps NFC and NFD variants distinct and returns null only for no input', () => {
+        const nfc = 'Santé';
+        const nfd = 'Sante\u0301';
+        expect(buildCategoriesPrefill(2026, [nfc, nfd])?.categories).toEqual([nfc, nfd]);
+        expect(buildCategoriesPrefill(2026, [])).toBeNull();
     });
 });
 
 describe('appendExactCategoryParams', () => {
-    it('uses repeated singular params and never comma-joins names', () => {
+    it('uses repeated singular params without comma-joining or normalizing names', () => {
         const params = new URLSearchParams();
-        appendExactCategoryParams(params, ['Food, Drinks', 'Alimentation']);
-        expect(params.getAll('category')).toEqual(['Food, Drinks', 'Alimentation']);
+        const nfc = 'Santé';
+        const nfd = 'Sante\u0301';
+        const categories = ['Food, Drinks', 'Alimentation', ' Courses', ' ', '', nfc, nfd];
+        appendExactCategoryParams(params, categories);
+        expect(params.getAll('category')).toEqual(categories);
         expect(params.has('categories')).toBe(false);
     });
 });

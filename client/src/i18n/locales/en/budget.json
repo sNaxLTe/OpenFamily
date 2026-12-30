@@ -159,6 +159,11 @@
     "chartRecurring": "Recurring",
     "chartOneOff": "One-off",
     "chartIncome": "Income",
+    "stackType": "By type",
+    "stackCategory": "By category",
+    "otherCategories": "Other categories",
+    "uncategorized": "Uncategorized",
+    "legendTitle": "Annual categories",
     "recurring": {
       "title": "Recurring {{year}}",
       "seriesCount_one": "{{count}} active series",

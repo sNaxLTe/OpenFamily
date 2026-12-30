@@ -5,24 +5,31 @@ export interface TaskUndoSnapshot {
     frequency?: string;
     completed_at?: string | null;
     reminder_offset_days?: number | null;
+    reminder_time?: string | null;
     reminder_overdue?: boolean;
     recurrence_custom_value?: number | null;
     recurrence_custom_unit?: string | null;
 }
 
 /**
- * T2 keeps undo only for a genuinely simple task: pending, one-off, without
- * points/approval/completion history and without a dedicated reminder.
+ * T2 keeps undo for a genuinely simple task: pending, one-off, without
+ * points/approval/completion history or custom recurrence.
  *
- * More complex tasks keep their confirmation. Re-creating a completed or
- * points chore through the public POST+PUT routes would be a NEW completion
- * transition (and could award points twice); a new id would also break the
- * reminder dedup keyed by task_id. Those are cascade/history deletions, not
- * simple ones, and must not use the client-side undo path.
+ * Custom dedicated reminders keep their confirmation: deleting the task
+ * cascades their idempotence log, so re-creating one could send a second push.
+ * The default day-J 08:00 reminder is different: it is covered by the morning
+ * recap, whose claim is keyed by member/day and survives the task deletion.
+ * Restoring that default configuration therefore cannot duplicate a dedicated
+ * reminder. Completed/points chores still must not use POST+PUT restore: it
+ * would be a NEW completion transition and could award points twice.
  */
 export function canUndoTaskDeletion(task: TaskUndoSnapshot): boolean {
     const oneOff = !task.frequency || task.frequency === 'Une fois';
-    const noReminder = (task.reminder_offset_days ?? null) === null && !task.reminder_overdue;
+    const reminderOffset = task.reminder_offset_days ?? null;
+    const reminderIsUndoSafe = !task.reminder_overdue && (
+        reminderOffset === null
+        || (reminderOffset === 0 && (task.reminder_time ?? '08:00') === '08:00')
+    );
     const noCustomRecurrence = (task.recurrence_custom_value ?? null) === null
         && (task.recurrence_custom_unit ?? null) === null;
     return !task.is_completed
@@ -31,5 +38,5 @@ export function canUndoTaskDeletion(task: TaskUndoSnapshot): boolean {
         && !task.completed_at
         && oneOff
         && noCustomRecurrence
-        && noReminder;
+        && reminderIsUndoSafe;
 }

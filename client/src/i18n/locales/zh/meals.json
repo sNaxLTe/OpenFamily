@@ -76,6 +76,8 @@
   },
   "generator": {
     "generate": "生成",
+    "fillWeek": "填充本周餐食",
+    "saveSettings": "保存设置",
     "settings": "设置",
     "dialogTitle": "生成每周餐食",
     "dialogDescription": "{{start}} 至 {{end}}。设置和食谱相同，结果始终相同。",

@@ -204,6 +204,49 @@ describe('GET /api/budget/report — presets and splits', () => {
         expect(multiple.body.data.rows.map((row: any) => row.key).sort()).toEqual(['Food', 'Food, Drinks']);
     });
 
+    it('keeps whitespace, empty and NFC/NFD category filters byte-exact', async () => {
+        const nfc = 'Santé';
+        const nfd = 'Sante\u0301';
+        await addEntry({ category: ' Courses', amount: 40, date: '2026-01-15', is_expense: true });
+        await addEntry({ category: 'Courses', amount: 7, date: '2026-01-16', is_expense: true });
+        await addEntry({ category: ' ', amount: 9, date: '2026-01-17', is_expense: true });
+        await addEntry({ category: nfc, amount: 11, date: '2026-01-18', is_expense: true });
+        await addEntry({ category: nfd, amount: 13, date: '2026-01-19', is_expense: true });
+        await query(
+            `INSERT INTO budget_entries (user_id, category, amount, date, is_expense)
+             VALUES ($1, '', 5, '2026-01-20', true)`,
+            [parent.user.id]
+        );
+
+        const reportFor = (categories: string[]) => {
+            const params = new URLSearchParams({
+                range_preset: 'this_year', as_of: '2026-06-15', split: 'category',
+            });
+            for (const category of categories) params.append('category', category);
+            return get(`/api/budget/report?${params.toString()}`);
+        };
+
+        const leading = await reportFor([' Courses']);
+        expect(leading.status).toBe(200);
+        expect(leading.body.data.params.categories).toEqual([' Courses']);
+        expect(leading.body.data.summary).toMatchObject({ total: 40, count: 1 });
+        expect(leading.body.data.rows.map((row: any) => row.key)).toEqual([' Courses']);
+
+        const plain = await reportFor(['Courses']);
+        expect(plain.body.data.summary).toMatchObject({ total: 7, count: 1 });
+        const blank = await reportFor([' ']);
+        expect(blank.body.data.params.categories).toEqual([' ']);
+        expect(blank.body.data.summary).toMatchObject({ total: 9, count: 1 });
+        const empty = await reportFor(['']);
+        expect(empty.body.data.params.categories).toEqual(['']);
+        expect(empty.body.data.summary).toMatchObject({ total: 5, count: 1 });
+
+        const unicode = await reportFor([nfc, nfd]);
+        expect(unicode.body.data.params.categories).toEqual([nfc, nfd]);
+        expect(unicode.body.data.summary).toMatchObject({ total: 24, count: 2 });
+        expect(new Set(unicode.body.data.rows.map((row: any) => row.key))).toEqual(new Set([nfc, nfd]));
+    });
+
     it('equivalence with the annual view: this_year expenses split=month sums to the annual total', async () => {
         await seed();
         const report = await get('/api/budget/report?range_preset=this_year&as_of=2026-06-15&split=month');

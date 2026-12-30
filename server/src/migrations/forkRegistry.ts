@@ -62,4 +62,21 @@ export const forkMigrations: readonly Migration[] = [
              CHECK (school_zone IN ('A', 'B', 'C'))`,
         ],
     },
+    {
+        // Page Récurrentes: one real-day journal entry per task and family
+        // calendar day. user_id records WHO checked the task; family scoping
+        // comes through task_id → tasks.user_id. No occurrence is materialized.
+        id: 'snax/0004-task-completions',
+        statements: [
+            `CREATE TABLE IF NOT EXISTS task_completions (
+                task_id UUID NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                completed_date DATE NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                CONSTRAINT task_completions_task_date_unique UNIQUE (task_id, completed_date)
+            )`,
+            `CREATE INDEX IF NOT EXISTS idx_task_completions_task_date
+             ON task_completions(task_id, completed_date)`,
+        ],
+    },
 ];

@@ -1,6 +1,29 @@
 import { formatDateOnly, parseDateOnly } from './budgetRecurrence';
 import type { QueryFn } from '../db';
 
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A real, strict YYYY-MM-DD calendar day (no timestamp or trailing input). */
+export const parseIsoDay = (value: unknown): Date | null => {
+    if (typeof value !== 'string' || !ISO_DAY.test(value)) return null;
+    return parseDateOnly(value);
+};
+
+/** Inclusive ISO day range; null for malformed, impossible, or inverted input. */
+export const parseIsoDayRange = (
+    from: unknown,
+    to: unknown,
+): { start: Date; end: Date; days: number } | null => {
+    const start = parseIsoDay(from);
+    const end = parseIsoDay(to);
+    if (!start || !end || start.getTime() > end.getTime()) return null;
+    return {
+        start,
+        end,
+        days: Math.round((end.getTime() - start.getTime()) / 86400000) + 1,
+    };
+};
+
 // Auto-gestion des tâches récurrentes (post-version n°2, étendu en chantier C) :
 // à la complétion, l'échéance avance au cycle suivant selon l'ancre choisie —
 // 'calendar' (NULL, défaut) ou 'completion'. Au démarrage du cycle suivant
@@ -62,6 +85,23 @@ export const customFrequencyFromRow = (
     return { value: custom.value, unit: custom.unit };
 };
 
+export interface TaskRecurrenceRow {
+    due_date?: unknown;
+    frequency?: unknown;
+    recurrence_custom_value?: unknown;
+    recurrence_custom_unit?: unknown;
+}
+
+/**
+ * The single server-side validity rule for the Récurrentes grid. Undated rows
+ * are valid recurring tasks (and therefore belong in recurringTaskIds); only
+ * occurrence expansion additionally requires a usable due_date.
+ */
+export const isValidRecurringTaskRow = (row: TaskRecurrenceRow | null | undefined): boolean => {
+    if (!row || !isRecurringTaskFrequency(row.frequency)) return false;
+    return row.frequency !== 'Personnalisé' || customFrequencyFromRow(row) !== null;
+};
+
 /**
  * Validation des champs custom envoyés par le client :
  * - les deux vides/null → { ok: true, custom: null } (les colonnes passent à NULL) ;
@@ -118,28 +158,102 @@ const addMonthsClamped = (date: Date, months: number): Date => {
     return new Date(Date.UTC(year, month, Math.min(date.getUTCDate(), daysInMonth)));
 };
 
+/** One frequency step in either direction, sharing all day/month arithmetic. */
+const stepTaskDueDate = (
+    due: Date,
+    frequency: string,
+    custom: TaskCustomFrequency | null | undefined,
+    direction: 1 | -1,
+): Date => {
+    switch (frequency) {
+        case 'Quotidien': return addDays(due, direction);
+        case 'Hebdomadaire': return addDays(due, 7 * direction);
+        case 'Mensuel': return addMonthsClamped(due, direction);
+        case 'Trimestriel': return addMonthsClamped(due, 3 * direction);
+        case 'Quadrimestriel': return addMonthsClamped(due, 4 * direction);
+        case 'Semestriel': return addMonthsClamped(due, 6 * direction);
+        case 'Annuel': return addMonthsClamped(due, 12 * direction);
+        case 'Personnalisé':
+            // Défense anti-garbage : sans intervalle valide, aucun déplacement.
+            if (!isValidCustomFrequency(custom)) return due;
+            return custom.unit === 'days'
+                ? addDays(due, custom.value * direction)
+                : addMonthsClamped(due, custom.value * direction);
+        default: return due;
+    }
+};
+
 /** Un pas de période de la fréquence, avec clamp de fin de mois. */
 export const advanceTaskDueDate = (
     due: Date,
     frequency: string,
     custom?: TaskCustomFrequency | null,
-): Date => {
-    switch (frequency) {
-        case 'Quotidien': return addDays(due, 1);
-        case 'Hebdomadaire': return addDays(due, 7);
-        case 'Mensuel': return addMonthsClamped(due, 1);
-        case 'Trimestriel': return addMonthsClamped(due, 3);
-        case 'Quadrimestriel': return addMonthsClamped(due, 4);
-        case 'Semestriel': return addMonthsClamped(due, 6);
-        case 'Annuel': return addMonthsClamped(due, 12);
-        case 'Personnalisé':
-            // Défense anti-garbage : sans intervalle valide, aucun avancement.
-            if (!isValidCustomFrequency(custom)) return due;
-            return custom.unit === 'days'
-                ? addDays(due, custom.value)
-                : addMonthsClamped(due, custom.value);
-        default: return due;
+): Date => stepTaskDueDate(due, frequency, custom, 1);
+
+/** The inverse step used only by the theoretical past-grid projection. */
+export const rewindTaskDueDate = (
+    due: Date,
+    frequency: string,
+    custom?: TaskCustomFrequency | null,
+): Date => stepTaskDueDate(due, frequency, custom, -1);
+
+const MAX_TASK_OCCURRENCE_STEPS = 100000;
+
+/**
+ * Expands a valid recurring row over an inclusive past/future ISO day range.
+ * Invalid, one-shot, invalid-Personnalisé and undated rows safely return [].
+ *
+ * IMPORTANT — THEORETICAL DISPLAY PROJECTION, NOT EXACT RECONCILIATION.
+ * The current due_date is the anchor. Future dates use advanceTaskDueDate;
+ * past dates are rewound with the same arithmetic. The exact past is not
+ * recoverable: completion anchoring, manual due-date edits, missed occurrences
+ * and iterative month-clamp drift cannot be reconstructed. The real-day
+ * task_completions journal, not this projection, records what actually happened.
+ * Nothing before the journal's deployment is backfilled.
+ *
+ * Both directions have a hard step guard and verify that time actually moves,
+ * so corrupt rows cannot trap the event loop. Returned dates are sorted and
+ * de-duplicated; the API's separate 366-day request limit is not imposed here.
+ */
+export const expandTaskOccurrences = (
+    row: TaskRecurrenceRow | null | undefined,
+    from: unknown,
+    to: unknown,
+): string[] => {
+    const range = parseIsoDayRange(from, to);
+    if (!range || !row || !isValidRecurringTaskRow(row)) return [];
+    const due = parseDateOnly(row.due_date);
+    if (!due) return [];
+
+    const frequency = String(row.frequency);
+    const custom = customFrequencyFromRow(row);
+    const found = new Set<number>();
+    const collect = (candidate: Date): void => {
+        const time = candidate.getTime();
+        if (time >= range.start.getTime() && time <= range.end.getTime()) found.add(time);
+    };
+
+    // Theoretical past: walk backwards from the current anchor.
+    let cursor = new Date(due.getTime());
+    for (let guard = 0; guard < MAX_TASK_OCCURRENCE_STEPS && cursor.getTime() >= range.start.getTime(); guard += 1) {
+        collect(cursor);
+        const previous = rewindTaskDueDate(cursor, frequency, custom);
+        if (!Number.isFinite(previous.getTime()) || previous.getTime() >= cursor.getTime()) break;
+        cursor = previous;
     }
+
+    // Future (and the anchor itself): preserve the existing iterative clamp.
+    cursor = new Date(due.getTime());
+    for (let guard = 0; guard < MAX_TASK_OCCURRENCE_STEPS && cursor.getTime() <= range.end.getTime(); guard += 1) {
+        collect(cursor);
+        const next = advanceTaskDueDate(cursor, frequency, custom);
+        if (!Number.isFinite(next.getTime()) || next.getTime() <= cursor.getTime()) break;
+        cursor = next;
+    }
+
+    return [...found]
+        .sort((a, b) => a - b)
+        .map((time) => formatDateOnly(new Date(time)));
 };
 
 const dateOfToday = (): Date => parseDateOnly(formatDateOnly(new Date())) as Date;

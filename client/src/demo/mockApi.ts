@@ -112,6 +112,26 @@ const naiveNow = () => {
     return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
 };
 
+// Demo-only real-day completion log. The static demo does not attempt to
+// reproduce the server's theoretical recurrence projection.
+const saveDemoCompletion = (taskId: string, date: string, completed: boolean): Json | null => {
+    const rows = store.taskCompletions as Json[];
+    const index = rows.findIndex((row) => row.task_id === taskId && row.completed_date === date);
+    if (!completed) {
+        if (index >= 0) rows.splice(index, 1);
+        return null;
+    }
+    const row = {
+        task_id: taskId,
+        user_id: 'demo-user',
+        completed_date: date,
+        created_at: index >= 0 ? rows[index].created_at : new Date().toISOString(),
+    };
+    if (index >= 0) rows[index] = row;
+    else rows.unshift(row);
+    return row;
+};
+
 const rewardTx = () => store.rewardTransactions as Json[];
 
 // One 'earn' transaction per assigned member, like the server.
@@ -419,6 +439,32 @@ async function route(method: string, path: string, q: Record<string, string>, bo
     // ── Tasks ─────────────────────────────────────────────────────────────────
     if (path === '/api/tasks' && method === 'GET') return ok(store.tasks);
     if (path === '/api/tasks' && method === 'POST') return ok(create('tasks', { is_completed: false, points: 0, pending_approval: false, ...body }));
+    if (path === '/api/tasks/completions' && method === 'GET') {
+        const from = q.from || naiveNow().slice(0, 10);
+        const to = q.to || from;
+        const recurring = (store.tasks as Json[]).filter(
+            (task) => typeof task.frequency === 'string' && task.frequency !== 'Une fois'
+        );
+        const occurrences: Json[] = [];
+        for (const task of recurring) {
+            const due = typeof task.due_date === 'string' ? task.due_date.slice(0, 10) : '';
+            // Static demo: current due day only, not the server's full projection.
+            if (due && due >= from && due <= to) occurrences.push({ task_id: task.id, due_date: due });
+        }
+        const completions = (store.taskCompletions as Json[]).filter(
+            (row) => String(row.completed_date).slice(0, 10) >= from && String(row.completed_date).slice(0, 10) <= to
+        );
+        return ok({
+            from,
+            to,
+            timezone: typeof store.user.timezone === 'string'
+                ? store.user.timezone
+                : Intl.DateTimeFormat().resolvedOptions().timeZone,
+            recurringTaskIds: recurring.map((task) => String(task.id)),
+            completions,
+            occurrences,
+        });
+    }
     if (path === '/api/tasks/statistics') return ok(taskStats());
 
     // ── Lists (module Listes, fonctionnalité 15) ─────────────────────────────
@@ -517,6 +563,17 @@ async function route(method: string, path: string, q: Record<string, string>, bo
         return ok({ moved: true });
     }
 
+    if (seg[1] === 'tasks' && seg[3] === 'completions'
+        && ((seg.length === 4 && method === 'POST') || (seg.length === 5 && method === 'DELETE'))) {
+        const task = (store.tasks as Json[]).find((x) => x.id === seg[2]);
+        if (!task || typeof task.frequency !== 'string' || task.frequency === 'Une fois') return ok(null);
+        const date = method === 'POST' ? String(body.date || '') : seg[4];
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date >= naiveNow().slice(0, 10)) return ok(null);
+        if (method === 'POST') return ok(saveDemoCompletion(seg[2], date, true));
+        saveDemoCompletion(seg[2], date, false);
+        return ok({});
+    }
+
     // Parent approval of a child-completed chore (the demo account is a parent).
     if (seg[1] === 'tasks' && seg.length === 4 && (seg[3] === 'approve' || seg[3] === 'reject') && method === 'POST') {
         const task = (store.tasks as Json[]).find((x) => x.id === seg[2]);
@@ -525,6 +582,7 @@ async function route(method: string, path: string, q: Record<string, string>, bo
             if (task.pending_approval && num(task.points) > 0) awardTaskPoints(task);
             return ok(update('tasks', seg[2], { pending_approval: false }));
         }
+        saveDemoCompletion(seg[2], naiveNow().slice(0, 10), false);
         return ok(update('tasks', seg[2], { pending_approval: false, is_completed: false, completed_at: undefined }));
     }
     if (seg[1] === 'tasks' && seg.length === 3) {
@@ -548,9 +606,17 @@ async function route(method: string, path: string, q: Record<string, string>, bo
                 updated.pending_approval = false;
                 updated.completed_at = undefined;
             }
+            if (updated && typeof body.is_completed === 'boolean'
+                && typeof updated.frequency === 'string' && updated.frequency !== 'Une fois') {
+                saveDemoCompletion(seg[2], naiveNow().slice(0, 10), body.is_completed);
+            }
             return ok(updated);
         }
-        if (method === 'DELETE') { remove('tasks', seg[2]); return ok({}); }
+        if (method === 'DELETE') {
+            remove('tasks', seg[2]);
+            store.taskCompletions = (store.taskCompletions as Json[]).filter((row) => row.task_id !== seg[2]);
+            return ok({});
+        }
     }
 
     // ── Rewards ─────────────────────────────────────────────────────────────────

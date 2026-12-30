@@ -4,6 +4,7 @@
     "myDay": "Мой день",
     "shopping": "Покупки",
     "tasks": "Задачи",
+    "recurrences": "Повторяющиеся",
     "rewards": "Карманные деньги",
     "calendar": "События",
     "planning": "Расписание",
@@ -22,6 +23,7 @@
     "myDay": "Мой день",
     "calendar": "Календарь",
     "tasks": "Задачи",
+    "recurrences": "Повторы",
     "shopping": "Покупки",
     "more": "Ещё",
     "lists": "Списки"

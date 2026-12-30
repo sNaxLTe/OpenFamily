@@ -8,6 +8,7 @@ import { OPENFAMILY_VERSION } from '../version';
 import { cleanContent, cleanImage, cleanLink } from '../lib/postFields';
 import { cleanImageUrl } from '../lib/recipeImage';
 import { isLanguageCode } from '../lib/languages';
+import { parseIsoDay } from '../lib/taskRecurrence';
 
 const PORTABLE_FORMAT = 'openfamily-portable';
 const PORTABLE_VERSION = '2.0';
@@ -266,6 +267,7 @@ router.get('/export', requireParent, async (req: AuthRequest, res) => {
             accountRefs,
             familyMembers,
             tasks,
+            taskCompletions,
             recipes,
             mealPlans,
             budgetEntries,
@@ -306,6 +308,16 @@ router.get('/export', requireParent, async (req: AuthRequest, res) => {
             ),
             query('SELECT * FROM family_members WHERE user_id = $1', [userId]),
             query('SELECT * FROM tasks WHERE user_id = $1', [userId]),
+            query(
+                `SELECT c.task_id, c.user_id,
+                        to_char(c.completed_date, 'YYYY-MM-DD') AS completed_date,
+                        c.created_at
+                 FROM task_completions c
+                 JOIN tasks t ON t.id = c.task_id
+                 WHERE t.user_id = $1
+                 ORDER BY c.completed_date, c.task_id, c.created_at`,
+                [userId]
+            ),
             query('SELECT * FROM recipes WHERE user_id = $1', [userId]),
             query('SELECT * FROM meal_plans WHERE user_id = $1', [userId]),
             query('SELECT * FROM budget_entries WHERE user_id = $1', [userId]),
@@ -376,6 +388,7 @@ router.get('/export', requireParent, async (req: AuthRequest, res) => {
             account_refs: accountRefs.rows,
             family_members: familyMembers.rows,
             tasks: tasks.rows,
+            task_completions: taskCompletions.rows,
             recipes: recipes.rows,
             meal_plans: mealPlans.rows,
             budget_entries: budgetEntries.rows,
@@ -701,6 +714,47 @@ router.post('/import', requireParent, importBodyParser, async (req: AuthRequest,
         counts.family_post_seen = count;
     };
 
+    // task_completions.user_id is the ACCOUNT THAT CHECKED THE BOX, not the
+    // family owner. The generic importRows() would wrongly rekey it to the
+    // target owner, so this child table uses the same account map as posts.
+    const importTaskCompletions = async (accountMap: Map<string, string>) => {
+        const rows = Array.isArray(importData.task_completions)
+            ? importData.task_completions
+            : [];
+        let count = 0;
+
+        for (const raw of rows) {
+            const row = asRecord(raw);
+            if (!row) continue;
+            const taskId = sourceId(row.task_id);
+            const originalActor = sourceId(row.user_id);
+            const targetActor = originalActor ? accountMap.get(originalActor) : undefined;
+            // Use the route's own strict calendar-day validation: unlike the
+            // legacy portable helper, it also rejects year 0000 and 0001-0099
+            // instead of letting PostgreSQL abort the whole import.
+            if (!taskId || !UUID.test(taskId) || !targetActor || !parseIsoDay(row.completed_date)) continue;
+
+            const createdAt = typeof row.created_at === 'string' && !Number.isNaN(Date.parse(row.created_at))
+                ? row.created_at
+                : null;
+            const result = await client.query(
+                `INSERT INTO task_completions (task_id, user_id, completed_date, created_at)
+                 SELECT $1::uuid, $2::uuid, $3::date, COALESCE($4::timestamptz, now())
+                 WHERE EXISTS (
+                     SELECT 1 FROM tasks WHERE id = $1::uuid AND user_id = $5
+                 )
+                   AND EXISTS (
+                     SELECT 1 FROM users
+                     WHERE id = $2::uuid AND (id = $5 OR family_owner_id = $5)
+                   )
+                 ON CONFLICT (task_id, completed_date) DO NOTHING`,
+                [taskId, targetActor, row.completed_date, createdAt, userId]
+            );
+            count += result.rowCount ?? 0;
+        }
+        counts.task_completions = count;
+    };
+
     try {
         await client.query('BEGIN');
 
@@ -734,6 +788,7 @@ router.post('/import', requireParent, importBodyParser, async (req: AuthRequest,
             return row;
         });
         const taskIds = await loadOwnedIds(client, 'tasks', userId);
+        await importTaskCompletions(accountMap);
 
         await importRows('budget_entries', importData.budget_entries, (row) => {
             const assignedTo = sourceId(row.assigned_to);

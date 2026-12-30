@@ -1,0 +1,27 @@
+{
+  "title": "Tarefas recorrentes",
+  "views": { "week": "Semana", "month": "Mês" },
+  "viewLabel": "Período visível",
+  "previous": "Período anterior",
+  "next": "Período seguinte",
+  "summary": {
+    "recurring_one": "{{count}} tarefa recorrente",
+    "recurring_other": "{{count}} tarefas recorrentes",
+    "done_one": "{{count}} feita hoje",
+    "done_other": "{{count}} feitas hoje"
+  },
+  "daysHeader": "Dia",
+  "gridLabel": "Grelha de acompanhamento de tarefas recorrentes",
+  "cell": { "checked": "feita", "unchecked": "por fazer", "future": "próxima" },
+  "empty": {
+    "title": "Não há tarefas recorrentes",
+    "body": "As tarefas recorrentes aparecerão aqui como um registo de pontos. Crie-as ou edite-as na página Tarefas.",
+    "action": "Abrir Tarefas"
+  },
+  "errors": {
+    "load": "Não foi possível carregar as tarefas recorrentes.",
+    "toggle": "Não foi possível alterar a caixa. A visualização foi restaurada."
+  },
+  "retry": "Tentar novamente",
+  "projectionNote": "As caixas marcadas são o histórico guardado; os outros dias previstos são uma projeção teórica. O histórico começa com a implementação desta função."
+}

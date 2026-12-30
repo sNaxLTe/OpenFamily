@@ -1,0 +1,27 @@
+{
+  "title": "Wiederkehrende Aufgaben",
+  "views": { "week": "Woche", "month": "Monat" },
+  "viewLabel": "Sichtbarer Zeitraum",
+  "previous": "Vorheriger Zeitraum",
+  "next": "Nächster Zeitraum",
+  "summary": {
+    "recurring_one": "{{count}} wiederkehrende Aufgabe",
+    "recurring_other": "{{count}} wiederkehrende Aufgaben",
+    "done_one": "{{count}} heute erledigt",
+    "done_other": "{{count}} heute erledigt"
+  },
+  "daysHeader": "Tag",
+  "gridLabel": "Übersicht wiederkehrender Aufgaben",
+  "cell": { "checked": "erledigt", "unchecked": "offen", "future": "bevorstehend" },
+  "empty": {
+    "title": "Keine wiederkehrenden Aufgaben",
+    "body": "Wiederkehrende Aufgaben erscheinen hier als Bullet-Journal-Raster. Erstelle oder bearbeite sie auf der Seite Aufgaben.",
+    "action": "Aufgaben öffnen"
+  },
+  "errors": {
+    "load": "Wiederkehrende Aufgaben konnten nicht geladen werden.",
+    "toggle": "Das Kästchen konnte nicht geändert werden. Die Anzeige wurde wiederhergestellt."
+  },
+  "retry": "Erneut versuchen",
+  "projectionNote": "Angehakte Kästchen sind gespeicherter Verlauf; andere fällige Tage sind eine theoretische Projektion. Der Verlauf beginnt mit der Bereitstellung dieser Funktion."
+}

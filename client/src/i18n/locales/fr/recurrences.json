@@ -1,0 +1,27 @@
+{
+  "title": "Récurrentes",
+  "views": { "week": "Semaine", "month": "Mois" },
+  "viewLabel": "Période visible",
+  "previous": "Période précédente",
+  "next": "Période suivante",
+  "summary": {
+    "recurring_one": "{{count}} récurrente",
+    "recurring_other": "{{count}} récurrentes",
+    "done_one": "{{count}} faite aujourd’hui",
+    "done_other": "{{count}} faites aujourd’hui"
+  },
+  "daysHeader": "Jour",
+  "gridLabel": "Grille de suivi des tâches récurrentes",
+  "cell": { "checked": "faite", "unchecked": "à faire", "future": "à venir" },
+  "empty": {
+    "title": "Aucune tâche récurrente",
+    "body": "Les tâches récurrentes apparaîtront ici comme un bullet journal. Créez-les ou modifiez-les depuis la page Tâches.",
+    "action": "Ouvrir les tâches"
+  },
+  "errors": {
+    "load": "Impossible de charger les récurrentes.",
+    "toggle": "La case n’a pas pu être modifiée. L’affichage a été restauré."
+  },
+  "retry": "Réessayer",
+  "projectionNote": "Les cases cochées sont l’historique enregistré ; les autres jours dus sont une projection théorique. L’historique commence au déploiement de cette fonction."
+}

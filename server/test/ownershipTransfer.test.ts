@@ -164,6 +164,42 @@ describe('transferring a family', () => {
         expect(mine.rows[0].n).toBe(1);
     });
 
+    it('keeps completion history on its task without rekeying the actor accounts', async () => {
+        const task = await query(
+            `INSERT INTO tasks (user_id, title, frequency, due_date)
+             VALUES ($1, 'Recurring chore', 'Hebdomadaire', '2026-01-15') RETURNING id`,
+            [owner.user.id],
+        );
+        const taskId = task.rows[0].id as string;
+        await query(
+            `INSERT INTO task_completions (task_id, user_id, completed_date)
+             VALUES ($1, $2, '2026-01-14'), ($1, $3, '2026-01-15')`,
+            [taskId, owner.user.id, member.id],
+        );
+
+        expect((await transfer()).status).toBe(200);
+        const rows = await query(
+            `SELECT t.user_id AS task_owner, c.user_id AS actor, c.completed_date
+             FROM task_completions c JOIN tasks t ON t.id = c.task_id
+             WHERE c.task_id = $1 ORDER BY c.completed_date`,
+            [taskId],
+        );
+        expect(rows.rows).toEqual([
+            { task_owner: member.id, actor: owner.user.id, completed_date: '2026-01-14' },
+            { task_owner: member.id, actor: member.id, completed_date: '2026-01-15' },
+        ]);
+
+        // Family scoping still follows the task, so the new owner sees both rows.
+        const bundle = await request(app)
+          .get('/api/tasks/completions?from=2026-01-01&to=2026-01-31')
+          .set(bearer(await newOwnerSession()));
+        expect(bundle.status).toBe(200);
+        expect(bundle.body.data.completions.map((row: any) => row.user_id)).toEqual([
+            owner.user.id,
+            member.id,
+        ]);
+    });
+
     it('drops what the new owner had before joining, so that it cannot clash', async () => {
         // A settings row of their own, from when they used OpenFamily alone.
         await query("INSERT INTO ai_settings (user_id, provider, model) VALUES ($1, 'ollama', 'old')", [member.id]);

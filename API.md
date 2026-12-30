@@ -119,6 +119,7 @@ they cannot be changed or deleted (`409 birthday_read_only`): a date of birth is
 | Shopping list | `GET` `POST /api/shopping`, `PUT` `DELETE /api/shopping/{id}`                      |
 | Pantry        | `GET` `POST /api/pantry`, `PUT` `DELETE /api/pantry/{id}`, `GET /api/pantry/lookup/{barcode}` |
 | Tasks         | `GET` `POST /api/tasks`, `PUT` `DELETE /api/tasks/{id}`                            |
+| Recurring task history | `GET /api/tasks/completions?from={date}&to={date}`, `POST /api/tasks/{id}/completions`, `DELETE /api/tasks/{id}/completions/{date}` |
 | Appointments  | `GET` `POST /api/appointments`, `PUT` `DELETE /api/appointments/{id}`              |
 | Meal plan     | `GET` `POST /api/meal-plans`, `PUT` `DELETE /api/meal-plans/{id}`                  |
 | Recipes       | `GET /api/recipes`, `GET /api/recipes/{id}`                                        |
@@ -128,7 +129,15 @@ they cannot be changed or deleted (`409 birthday_read_only`): a date of birth is
 
 To check off a shopping item, send `{"is_checked": true}` to `PUT /api/shopping/{id}`. To
 complete a task, send `{"is_completed": true}` to `PUT /api/tasks/{id}`. A change only needs the
-fields that change.
+fields that change. On a recurring task this also writes or removes the real-day journal entry for
+today on the family clock.
+
+For recurring-task history, `GET /api/tasks/completions` takes an inclusive `from`/`to` ISO-day range
+of at most 366 days. Its `completions` are real days actually checked; its `occurrences` are a
+theoretical projection from the current recurrence anchor, never proof of a completion, and are
+clipped at the journal's deployment. `POST /api/tasks/{id}/completions` with `{"date":"YYYY-MM-DD"}`
+and `DELETE /api/tasks/{id}/completions/{date}` restore or remove a **strictly past** real day without
+changing the current task, its next due date or its rewards. Today still goes through `PUT` above.
 
 The OpenAPI document has every field of every route above.
 

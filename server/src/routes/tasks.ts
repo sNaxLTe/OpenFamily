@@ -1,16 +1,20 @@
 import { Router } from 'express';
-import { query } from '../db';
+import { query, QueryFn, withTransaction } from '../db';
 import { authMiddleware, AuthRequest, isParentAccount, requireParent } from '../middleware/auth';
 import { toNullIfEmpty } from '../lib/normalize';
-import { addDays } from '../lib/timeZone';
+import { addDays, dayInZone, familyTimeZone } from '../lib/timeZone';
 import { broadcast } from '../lib/broadcaster';
 import { getFamilyCategories } from './categories';
 import {
     customFrequencyFromRow,
+    expandTaskOccurrences,
+    isValidRecurringTaskRow,
     nextTaskDueDateOnComplete,
     normalizeCustomFrequencyInput,
     normalizeTaskAnchorInput,
     normalizeTaskReminderInput,
+    parseIsoDay,
+    parseIsoDayRange,
     resetRecurringTasksDue,
 } from '../lib/taskRecurrence';
 
@@ -28,6 +32,42 @@ const resolveTaskCategory = async (value: unknown, ownerId: string): Promise<str
 
 const router = Router();
 router.use(authMiddleware);
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (value: string): boolean => UUID_PATTERN.test(value);
+
+/** The actual calendar day on the family's clock, not the server's UTC day. */
+const familyToday = async (ownerId: string): Promise<string> =>
+    dayInZone(new Date(), await familyTimeZone(ownerId));
+
+const findFamilyTask = async (id: string, ownerId: string): Promise<any | null> => {
+    if (!isUuid(id)) return null;
+    const result = await query('SELECT * FROM tasks WHERE id = $1 AND user_id = $2', [id, ownerId]);
+    return result.rows[0] ?? null;
+};
+
+/** Family-shared journal write; created_at survives an actor-changing upsert. */
+const upsertTaskCompletion = (
+    q: QueryFn,
+    taskId: string,
+    actorId: string,
+    completedDate: string,
+) => q(
+    `INSERT INTO task_completions (task_id, user_id, completed_date)
+     VALUES ($1, $2, $3::date)
+     ON CONFLICT (task_id, completed_date)
+     DO UPDATE SET user_id = EXCLUDED.user_id
+     RETURNING task_id, user_id, completed_date, created_at`,
+    [taskId, actorId, completedDate],
+);
+
+/** No actor filter: one family-shared log entry exists per task and day. */
+const deleteTaskCompletion = (q: QueryFn, taskId: string, completedDate: string) => q(
+    `DELETE FROM task_completions
+     WHERE task_id = $1 AND completed_date = $2::date
+     RETURNING task_id, completed_date`,
+    [taskId, completedDate],
+);
 
 // Points are non-negative integers; anything else is treated as 0.
 const sanitizePoints = (value: unknown): number => {
@@ -209,10 +249,148 @@ router.post('/', async (req: AuthRequest, res) => {
     }
 });
 
+// Page Récurrentes — literal route first: it must never be captured by /:id.
+// Read-only like the grid requires: this route deliberately never calls the
+// lazy reset and never mutates tasks, rewards, approvals, or the journal.
+router.get('/completions', async (req: AuthRequest, res) => {
+    try {
+        const range = parseIsoDayRange(req.query.from, req.query.to);
+        if (!range || range.days > 366) {
+            return res.status(400).json({ success: false, error: 'Invalid date range' });
+        }
+        const from = req.query.from as string;
+        const to = req.query.to as string;
+
+        const [completionResult, taskResult, deploymentResult, zone] = await Promise.all([
+            query(
+                `SELECT c.task_id, c.user_id, c.completed_date, c.created_at
+                 FROM task_completions c
+                 JOIN tasks t ON t.id = c.task_id
+                 WHERE t.user_id = $1
+                   AND c.completed_date BETWEEN $2::date AND $3::date
+                 ORDER BY c.completed_date ASC, c.task_id ASC, c.created_at ASC`,
+                [req.userId, from, to],
+            ),
+            // Exactly the GET /api/tasks ordering, including undated rows last.
+            query(
+                'SELECT * FROM tasks WHERE user_id = $1 ORDER BY due_date ASC NULLS LAST, created_at DESC',
+                [req.userId],
+            ),
+            query(
+                'SELECT applied_at FROM openfamily_schema_migrations WHERE id = $1',
+                ['snax/0004-task-completions'],
+            ),
+            familyTimeZone(req.userId!),
+        ]);
+
+        const appliedAt = deploymentResult.rows[0]?.applied_at as Date | undefined;
+        if (!appliedAt) throw new Error('Missing snax/0004-task-completions deployment record');
+        const deploymentDay = dayInZone(appliedAt, zone);
+        const projectionFrom = from < deploymentDay ? deploymentDay : from;
+
+        const recurringTasks = taskResult.rows.filter((task) => isValidRecurringTaskRow(task));
+        const recurringTaskIds = recurringTasks.map((task) => task.id as string);
+        // Axel's arbitration: theoretical days before deployment stay empty.
+        // The requested response range and the real-day journal are NOT clipped.
+        const occurrences = deploymentDay > to ? [] : recurringTasks.flatMap((task) =>
+            expandTaskOccurrences(task, projectionFrom, to).map((dueDate) => ({
+                task_id: task.id as string,
+                due_date: dueDate,
+            })),
+        ).sort((a, b) => a.due_date.localeCompare(b.due_date) || a.task_id.localeCompare(b.task_id));
+
+        res.json({
+            success: true,
+            data: {
+                from,
+                to,
+                // The grid's past/today/future boundary belongs to the
+                // family's clock, including for accounts whose auth payload
+                // does not carry a timezone.
+                timezone: zone,
+                recurringTaskIds,
+                completions: completionResult.rows.map((row) => ({
+                    task_id: row.task_id,
+                    user_id: row.user_id,
+                    completed_date: row.completed_date,
+                    created_at: row.created_at,
+                })),
+                occurrences,
+            },
+        });
+    } catch (error) {
+        console.error('Get task completions error:', error);
+        res.status(500).json({ success: false, error: 'Internal server error' });
+    }
+});
+
+// Log a REAL past day. Today/future belong to the existing PUT transition (or
+// are rejected here); this endpoint never advances due_date or awards points.
+router.post('/:id/completions', async (req: AuthRequest, res) => {
+    try {
+        const { id } = req.params;
+        const task = await findFamilyTask(id, req.userId!);
+        if (!task) {
+            return res.status(404).json({ success: false, error: 'Task not found' });
+        }
+
+        const rawDate = req.body?.date;
+        if (!parseIsoDay(rawDate)) {
+            return res.status(400).json({ success: false, error: 'Invalid date' });
+        }
+        const completedDate = rawDate as string;
+        if (completedDate >= await familyToday(req.userId!)) {
+            return res.status(400).json({ success: false, error: 'Completion date must be before today' });
+        }
+        if (!isValidRecurringTaskRow(task)) {
+            return res.status(400).json({ success: false, error: 'Task is not recurring' });
+        }
+
+        const result = await upsertTaskCompletion(query, id, req.actualUserId!, completedDate);
+        broadcast(req.userId!, { type: 'update', entity: 'tasks', action: 'updated' });
+        res.json({ success: true, data: result.rows[0] });
+    } catch (error) {
+        console.error('Create task completion error:', error);
+        res.status(500).json({ success: false, error: 'Internal server error' });
+    }
+});
+
+router.delete('/:id/completions/:date', async (req: AuthRequest, res) => {
+    try {
+        const { id, date } = req.params;
+        const task = await findFamilyTask(id, req.userId!);
+        if (!task) {
+            return res.status(404).json({ success: false, error: 'Task not found' });
+        }
+        if (!parseIsoDay(date)) {
+            return res.status(400).json({ success: false, error: 'Invalid date' });
+        }
+        if (date >= await familyToday(req.userId!)) {
+            return res.status(400).json({ success: false, error: 'Completion date must be before today' });
+        }
+        if (!isValidRecurringTaskRow(task)) {
+            return res.status(400).json({ success: false, error: 'Task is not recurring' });
+        }
+
+        const result = await deleteTaskCompletion(query, id, date);
+        if (result.rows.length === 0) {
+            return res.status(404).json({ success: false, error: 'Completion not found' });
+        }
+        broadcast(req.userId!, { type: 'update', entity: 'tasks', action: 'updated' });
+        res.json({ success: true, data: result.rows[0] });
+    } catch (error) {
+        console.error('Delete task completion error:', error);
+        res.status(500).json({ success: false, error: 'Internal server error' });
+    }
+});
+
 // Update task
 router.put('/:id', async (req: AuthRequest, res) => {
     try {
         const { id } = req.params;
+        if (!isUuid(id)) {
+            return res.status(404).json({ success: false, error: 'Task not found' });
+        }
         const {
             title, description, is_completed, due_date, frequency, priority, assigned_to, points, category,
             recurrence_anchor, recurrence_custom_value, recurrence_custom_unit,
@@ -352,6 +530,15 @@ router.put('/:id', async (req: AuthRequest, res) => {
             pushUpdate('points', sanitizePoints(points));
         }
 
+        // A boolean is_completed is also a grid-journal instruction, even when
+        // it repeats the current state. One-shot/invalid custom rows never log.
+        const journalCompletion = typeof is_completed === 'boolean' && isValidRecurringTaskRow({
+            frequency: effectiveFrequency,
+            recurrence_custom_value: effectiveCustom?.value ?? null,
+            recurrence_custom_unit: effectiveCustom?.unit ?? null,
+        });
+        const completionLogDate = journalCompletion ? await familyToday(req.userId!) : null;
+
         let rewardsChanged = false;
         // Award AFTER the UPDATE so the transactions' created_at is >= the new
         // completed_at — the reversal filter on un-complete relies on that order.
@@ -423,15 +610,29 @@ router.put('/:id', async (req: AuthRequest, res) => {
             return res.status(400).json({ success: false, error: 'No fields to update' });
         }
 
-        const result = await query(
-            `UPDATE tasks
-       SET ${updates.join(', ')}
-       WHERE id = $${values.length + 1} AND user_id = $${values.length + 2}
-       RETURNING *`,
-            [...values, id, req.userId]
-        );
+        // The task state and its same-day journal repair commit or roll back
+        // together. Transition-gated rewards remain in their existing order.
+        const result = await withTransaction(async (tx) => {
+            const updatedResult = await tx.query(
+                `UPDATE tasks
+           SET ${updates.join(', ')}
+           WHERE id = $${values.length + 1} AND user_id = $${values.length + 2}
+           RETURNING *`,
+                [...values, id, req.userId],
+            );
+            if (updatedResult.rows.length === 0) return null;
 
-        if (result.rows.length === 0) {
+            if (completionLogDate) {
+                if (is_completed === true) {
+                    await upsertTaskCompletion(tx.query, id, req.actualUserId!, completionLogDate);
+                } else {
+                    await deleteTaskCompletion(tx.query, id, completionLogDate);
+                }
+            }
+            return updatedResult;
+        });
+
+        if (!result || result.rows.length === 0) {
             return res.status(404).json({ success: false, error: 'Task not found' });
         }
 
@@ -523,6 +724,9 @@ router.post('/:id/approve', requireParent, async (req: AuthRequest, res) => {
 router.post('/:id/reject', requireParent, async (req: AuthRequest, res) => {
     try {
         const { id } = req.params;
+        if (!isUuid(id)) {
+            return res.status(404).json({ success: false, error: 'Task not found' });
+        }
 
         const existingResult = await query(
             'SELECT * FROM tasks WHERE id = $1 AND user_id = $2',
@@ -535,12 +739,23 @@ router.post('/:id/reject', requireParent, async (req: AuthRequest, res) => {
             return res.status(400).json({ success: false, error: 'Task is not awaiting approval' });
         }
 
-        const result = await query(
-            `UPDATE tasks
-             SET pending_approval = false, is_completed = false, completed_at = NULL
-             WHERE id = $1 AND user_id = $2 RETURNING *`,
-            [id, req.userId]
-        );
+        const completionLogDate = await familyToday(req.userId!);
+        const result = await withTransaction(async (tx) => {
+            const updated = await tx.query(
+                `UPDATE tasks
+                 SET pending_approval = false, is_completed = false, completed_at = NULL
+                 WHERE id = $1 AND user_id = $2 RETURNING *`,
+                [id, req.userId],
+            );
+            if (updated.rows.length > 0) {
+                // Family-shared log: rejection clears today's entry, whoever checked it.
+                await deleteTaskCompletion(tx.query, id, completionLogDate);
+            }
+            return updated;
+        });
+        if (result.rows.length === 0) {
+            return res.status(404).json({ success: false, error: 'Task not found' });
+        }
 
         const [enriched] = await enrichTasksWithMembers([result.rows[0]], req.userId!);
         broadcast(req.userId!, { type: 'update', entity: 'tasks', action: 'updated' });

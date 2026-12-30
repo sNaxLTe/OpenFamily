@@ -1,0 +1,25 @@
+{
+  "title": "周期任务",
+  "views": { "week": "周", "month": "月" },
+  "viewLabel": "可见周期",
+  "previous": "上一个周期",
+  "next": "下一个周期",
+  "summary": {
+    "recurring_other": "{{count}} 项周期任务",
+    "done_other": "今天已完成 {{count}} 项"
+  },
+  "daysHeader": "日期",
+  "gridLabel": "周期任务完成情况网格",
+  "cell": { "checked": "已完成", "unchecked": "待完成", "future": "即将到来" },
+  "empty": {
+    "title": "没有周期任务",
+    "body": "周期任务将在此处以子弹日志网格显示。请在“任务”页面创建或编辑。",
+    "action": "打开任务"
+  },
+  "errors": {
+    "load": "无法加载周期任务。",
+    "toggle": "无法更改此复选框。显示已恢复。"
+  },
+  "retry": "重试",
+  "projectionNote": "勾选的单元格是已保存的历史记录；其他到期日期为理论预测。历史记录自此功能部署时开始。"
+}

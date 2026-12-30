@@ -170,6 +170,46 @@ export const buildOpenApiDocument = (): Record<string, unknown> => ({
             },
         },
         ...prefixed('/api/tasks', collection('Tasks', 'a task', 'tasks', 'Task', 'TaskInput')),
+        '/api/tasks/completions': {
+            get: {
+                summary: 'Read the recurring-task journal and theoretical grid for a date range',
+                tags: ['Tasks'],
+                description: 'Inclusive ISO days, at most 366 days. occurrences are a theoretical projection from the current recurrence anchor, clipped at the journal deployment; completions are the real days actually checked.',
+                parameters: [
+                    { name: 'from', in: 'query', required: true, schema: { type: 'string', format: 'date' } },
+                    { name: 'to', in: 'query', required: true, schema: { type: 'string', format: 'date' } },
+                ],
+                responses: { 200: ok('The recurring-task grid bundle.', ref('RecurrencesBundle')), ...errors(400, 401) },
+            },
+        },
+        '/api/tasks/{id}/completions': {
+            post: {
+                summary: 'Mark a real past day on a recurring task',
+                tags: ['Tasks'],
+                description: 'Writes only the history journal: it does not change the current task, advance its due date or award points. The date must be strictly before today on the family clock.',
+                parameters: [idParam],
+                requestBody: body(ref('TaskCompletionInput')),
+                responses: { 200: ok('The saved journal entry.', ref('TaskCompletion')), ...errors(400, 401, 403, 404) },
+            },
+        },
+        '/api/tasks/{id}/completions/{date}': {
+            delete: {
+                summary: 'Remove a real past day from the recurring-task journal',
+                tags: ['Tasks'],
+                description: 'Does not change the current task. Today and future dates are rejected; use PUT /api/tasks/{id} with is_completed for today.',
+                parameters: [
+                    idParam,
+                    { name: 'date', in: 'path', required: true, schema: { type: 'string', format: 'date' } },
+                ],
+                responses: {
+                    200: ok('The removed journal day.', {
+                        type: 'object',
+                        properties: { task_id: uuid, completed_date: { type: 'string', format: 'date' } },
+                    }),
+                    ...errors(400, 401, 403, 404),
+                },
+            },
+        },
         ...prefixed('/api/appointments', collection('Appointments', 'an appointment', 'appointments', 'Appointment', 'AppointmentInput', dateRange)),
         ...prefixed('/api/meal-plans', collection('Meals', 'a meal', 'planned meals', 'MealPlan', 'MealPlanInput', dateRange)),
         '/api/recipes': {
@@ -464,6 +504,43 @@ export const buildOpenApiDocument = (): Record<string, unknown> => ({
                     points: nullable('integer'),
                     assigned_to: { type: 'array', items: uuid },
                     is_completed: { type: 'boolean', description: 'When changing a task: mark it done, or not.' },
+                },
+            },
+            TaskCompletion: {
+                type: 'object',
+                required: ['task_id', 'user_id', 'completed_date', 'created_at'],
+                properties: {
+                    task_id: uuid,
+                    user_id: { ...uuid, description: 'The account that checked this real day.' },
+                    completed_date: { type: 'string', format: 'date' },
+                    created_at: { type: 'string', format: 'date-time' },
+                },
+            },
+            TaskCompletionInput: {
+                type: 'object',
+                required: ['date'],
+                properties: {
+                    date: { type: 'string', format: 'date', description: 'A real day strictly before today on the family clock.' },
+                },
+            },
+            TaskOccurrence: {
+                type: 'object',
+                required: ['task_id', 'due_date'],
+                properties: {
+                    task_id: uuid,
+                    due_date: { type: 'string', format: 'date', description: 'A theoretical due day, not proof of a completion.' },
+                },
+            },
+            RecurrencesBundle: {
+                type: 'object',
+                required: ['from', 'to', 'timezone', 'recurringTaskIds', 'completions', 'occurrences'],
+                properties: {
+                    from: { type: 'string', format: 'date' },
+                    to: { type: 'string', format: 'date' },
+                    timezone: { type: 'string', description: 'The family time zone used for the past/today/future boundary.' },
+                    recurringTaskIds: { type: 'array', items: uuid },
+                    completions: { type: 'array', items: ref('TaskCompletion') },
+                    occurrences: { type: 'array', items: ref('TaskOccurrence') },
                 },
             },
             Appointment: {

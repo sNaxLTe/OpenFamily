@@ -4,6 +4,7 @@
     "myDay": "My day",
     "shopping": "Shopping",
     "tasks": "Tasks",
+    "recurrences": "Recurring",
     "rewards": "Pocket money",
     "calendar": "Appointments",
     "planning": "Planning",
@@ -22,6 +23,7 @@
     "myDay": "My day",
     "calendar": "Calendar",
     "tasks": "Tasks",
+    "recurrences": "Recurring",
     "shopping": "Shopping",
     "more": "More",
     "lists": "Lists"

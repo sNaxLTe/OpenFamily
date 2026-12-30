@@ -17,6 +17,7 @@ import {
     MonitorPlay,
     ListChecks,
     Sunrise,
+    Repeat,
 } from 'lucide-react';
 
 export interface NavItem {
@@ -38,6 +39,9 @@ export const NAVIGATION: NavItem[] = [
     { labelKey: 'items.myDay', href: '/my-day', icon: Sunrise, tabLabelKey: 'mobile.myDay' },
     { labelKey: 'items.shopping', href: '/shopping', icon: ShoppingCart, tabLabelKey: 'mobile.shopping' },
     { labelKey: 'items.tasks', href: '/tasks', icon: CheckSquare, tabLabelKey: 'mobile.tasks' },
+    // Récurrentes: in the More pool and optional on this device's bottom bar,
+    // but never in DEFAULT_BOTTOM_BAR_HREFS.
+    { labelKey: 'items.recurrences', href: '/recurrentes', icon: Repeat, tabLabelKey: 'mobile.recurrences' },
     { labelKey: 'items.lists', href: '/lists', icon: ListChecks, module: 'lists', tabLabelKey: 'mobile.lists' },
     { labelKey: 'items.posts', href: '/posts', icon: MessageSquare },
     { labelKey: 'items.rewards', href: '/rewards', icon: PiggyBank, module: 'rewards' },

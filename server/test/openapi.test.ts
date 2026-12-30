@@ -33,7 +33,7 @@ const operations = Object.entries(document.paths as Json).flatMap(([route, item]
     METHODS.filter((method) => item[method]).map((method) => ({ route, method, operation: item[method] as Json })));
 
 const concrete = (route: string): string =>
-    route.replace('{id}', crypto.randomUUID()).replace('{token}', 'x'.repeat(43));
+    route.replace('{id}', crypto.randomUUID()).replace('{date}', '2026-01-01').replace('{token}', 'x'.repeat(43));
 
 const call = (method: typeof METHODS[number], route: string, token?: string) => {
     let req = request(app)[method](concrete(route));
@@ -118,6 +118,23 @@ describe('the fields the document promises', () => {
 
         const task = await request(app).post('/api/tasks').set(bearer()).send({ title: 'Trash', due_date: '2026-12-01', assigned_to: [member.rows[0].id] });
         expect(missing('Task', task.body.data)).toEqual([]);
+
+        const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+        const recurring = await request(app).post('/api/tasks').set(bearer()).send({
+            title: 'Recurring trash', due_date: day(0), frequency: 'Hebdomadaire',
+        });
+        await query(
+            'INSERT INTO task_completions (task_id, user_id, completed_date) VALUES ($1, $2, $3)',
+            [recurring.body.data.id, parent.user.id, day(-1)],
+        );
+        const recurrenceBundle = await request(app)
+            .get(`/api/tasks/completions?from=${day(-10)}&to=${day(10)}`)
+            .set(bearer());
+        expect(recurrenceBundle.status).toBe(200);
+        expect(missing('RecurrencesBundle', recurrenceBundle.body.data)).toEqual([]);
+        expect(missing('TaskCompletion', recurrenceBundle.body.data.completions[0])).toEqual([]);
+        expect(recurrenceBundle.body.data.occurrences.length).toBeGreaterThan(0);
+        expect(missing('TaskOccurrence', recurrenceBundle.body.data.occurrences[0])).toEqual([]);
 
         await request(app).post('/api/appointments').set(bearer())
             .send({ title: 'Choir', start_time: '2026-12-01T18:00:00', end_time: '2026-12-01T19:00:00', recurrence_frequency: 'weekly', family_member_ids: [member.rows[0].id] });

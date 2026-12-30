@@ -33,6 +33,7 @@ export interface DemoStore {
     shoppingTemplates: Record<string, unknown>[];
     shoppingStores: Record<string, unknown>[];
     tasks: Record<string, unknown>[];
+    taskCompletions: Record<string, unknown>[];
     lists: Record<string, unknown>[];
     listItems: Record<string, unknown>[];
     appointments: Record<string, unknown>[];
@@ -105,6 +106,7 @@ export function createSeed(): DemoStore {
             { id: 'tk7', title: 'Pay the school canteen', is_completed: false, frequency: 'Une fois', priority: 'Haute', assigned_to: ['m-mom'], assigned_to_members: [mom], due_date: atTime(addDays(now, 2), 12), created_at: atTime(addDays(now, -2), 9), points: 0, pending_approval: false },
             { id: 'tk8', title: 'Sort the recycling', is_completed: false, frequency: 'Hebdomadaire', priority: 'Basse', assigned_to: ['m-kid2'], assigned_to_members: [kid2], due_date: atTime(addDays(now, 3), 18), created_at: atTime(addDays(now, -1), 9), points: 5, pending_approval: false },
         ],
+        taskCompletions: [],
         lists: [
             { id: 'ls1', name: 'Groceries', icon: '🛒', created_by: 'm-mom', created_at: atTime(addDays(now, -3), 9) },
             { id: 'ls2', name: 'Kids shoes', icon: '🎒', created_by: 'm-dad', created_at: atTime(addDays(now, -1), 18) },

@@ -4,6 +4,7 @@
     "myDay": "我的一天",
     "shopping": "购物",
     "tasks": "任务",
+    "recurrences": "周期任务",
     "rewards": "零用钱",
     "calendar": "日程",
     "planning": "计划",
@@ -22,6 +23,7 @@
     "myDay": "我的一天",
     "calendar": "日历",
     "tasks": "任务",
+    "recurrences": "周期",
     "shopping": "购物",
     "more": "更多",
     "lists": "清单"

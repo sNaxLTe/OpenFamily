@@ -1,0 +1,27 @@
+{
+  "title": "Tareas recurrentes",
+  "views": { "week": "Semana", "month": "Mes" },
+  "viewLabel": "Período visible",
+  "previous": "Período anterior",
+  "next": "Período siguiente",
+  "summary": {
+    "recurring_one": "{{count}} tarea recurrente",
+    "recurring_other": "{{count}} tareas recurrentes",
+    "done_one": "{{count}} hecha hoy",
+    "done_other": "{{count}} hechas hoy"
+  },
+  "daysHeader": "Día",
+  "gridLabel": "Cuadrícula de seguimiento de tareas recurrentes",
+  "cell": { "checked": "hecha", "unchecked": "pendiente", "future": "próxima" },
+  "empty": {
+    "title": "No hay tareas recurrentes",
+    "body": "Las tareas recurrentes aparecerán aquí como un registro de viñetas. Crea o edita desde la página Tareas.",
+    "action": "Abrir Tareas"
+  },
+  "errors": {
+    "load": "No se pudieron cargar las tareas recurrentes.",
+    "toggle": "No se pudo cambiar la casilla. Se restauró la visualización."
+  },
+  "retry": "Reintentar",
+  "projectionNote": "Las casillas marcadas son el historial guardado; los demás días previstos son una proyección teórica. El historial comienza al desplegar esta función."
+}

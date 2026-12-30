@@ -1,0 +1,27 @@
+{
+  "title": "Tasques recurrents",
+  "views": { "week": "Setmana", "month": "Mes" },
+  "viewLabel": "Període visible",
+  "previous": "Període anterior",
+  "next": "Període següent",
+  "summary": {
+    "recurring_one": "{{count}} tasca recurrent",
+    "recurring_other": "{{count}} tasques recurrents",
+    "done_one": "{{count}} feta avui",
+    "done_other": "{{count}} fetes avui"
+  },
+  "daysHeader": "Dia",
+  "gridLabel": "Graella de seguiment de tasques recurrents",
+  "cell": { "checked": "feta", "unchecked": "per fer", "future": "vinent" },
+  "empty": {
+    "title": "No hi ha tasques recurrents",
+    "body": "Les tasques recurrents apareixeran aquí com un registre de punts. Crea-les o edita-les des de la pàgina Tasques.",
+    "action": "Obre Tasques"
+  },
+  "errors": {
+    "load": "No s'han pogut carregar les tasques recurrents.",
+    "toggle": "No s'ha pogut canviar la casella. S'ha restaurat la visualització."
+  },
+  "retry": "Torna-ho a provar",
+  "projectionNote": "Les caselles marcades són l'historial desat; els altres dies prevists són una projecció teòrica. L'historial comença en desplegar aquesta funció."
+}

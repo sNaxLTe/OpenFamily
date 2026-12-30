@@ -1,0 +1,27 @@
+{
+  "title": "Recurring tasks",
+  "views": { "week": "Week", "month": "Month" },
+  "viewLabel": "Visible period",
+  "previous": "Previous period",
+  "next": "Next period",
+  "summary": {
+    "recurring_one": "{{count}} recurring task",
+    "recurring_other": "{{count}} recurring tasks",
+    "done_one": "{{count}} done today",
+    "done_other": "{{count}} done today"
+  },
+  "daysHeader": "Day",
+  "gridLabel": "Recurring task completion grid",
+  "cell": { "checked": "done", "unchecked": "to do", "future": "upcoming" },
+  "empty": {
+    "title": "No recurring tasks",
+    "body": "Recurring tasks will appear here as a bullet-journal grid. Create or edit them from the Tasks page.",
+    "action": "Open Tasks"
+  },
+  "errors": {
+    "load": "Could not load recurring tasks.",
+    "toggle": "This box could not be changed. The display was restored."
+  },
+  "retry": "Try again",
+  "projectionNote": "Checked boxes are saved history; other due days are a theoretical projection. History starts when this feature is deployed."
+}

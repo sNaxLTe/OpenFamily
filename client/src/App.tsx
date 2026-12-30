@@ -12,6 +12,7 @@ import Kiosk from './pages/Kiosk';
 import ServerSetup from './pages/ServerSetup';
 import Dashboard from './pages/Dashboard';
 import MyDay from './pages/MyDay';
+import Recurrences from './pages/Recurrences';
 import Posts from './pages/Posts';
 import ShoppingList from './pages/ShoppingList';
 import Tasks from './pages/Tasks';
@@ -84,6 +85,7 @@ function App() {
                 <Route path="/my-day" element={<MyDay />} />
                 <Route path="/shopping" element={<ShoppingList />} />
                 <Route path="/tasks" element={<Tasks />} />
+                <Route path="/recurrentes" element={<Recurrences />} />
                 <Route path="/lists" element={moduleRoute('lists', <Lists />)} />
                 <Route path="/lists/:listId" element={moduleRoute('lists', <Lists />)} />
                 <Route path="/posts" element={<Posts />} />

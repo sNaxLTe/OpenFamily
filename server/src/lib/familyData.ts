@@ -83,6 +83,9 @@ export const ACCOUNT_REFERENCES: ReadonlyArray<string> = [
     // Idempotence log of the task reminders (annual/0008): member_id is the
     // recipient ACCOUNT of the push, not the family — it stays with that account.
     'tasks_reminder_log.member_id',
+    // Page Récurrentes (snax/0004): user_id is WHO checked the task. The journal
+    // row follows its task through task_id; the actor reference is never re-keyed.
+    'task_completions.user_id',
     'password_resets.user_id',
     'user_identities.user_id',
     'oidc_flows.link_user_id',

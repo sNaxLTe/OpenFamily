@@ -12,6 +12,8 @@ interface User {
     currency?: string;
     avatar_url?: string | null;
     language?: string;
+    /** Family IANA time zone returned by /api/auth/me. */
+    timezone?: string;
     /** ISO first day of the week (Monday = 1), null = automatic. */
     week_start_day?: number | null;
     /** Family-wide list of optional modules the family has hidden. */

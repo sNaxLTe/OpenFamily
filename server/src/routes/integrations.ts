@@ -12,6 +12,7 @@ import { testGrocyConnection, syncGrocy } from '../services/integrations/grocy';
 import { testNextcloudConnection, syncNextcloud } from '../services/integrations/nextcloud';
 import { testImmichConnection, syncImmich, fetchImmichRandomPhoto } from '../services/integrations/immich';
 import { broadcast } from '../lib/broadcaster';
+import { MEAL_TYPE_VALUES } from '@openfamily/shared';
 
 const router = Router();
 router.use(authMiddleware);
@@ -65,7 +66,7 @@ router.get('/immich/photo', async (req: AuthRequest, res) => {
 // choosing which OpenFamily meal each Tandoor meal type ("Lunch", "Midi"…) maps to.
 
 // Meal slots used by the meal planning page (stored as-is in meal_plans.meal_type).
-const OPENFAMILY_MEAL_TYPES = ['Petit-déjeuner', 'Déjeuner', 'Dîner', 'Snack'];
+const OPENFAMILY_MEAL_TYPES: string[] = [...MEAL_TYPE_VALUES];
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_IMPORT_RANGE_DAYS = 31;
 

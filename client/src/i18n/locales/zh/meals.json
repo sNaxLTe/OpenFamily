@@ -8,7 +8,8 @@
     "Petit-déjeuner": "早餐",
     "Déjeuner": "午餐",
     "Dîner": "晚餐",
-    "Snack": "加餐"
+    "Snack": "加餐",
+    "Dessert": "甜点"
   },
   "dialog": {
     "editTitle": "编辑餐食",
@@ -72,5 +73,28 @@
     "loadRecipes": "无法加载食谱。",
     "save": "无法保存此餐食。",
     "delete": "无法删除此餐食。"
+  },
+  "generator": {
+    "generate": "生成",
+    "settings": "设置",
+    "dialogTitle": "生成每周餐食",
+    "dialogDescription": "{{start}} 至 {{end}}。设置和食谱相同，结果始终相同。",
+    "types": "要生成的餐食",
+    "mode": "现有餐食",
+    "replace": "替换现有餐食",
+    "keep": "不替换",
+    "replaceHelp": "仅更改选中的餐次；其中的食谱和自定义餐食会被替换，但备注会保留。",
+    "keepHelp": "仅填充所选餐次的空单元格，保留所有现有记录。",
+    "submit": "生成餐食",
+    "settingsSaved": "设置已保存",
+    "successTitle": "本周餐食已生成",
+    "successDescription": "已生成 {{count}} 餐。",
+    "partialTitle": "未完全生成",
+    "partialDescription": "已生成 {{generated}} 餐，{{count}} 个单元格因食谱不足而留空。",
+    "noChanges": "无需生成：单元格均已填满。",
+    "emptyPool": "至少一个所选餐次没有可用食谱。请添加食谱或取消选择该餐次。未作任何更改。",
+    "poolTooSmall": "如需替换整周餐食，每个所选餐次至少需要 7 个可用食谱。未作任何更改。",
+    "error": "无法生成餐食。请先检查餐食计划，然后重试。",
+    "noTypes": "至少选择一个餐次。"
   }
 }

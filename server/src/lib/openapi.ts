@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { MEAL_TYPE_VALUES } from '@openfamily/shared';
 
 /**
  * The public description of the API, as an OpenAPI 3.1 document: what another
@@ -212,6 +213,18 @@ export const buildOpenApiDocument = (): Record<string, unknown> => ({
         },
         ...prefixed('/api/appointments', collection('Appointments', 'an appointment', 'appointments', 'Appointment', 'AppointmentInput', dateRange)),
         ...prefixed('/api/meal-plans', collection('Meals', 'a meal', 'planned meals', 'MealPlan', 'MealPlanInput', dateRange)),
+        '/api/meals/generate': {
+            post: {
+                summary: 'Generate a deterministic week of meals',
+                tags: ['Meals'],
+                description: '`week` is the first day of the seven-day range. With `replace: false`, existing rows are preserved and only absent slots are filled; empty types are listed in `unfilled` so other types can still be filled. A 409 `empty_pool` means every selected pool is empty and a cell needs filling. With `replace: true`, only selected recipes/custom meals are replaced, notes are preserved, and each type needs at least seven recipes or 409 `pool_too_small` is returned before writes. Permissions match meal-plan editing.',
+                requestBody: body(ref('MealGenerationInput')),
+                responses: {
+                    200: ok('The written slots, explicitly unfilled slots and pool sizes.', ref('MealGenerationResult')),
+                    ...errors(400, 401, 403, 404, 409),
+                },
+            },
+        },
         '/api/recipes': {
             get: {
                 summary: 'List the recipes',
@@ -386,6 +399,7 @@ export const buildOpenApiDocument = (): Record<string, unknown> => ({
             E401: { description: 'No token, or a token that is unknown or revoked.', content: { 'application/json': { schema: ref('Error') } } },
             E403: { description: '`read_only_token`: a write with a read-only token. `api_token_forbidden`: a route closed to API tokens.', content: { 'application/json': { schema: ref('Error') } } },
             E404: { description: 'No such entry in this family.', content: { 'application/json': { schema: ref('Error') } } },
+            E409: { description: '`empty_pool` when every selected non-replace pool is empty and a cell needs filling, or `pool_too_small` when replace has fewer than seven recipes; nothing was written.', content: { 'application/json': { schema: ref('Error') } } },
         },
         schemas: {
             Error: {
@@ -599,7 +613,7 @@ export const buildOpenApiDocument = (): Record<string, unknown> => ({
                 properties: {
                     id: uuid,
                     date: { type: 'string', format: 'date' },
-                    meal_type: { type: 'string', enum: ['Petit-déjeuner', 'Déjeuner', 'Dîner', 'Snack'], description: 'Breakfast, lunch, dinner, snack: stored under their French names.' },
+                    meal_type: { type: 'string', enum: [...MEAL_TYPE_VALUES], description: 'Breakfast, lunch, dinner, snack, dessert: stored under their French names.' },
                     recipe_id: nullable('string', { format: 'uuid' }),
                     custom_meal: nullable('string', { description: 'A meal typed in, when it is not a recipe.' }),
                     notes: nullable('string'),
@@ -610,10 +624,55 @@ export const buildOpenApiDocument = (): Record<string, unknown> => ({
                 description: '`date`, `meal_type` and one of `recipe_id` or `custom_meal` to plan a meal.',
                 properties: {
                     date: { type: 'string', format: 'date' },
-                    meal_type: { type: 'string', enum: ['Petit-déjeuner', 'Déjeuner', 'Dîner', 'Snack'] },
+                    meal_type: { type: 'string', enum: [...MEAL_TYPE_VALUES] },
                     recipe_id: nullable('string', { format: 'uuid' }),
                     custom_meal: nullable('string'),
                     notes: nullable('string'),
+                },
+            },
+            MealGenerationInput: {
+                type: 'object',
+                required: ['week', 'types', 'replace'],
+                properties: {
+                    week: { type: 'string', format: 'date', description: 'First day of the seven-day range.' },
+                    types: {
+                        type: 'array', minItems: 1, maxItems: 5, uniqueItems: true,
+                        items: { type: 'string', enum: [...MEAL_TYPE_VALUES] },
+                    },
+                    replace: { type: 'boolean' },
+                },
+            },
+            MealGenerationResult: {
+                type: 'object',
+                required: ['week', 'end', 'replace', 'generated', 'unfilled', 'pools'],
+                properties: {
+                    week: { type: 'string', format: 'date' },
+                    end: { type: 'string', format: 'date' },
+                    replace: { type: 'boolean' },
+                    generated: { type: 'array', items: ref('MealPlan') },
+                    unfilled: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            required: ['date', 'meal_type'],
+                            properties: {
+                                date: { type: 'string', format: 'date' },
+                                meal_type: { type: 'string', enum: [...MEAL_TYPE_VALUES] },
+                            },
+                        },
+                    },
+                    pools: {
+                        type: 'array',
+                        items: {
+                            type: 'object',
+                            required: ['meal_type', 'size', 'source'],
+                            properties: {
+                                meal_type: { type: 'string', enum: [...MEAL_TYPE_VALUES] },
+                                size: { type: 'integer', minimum: 0 },
+                                source: { type: 'string', enum: ['categories', 'tags', 'empty'] },
+                            },
+                        },
+                    },
                 },
             },
             Recipe: {

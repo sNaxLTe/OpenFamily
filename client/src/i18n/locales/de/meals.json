@@ -8,7 +8,8 @@
     "Petit-déjeuner": "Frühstück",
     "Déjeuner": "Mittagessen",
     "Dîner": "Abendessen",
-    "Snack": "Snack"
+    "Snack": "Snack",
+    "Dessert": "Dessert"
   },
   "dialog": {
     "editTitle": "Mahlzeit bearbeiten",
@@ -72,5 +73,30 @@
     "loadRecipes": "Die Rezepte konnten nicht geladen werden.",
     "save": "Diese Mahlzeit konnte nicht gespeichert werden.",
     "delete": "Diese Mahlzeit konnte nicht gelöscht werden."
+  },
+  "generator": {
+    "generate": "Generieren",
+    "settings": "Einstellungen",
+    "dialogTitle": "Woche generieren",
+    "dialogDescription": "Woche vom {{start}} bis {{end}}. Bei gleichen Einstellungen und Rezepten ist das Ergebnis immer dasselbe.",
+    "types": "Zu generierende Mahlzeiten",
+    "mode": "Vorhandene Mahlzeiten",
+    "replace": "Vorhandene Mahlzeiten ersetzen",
+    "keep": "Nicht ersetzen",
+    "replaceHelp": "Nur ausgewählte Arten ändern sich; Rezepte und eigene Mahlzeiten werden ersetzt, Notizen bleiben erhalten.",
+    "keepHelp": "Nur leere Zellen ausgewählter Arten werden gefüllt; alle vorhandenen Zeilen bleiben erhalten.",
+    "submit": "Mahlzeiten generieren",
+    "settingsSaved": "Einstellungen gespeichert",
+    "successTitle": "Woche generiert",
+    "successDescription_one": "{{count}} Mahlzeit generiert.",
+    "successDescription_other": "{{count}} Mahlzeiten generiert.",
+    "partialTitle": "Unvollständig generiert",
+    "partialDescription_one": "{{generated}} Mahlzeiten generiert · {{count}} Zelle bleibt leer (zu wenige Rezepte).",
+    "partialDescription_other": "{{generated}} Mahlzeiten generiert · {{count}} Zellen bleiben leer (zu wenige Rezepte).",
+    "noChanges": "Keine Mahlzeiten zu generieren: Alle Zellen sind bereits gefüllt.",
+    "emptyPool": "Für mindestens eine ausgewählte Art ist kein Rezept verfügbar. Füge Rezepte hinzu oder deaktivieren die Art. Es wurde nichts geändert.",
+    "poolTooSmall": "Für das Ersetzen einer ganzen Woche werden mindestens 7 verfügbare Rezepte pro ausgewählter Art benötigt. Es wurde nichts geändert.",
+    "error": "Mahlzeiten konnten nicht generiert werden. Prüfe den Essensplan vor dem erneuten Versuch.",
+    "noTypes": "Wähle mindestens eine Mahlzeitenart aus."
   }
 }

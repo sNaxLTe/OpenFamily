@@ -167,6 +167,22 @@ describe('the fields the document promises', () => {
         const recipes = await request(app).get('/api/recipes').set(bearer());
         expect(missing('Recipe', recipes.body.data[0])).toEqual([]);
 
+        for (let index = 0; index < 7; index += 1) {
+            await query(
+                "INSERT INTO recipes (user_id, name, category, ingredients, instructions) VALUES ($1, $2, 'Plat', '[]'::jsonb, '[]'::jsonb)",
+                [parent.user.id, `Generated ${index}`],
+            );
+        }
+        const generation = await request(app).post('/api/meals/generate').set(bearer()).send({
+            week: '2026-12-07', types: ['Déjeuner'], replace: false,
+        });
+        expect(generation.status).toBe(200);
+        expect(missing('MealGenerationResult', generation.body.data)).toEqual([]);
+        expect(missing('MealPlan', generation.body.data.generated[0])).toEqual([]);
+        expect(generation.body.data.generated).toHaveLength(7);
+        expect(generation.body.data.unfilled).toEqual([]);
+        expect(generation.body.data.pools[0]).toMatchObject({ meal_type: 'Déjeuner', source: 'categories' });
+
         const member2 = member.rows[0].id as string;
         await query(
             `INSERT INTO schedule_entries (user_id, family_member_id, schedule_type, title, day_of_week, start_time, end_time)

@@ -17,6 +17,7 @@ import { Dialog, useToast } from '../components/ui';
 import { useNavigate } from 'react-router-dom';
 import FamilyNotes, { type FamilyNote } from '../components/app/FamilyNotes';
 import { dashboardAgendaDays, dashboardAgendaRange } from '../lib/dashboardAgenda';
+import { MEAL_TYPE_VALUES } from '@openfamily/shared';
 
 interface DashboardStats {
     upcomingAppointments: number;
@@ -45,8 +46,8 @@ interface HomeMeal { id: string; date: string; meal_type: string; custom_meal?: 
 interface HomeShoppingItem { id: string; name: string; is_checked?: boolean; quantity?: string | number | null; unit?: string | null }
 interface HomePantryItem { id: string; name: string; expires_on: string | null }
 interface HomeBirthday { id: string; occurrence_id?: string; start_time: string; kind?: string; color?: string; birthday?: { name: string; age: number } }
-// Meal slots are stored under their French names, in the order of the day.
-const MEAL_ORDER = ['Petit-déjeuner', 'Déjeuner', 'Dîner', 'Snack'];
+// Meal slots are stored under their French names, in the shared order of the day.
+const MEAL_ORDER: readonly string[] = MEAL_TYPE_VALUES;
 /** From this many days before its date, a product is to be eaten soon. */
 const EAT_SOON_DAYS = 7;
 /** How far ahead the birthdays card looks. */

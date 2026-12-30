@@ -8,7 +8,8 @@
     "Petit-déjeuner": "Esmorzar",
     "Déjeuner": "Dinar",
     "Dîner": "Sopar",
-    "Snack": "Aperitiu"
+    "Snack": "Aperitiu",
+    "Dessert": "Postres"
   },
   "dialog": {
     "editTitle": "Edita l'àpat",
@@ -72,5 +73,30 @@
     "loadRecipes": "No s'han pogut carregar les receptes.",
     "save": "No s'ha pogut desar aquest àpat.",
     "delete": "No s'ha pogut suprimir aquest àpat."
+  },
+  "generator": {
+    "generate": "Genera",
+    "settings": "Configuració",
+    "dialogTitle": "Genera la setmana",
+    "dialogDescription": "Setmana del {{start}} al {{end}}. Amb els mateixos ajustos i receptes, el resultat sempre és el mateix.",
+    "types": "Àpats per generar",
+    "mode": "Àpats existents",
+    "replace": "Substitueix els àpats existents",
+    "keep": "No substitueixis",
+    "replaceHelp": "Només canvien els tipus marcats; se’n substitueixen les receptes i els àpats personalitzats, però es conserven les notes.",
+    "keepHelp": "Només s’omplen les cel·les buides dels tipus marcats; es conserven totes les files existents.",
+    "submit": "Genera els àpats",
+    "settingsSaved": "Configuració desada",
+    "successTitle": "Setmana generada",
+    "successDescription_one": "{{count}} àpat generat.",
+    "successDescription_other": "{{count}} àpats generats.",
+    "partialTitle": "Generació incompleta",
+    "partialDescription_one": "{{generated}} àpats generats · {{count}} cel·la buida (falten receptes).",
+    "partialDescription_other": "{{generated}} àpats generats · {{count}} cel·les buides (falten receptes).",
+    "noChanges": "No hi ha àpats per generar: les cel·les ja són plenes.",
+    "emptyPool": "No hi ha receptes disponibles per a almenys un tipus marcat. Afegeix receptes o desmarca aquest tipus. No s’ha modificat res.",
+    "poolTooSmall": "Cal almenys 7 receptes disponibles per tipus marcat per substituir tota la setmana. No s’ha modificat res.",
+    "error": "No s’han pogut generar els àpats. Revisa el planificador abans de tornar-hi.",
+    "noTypes": "Marca almenys un tipus d’àpat."
   }
 }

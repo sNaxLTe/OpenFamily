@@ -1,3 +1,4 @@
+import { MEAL_TYPE_VALUES } from '@openfamily/shared';
 import { addDays, dayInZone, familyTimeZone, isoWeekdayOf } from './timeZone';
 import { query } from '../db';
 import { listAppointments } from '../routes/appointments';
@@ -54,7 +55,8 @@ export interface DisplaySnapshot {
 // How much of each list is read. The page shows fewer on a small screen, never more.
 export const DISPLAY_LIMITS = { tasks: 6, shopping: 12, notes: 3 } as const;
 
-const MEAL_ORDER = ['Petit-déjeuner', 'Déjeuner', 'Dîner', 'Snack'];
+// Unknown legacy strings still sort, as before; the shared list only adds Dessert.
+const MEAL_ORDER: readonly string[] = MEAL_TYPE_VALUES;
 
 const pad = (value: number): string => String(value).padStart(2, '0');
 

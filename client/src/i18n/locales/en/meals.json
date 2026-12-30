@@ -8,7 +8,8 @@
     "Petit-déjeuner": "Breakfast",
     "Déjeuner": "Lunch",
     "Dîner": "Dinner",
-    "Snack": "Snack"
+    "Snack": "Snack",
+    "Dessert": "Dessert"
   },
   "dialog": {
     "editTitle": "Edit meal",
@@ -72,5 +73,30 @@
     "loadRecipes": "Unable to load recipes.",
     "save": "Unable to save this meal.",
     "delete": "Unable to delete this meal."
+  },
+  "generator": {
+    "generate": "Generate",
+    "settings": "Settings",
+    "dialogTitle": "Generate the week",
+    "dialogDescription": "Week of {{start}} to {{end}}. With the same settings and recipes, the result is always the same.",
+    "types": "Meals to generate",
+    "mode": "Existing meals",
+    "replace": "Replace existing meals",
+    "keep": "Do not replace",
+    "replaceHelp": "Only selected types change; their recipes and custom meals are replaced, while notes are preserved.",
+    "keepHelp": "Only empty cells in selected types are filled; every existing row is preserved.",
+    "submit": "Generate meals",
+    "settingsSaved": "Settings saved",
+    "successTitle": "Week generated",
+    "successDescription_one": "{{count}} meal generated.",
+    "successDescription_other": "{{count}} meals generated.",
+    "partialTitle": "Incomplete generation",
+    "partialDescription_one": "{{generated}} meals generated · {{count}} cell left empty (not enough recipes).",
+    "partialDescription_other": "{{generated}} meals generated · {{count}} cells left empty (not enough recipes).",
+    "noChanges": "No meals to generate: the cells are already filled.",
+    "emptyPool": "No recipe is available for at least one selected type. Add recipes or uncheck that type. Nothing was changed.",
+    "poolTooSmall": "At least 7 available recipes per selected type are required to replace a whole week. Nothing was changed.",
+    "error": "Could not generate the meals. Check the planner before retrying.",
+    "noTypes": "Select at least one meal type."
   }
 }

@@ -121,7 +121,7 @@ they cannot be changed or deleted (`409 birthday_read_only`): a date of birth is
 | Tasks         | `GET` `POST /api/tasks`, `PUT` `DELETE /api/tasks/{id}`                            |
 | Recurring task history | `GET /api/tasks/completions?from={date}&to={date}`, `POST /api/tasks/{id}/completions`, `DELETE /api/tasks/{id}/completions/{date}` |
 | Appointments  | `GET` `POST /api/appointments`, `PUT` `DELETE /api/appointments/{id}`              |
-| Meal plan     | `GET` `POST /api/meal-plans`, `PUT` `DELETE /api/meal-plans/{id}`                  |
+| Meal plan     | `GET` `POST /api/meal-plans`, `PUT` `DELETE /api/meal-plans/{id}`, `POST /api/meals/generate` |
 | Recipes       | `GET /api/recipes`, `GET /api/recipes/{id}`                                        |
 | Family        | `GET /api/family`                                                                  |
 | Planning      | `GET /api/planning`                                                                |
@@ -138,6 +138,16 @@ theoretical projection from the current recurrence anchor, never proof of a comp
 clipped at the journal's deployment. `POST /api/tasks/{id}/completions` with `{"date":"YYYY-MM-DD"}`
 and `DELETE /api/tasks/{id}/completions/{date}` restore or remove a **strictly past** real day without
 changing the current task, its next due date or its rewards. Today still goes through `PUT` above.
+
+`POST /api/meals/generate` accepts `{"week":"YYYY-MM-DD","types":["Déjeuner","Dîner"],"replace":false}`.
+`week` is the first of seven days. `false` preserves every existing row and fills only absent slots;
+empty types are listed in `unfilled` without blocking other selected types. `true` replaces only the
+selected recipes/custom meals, preserves notes, and requires at least seven recipes per selected type.
+The same week, types and recipe pools always produce the same assignment. `409 empty_pool` means every
+selected non-replace pool is empty and a cell needs filling; `409 pool_too_small` means replace has
+fewer than seven recipes. Both write nothing. A partial non-replace fill returns `200` with an explicit
+`unfilled` array. Generation uses the same permissions as meal-plan editing and broadcasts `meal-plans`
+after commit.
 
 The OpenAPI document has every field of every route above.
 

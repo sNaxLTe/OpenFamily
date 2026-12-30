@@ -2,6 +2,7 @@
 // persistence: the store is recreated on every page load. It mirrors the shape
 // of the real API responses ({ success, data }).
 import { createSeed, type DemoStore } from './seed';
+import { MEAL_TYPE_VALUES } from '@openfamily/shared';
 
 let store: DemoStore = createSeed();
 
@@ -324,6 +325,134 @@ function budgetMonthly(year: number) {
             balance: stats.balance,
         };
     });
+}
+
+// Simplified in-browser mirror of POST /api/meals/generate. The production
+// seed and pool rules live in server/src/lib/mealGenerator.ts; this demo uses
+// a small deterministic string hash so the static page can exercise the same
+// visible guarantees without a server or Node's crypto module.
+const DEMO_MEAL_CATEGORY_ALIASES: Record<string, string[]> = {
+    'Petit-déjeuner': ['Petit-déjeuner'],
+    'Déjeuner': ['Déjeuner', 'Dîner', 'Plat', 'Entrée'],
+    'Dîner': ['Déjeuner', 'Dîner', 'Plat', 'Entrée'],
+    'Snack': ['Snack', 'Goûter'],
+    'Dessert': ['Dessert'],
+};
+const DEMO_MEAL_TAG_ALIASES: Record<string, string[]> = {
+    'Petit-déjeuner': ['petit-dejeuner', 'petit dejeuner', 'breakfast', 'brunch', 'desayuno', 'early'],
+    'Déjeuner': ['dejeuner', 'diner', 'lunch', 'dinner', 'plat', 'entree', 'main', 'almuerzo', 'comida'],
+    'Dîner': ['dejeuner', 'diner', 'lunch', 'dinner', 'plat', 'entree', 'main', 'cena', 'jantar'],
+    'Snack': ['snack', 'gouter', 'collation', 'encas', 'merienda', 'lanche'],
+    'Dessert': ['dessert', 'patisserie', 'sucre', 'cake', 'cookie', 'postre', 'sobremesa'],
+};
+const demoFold = (value: unknown): string => String(value ?? '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[\s_\-]+/g, ' ');
+const demoHash = (value: string): string => {
+    let hash = 2166136261;
+    for (let index = 0; index < value.length; index += 1) {
+        hash ^= value.charCodeAt(index);
+        hash = Math.imul(hash, 16777619);
+    }
+    return (hash >>> 0).toString(16).padStart(8, '0');
+};
+
+function generateDemoMeals(body: Json): Json {
+    const week = body.week;
+    const requested = Array.isArray(body.types) ? body.types : [];
+    if (typeof week !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(week)
+        || !Number.isFinite(Date.parse(`${week}T00:00:00Z`))
+        || new Date(`${week}T00:00:00Z`).toISOString().slice(0, 10) !== week
+        || requested.length === 0
+        || !requested.every((type) => typeof type === 'string' && (MEAL_TYPE_VALUES as readonly string[]).includes(type))
+        || new Set(requested).size !== requested.length
+        || typeof body.replace !== 'boolean') {
+        throw new Error('invalid_generate_request');
+    }
+    const types = MEAL_TYPE_VALUES.filter((type) => requested.includes(type));
+    const replace = body.replace as boolean;
+    const start = new Date(`${week}T00:00:00Z`);
+    const days = Array.from({ length: 7 }, (_, index) =>
+        new Date(start.getTime() + index * 86400000).toISOString().slice(0, 10));
+    const recipes = store.recipes as Json[];
+    const mealPlans = store.mealPlans as Json[];
+    const effective = new Set(demoCategories.recipe.map(demoFold));
+
+    // Plan every type before the first write: an error never leaves a partial week.
+    const plans = types.map((mealType) => {
+        const categories = new Set(DEMO_MEAL_CATEGORY_ALIASES[mealType].map(demoFold).filter((category) => effective.has(category)));
+        let pool = recipes.filter((recipe) => categories.has(demoFold(recipe.category)));
+        let source = 'categories';
+        if (pool.length === 0) {
+            const tags = new Set(DEMO_MEAL_TAG_ALIASES[mealType].map(demoFold));
+            pool = recipes.filter((recipe) => Array.isArray(recipe.tags)
+                && recipe.tags.some((tag) => tags.has(demoFold(tag))));
+            source = pool.length > 0 ? 'tags' : 'empty';
+        }
+        pool = [...pool].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+        const seed = `demo-v1|${week}|${types.join('|')}|${pool.map((recipe) => recipe.id).join('|')}`;
+        const ranked = [...pool].sort((a, b) =>
+            demoHash(`${seed}|${mealType}|${a.id}`).localeCompare(demoHash(`${seed}|${mealType}|${b.id}`))
+            || String(a.id).localeCompare(String(b.id)));
+        const existing = mealPlans.filter((meal) => meal.meal_type === mealType
+            && typeof meal.date === 'string' && days.includes(meal.date));
+        const assignments: Array<{ date: string; meal_type: string; recipe_id: string }> = [];
+        const unfilled: Array<{ date: string; meal_type: string }> = [];
+
+        if (replace) {
+            if (ranked.length < 7) throw new Error('pool_too_small');
+            days.forEach((date, index) => assignments.push({ date, meal_type: mealType, recipe_id: String(ranked[index].id) }));
+        } else {
+            const occupied = new Set(existing.map((meal) => meal.date));
+            const missing = days.filter((date) => !occupied.has(date));
+            if (missing.length > 0 && pool.length === 0) {
+                missing.forEach((date) => unfilled.push({ date, meal_type: mealType }));
+            } else {
+                const used = new Set(existing.map((meal) => meal.recipe_id).filter(Boolean));
+                const available = ranked.filter((recipe) => !used.has(recipe.id));
+                const count = Math.min(missing.length, available.length);
+                for (let index = 0; index < count; index += 1) {
+                    assignments.push({ date: missing[index], meal_type: mealType, recipe_id: String(available[index].id) });
+                }
+                missing.slice(count).forEach((date) => unfilled.push({ date, meal_type: mealType }));
+            }
+        }
+        return { mealType, source, size: pool.length, assignments, unfilled };
+    });
+
+    if (plans.every((plan) => plan.size === 0) && plans.some((plan) => plan.unfilled.length > 0)) {
+        throw new Error('empty_pool');
+    }
+
+    const generated: Json[] = [];
+    const unfilled = plans.flatMap((plan) => plan.unfilled);
+    for (const plan of plans) {
+        for (const assignment of plan.assignments) {
+            const recipe = recipes.find((item) => item.id === assignment.recipe_id);
+            const values = {
+                ...assignment,
+                custom_meal: null,
+                notes: null,
+                recipe: recipe ? { id: recipe.id, name: recipe.name } : null,
+            };
+            const existing = mealPlans.find((meal) => meal.date === assignment.date && meal.meal_type === assignment.meal_type);
+            if (existing && replace) {
+                const updated = update('mealPlans', String(existing.id), { ...values, notes: existing.notes ?? null });
+                if (updated) generated.push(updated);
+            } else if (!existing) {
+                generated.push(create('mealPlans', values));
+            } else {
+                unfilled.push({ date: assignment.date, meal_type: assignment.meal_type });
+            }
+        }
+    }
+    return {
+        week,
+        end: days[days.length - 1],
+        replace,
+        generated,
+        unfilled,
+        pools: plans.map((plan) => ({ meal_type: plan.mealType, size: plan.size, source: plan.source })),
+    };
 }
 
 async function route(method: string, path: string, q: Record<string, string>, body: Json): Promise<unknown> {
@@ -826,6 +955,7 @@ async function route(method: string, path: string, q: Record<string, string>, bo
     }
 
     // ── Meal plans ──────────────────────────────────────────────────────────────
+    if (path === '/api/meals/generate' && method === 'POST') return ok(generateDemoMeals(body));
     if (path === '/api/meal-plans' && method === 'GET') {
         let list = store.mealPlans as Json[];
         if (q.start_date && q.end_date) {

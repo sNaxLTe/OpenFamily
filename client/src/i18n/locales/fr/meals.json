@@ -8,7 +8,8 @@
     "Petit-déjeuner": "Petit-déjeuner",
     "Déjeuner": "Déjeuner",
     "Dîner": "Dîner",
-    "Snack": "Snack"
+    "Snack": "Snack",
+    "Dessert": "Dessert"
   },
   "dialog": {
     "editTitle": "Modifier le repas",
@@ -72,5 +73,30 @@
     "loadRecipes": "Impossible de charger les recettes.",
     "save": "Impossible d'enregistrer ce repas.",
     "delete": "Impossible de supprimer ce repas."
+  },
+  "generator": {
+    "generate": "Générer",
+    "settings": "Réglages",
+    "dialogTitle": "Générer la semaine",
+    "dialogDescription": "Semaine du {{start}} au {{end}}. À réglages et recettes identiques, le résultat est toujours le même.",
+    "types": "Repas à générer",
+    "mode": "Repas existants",
+    "replace": "Remplacer les repas existants",
+    "keep": "Ne pas remplacer",
+    "replaceHelp": "Seuls les types cochés changent ; leurs recettes et repas personnalisés sont remplacés, mais les notes sont conservées.",
+    "keepHelp": "Seules les cellules vides des types cochés sont remplies ; toutes les lignes existantes sont conservées.",
+    "submit": "Générer les repas",
+    "settingsSaved": "Réglages enregistrés",
+    "successTitle": "Semaine générée",
+    "successDescription_one": "{{count}} repas généré.",
+    "successDescription_other": "{{count}} repas générés.",
+    "partialTitle": "Génération incomplète",
+    "partialDescription_one": "{{generated}} repas générés · {{count}} cellule laissée vide (pas assez de recettes).",
+    "partialDescription_other": "{{generated}} repas générés · {{count}} cellules laissées vides (pas assez de recettes).",
+    "noChanges": "Aucun repas à générer : les cellules sont déjà remplies.",
+    "emptyPool": "Aucune recette disponible pour au moins un type coché. Ajoutez des recettes ou décochez ce type. Rien n’a été modifié.",
+    "poolTooSmall": "Il faut au moins 7 recettes disponibles par type coché pour remplacer toute la semaine. Rien n’a été modifié.",
+    "error": "Impossible de générer les repas. Vérifiez le planning avant de réessayer.",
+    "noTypes": "Cochez au moins un type de repas."
   }
 }

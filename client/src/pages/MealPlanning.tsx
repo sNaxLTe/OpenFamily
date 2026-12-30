@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { api } from '../lib/api';
-import { Plus, ChevronLeft, ChevronRight, Edit2, Trash2, ShoppingCart, Sparkles, Loader2, UtensilsCrossed, Download } from 'lucide-react';
+import { Plus, ChevronLeft, ChevronRight, Edit2, Trash2, ShoppingCart, Sparkles, Loader2, UtensilsCrossed, Download, Settings2, Check } from 'lucide-react';
 import { Card, CardContent, Button, Dialog, Input, Select, Textarea, useToast } from '../components/ui';
 import { format, startOfWeek, endOfWeek, eachDayOfInterval, addWeeks, subWeeks, isToday } from 'date-fns';
 import { dateLocale, weekStartsOn } from '../i18n/format';
@@ -10,6 +10,13 @@ import { foldText } from '../lib/textSearch';
 import { useAiEnabled } from '../lib/aiStatus';
 import { useAuth } from '../contexts/AuthContext';
 import { aiErrorKey } from '../components/app/MagicInput';
+import { MEAL_TYPE_VALUES, type MealType } from '@openfamily/shared';
+import {
+    defaultMealGeneratorSettings,
+    loadMealGeneratorSettings,
+    saveMealGeneratorSettings,
+    type MealGeneratorSettings,
+} from '../lib/mealGeneratorSettings';
 
 interface MealPlan {
     id: string;
@@ -39,7 +46,7 @@ interface IngredientLine {
     alreadyOnList: boolean;
 }
 
-const MEAL_TYPES = ['Petit-déjeuner', 'Déjeuner', 'Dîner', 'Snack'];
+const MEAL_TYPES: readonly string[] = MEAL_TYPE_VALUES;
 
 // One Tandoor meal plan entry, as returned by GET /api/integrations/tandoor/meal-plan.
 interface TandoorMealEntry {
@@ -57,6 +64,7 @@ interface TandoorMealEntry {
 const guessMealType = (tandoorType: string): string => {
     const name = foldText(tandoorType);
     if (/(petit|breakfast|brunch|matin|morning|desayuno|cafe da manha|pequeno almoco|завтрак|早)/.test(name)) return 'Petit-déjeuner';
+    if (/(dessert|patisserie|pastry|postres|postre|sobremesa|nachtisch|десерт|cake|cookie|蛋糕|甜点|布丁)/.test(name)) return 'Dessert';
     if (/(gouter|snack|collation|encas|merienda|lanche|перекус|点心|加餐|零食)/.test(name)) return 'Snack';
     if (/(midi|lunch|dejeuner|almuerzo|comida|almoco|обед|午)/.test(name)) return 'Déjeuner';
     if (/(soir|diner|dinner|supper|souper|cena|jantar|ужин|晚)/.test(name)) return 'Dîner';
@@ -108,6 +116,14 @@ const MealPlanning: React.FC = () => {
     const [tandoorOverwrite, setTandoorOverwrite] = useState(false);
     const [tandoorImporting, setTandoorImporting] = useState(false);
     const canImportTandoor = tandoorAvailable && user?.role !== 'enfant';
+    // M4: last used settings are per account and device. The draft is discarded
+    // on cancel; generating or explicitly saving settings makes it the new default.
+    const [generatorSettings, setGeneratorSettings] = useState<MealGeneratorSettings>(defaultMealGeneratorSettings);
+    const [generatorDraft, setGeneratorDraft] = useState<MealGeneratorSettings>(defaultMealGeneratorSettings);
+    const [generatorDialogOpen, setGeneratorDialogOpen] = useState(false);
+    const [generatorMode, setGeneratorMode] = useState<'generate' | 'settings'>('generate');
+    const [generating, setGenerating] = useState(false);
+    const [generatorError, setGeneratorError] = useState('');
 
     const [formData, setFormData] = useState({
         meal_type: 'Déjeuner',
@@ -126,6 +142,11 @@ const MealPlanning: React.FC = () => {
             .then((response) => setTandoorAvailable(Boolean(response.success && response.data.some((i) => i.type === 'tandoor'))))
             .catch(() => setTandoorAvailable(false));
     }, []);
+    useEffect(() => {
+        const loaded = loadMealGeneratorSettings(user?.id);
+        setGeneratorSettings(loaded);
+        setGeneratorDraft(loaded);
+    }, [user?.id]);
     useWebSocketUpdates('meal-plans', () => { void loadMealPlans(); });
     useWebSocketUpdates('recipes', () => { void loadRecipes(); });
 
@@ -489,6 +510,93 @@ const MealPlanning: React.FC = () => {
         }
     };
 
+    const copyGeneratorSettings = (settings: MealGeneratorSettings): MealGeneratorSettings => ({
+        ...settings,
+        types: [...settings.types],
+    });
+
+    const openGeneratorDialog = (mode: 'generate' | 'settings') => {
+        setGeneratorDraft(copyGeneratorSettings(generatorSettings));
+        setGeneratorMode(mode);
+        setGeneratorError('');
+        setGeneratorDialogOpen(true);
+    };
+
+    const persistGeneratorSettings = (settings: MealGeneratorSettings) => {
+        const normalized = copyGeneratorSettings(settings);
+        setGeneratorSettings(normalized);
+        setGeneratorDraft(copyGeneratorSettings(normalized));
+        if (user?.id) saveMealGeneratorSettings(user.id, normalized);
+    };
+
+    const toggleGeneratorType = (mealType: MealType) => {
+        setGeneratorDraft((current) => ({
+            ...current,
+            types: current.types.includes(mealType)
+                ? current.types.filter((type) => type !== mealType)
+                : MEAL_TYPE_VALUES.filter((type) => current.types.includes(type) || type === mealType),
+        }));
+        setGeneratorError('');
+    };
+
+    const handleGeneratorSubmit = async () => {
+        if (generatorDraft.types.length === 0) {
+            setGeneratorError(t('meals:generator.noTypes'));
+            return;
+        }
+        if (generatorMode === 'settings') {
+            persistGeneratorSettings(generatorDraft);
+            setGeneratorDialogOpen(false);
+            showToast({ title: t('meals:generator.settingsSaved') });
+            return;
+        }
+
+        setGenerating(true);
+        setGeneratorError('');
+        try {
+            const start = startOfWeek(currentWeek, { weekStartsOn: weekStartsOn() });
+            const response = await api.post<{
+                success: boolean;
+                data: { generated: unknown[]; unfilled: unknown[] };
+            }>('/api/meals/generate', {
+                week: format(start, 'yyyy-MM-dd'),
+                types: generatorDraft.types,
+                replace: generatorDraft.replace,
+            });
+            if (!response.success) throw new Error('invalid_generate_request');
+
+            const generated = response.data.generated.length;
+            const unfilled = response.data.unfilled.length;
+            persistGeneratorSettings(generatorDraft);
+            setGeneratorDialogOpen(false);
+            void loadMealPlans();
+            if (generated === 0 && unfilled === 0) {
+                showToast({ title: t('meals:generator.noChanges') });
+            } else if (unfilled > 0) {
+                showToast({
+                    title: t('meals:generator.partialTitle'),
+                    description: t('meals:generator.partialDescription', { count: unfilled, generated }),
+                });
+            } else {
+                showToast({
+                    title: t('meals:generator.successTitle'),
+                    description: t('meals:generator.successDescription', { count: generated }),
+                });
+            }
+        } catch (error) {
+            const code = error instanceof Error ? error.message : '';
+            setGeneratorError(
+                code === 'empty_pool'
+                    ? t('meals:generator.emptyPool')
+                    : code === 'pool_too_small'
+                        ? t('meals:generator.poolTooSmall')
+                        : t('meals:generator.error')
+            );
+        } finally {
+            setGenerating(false);
+        }
+    };
+
     const weekStart = startOfWeek(currentWeek, { weekStartsOn: weekStartsOn() });
     const weekEnd = endOfWeek(currentWeek, { weekStartsOn: weekStartsOn() });
     const weekDays = eachDayOfInterval({ start: weekStart, end: weekEnd });
@@ -510,6 +618,8 @@ const MealPlanning: React.FC = () => {
                 return 'from-purple-50 to-pink-50 border-purple-200 dark:from-purple-950/30 dark:to-pink-950/30 dark:border-purple-800';
             case 'Snack':
                 return 'from-emerald-50 to-teal-50 border-emerald-200 dark:from-emerald-950/30 dark:to-teal-950/30 dark:border-emerald-800';
+            case 'Dessert':
+                return 'from-rose-50 to-pink-50 border-rose-200 dark:from-rose-950/30 dark:to-pink-950/30 dark:border-rose-800';
             default:
                 return 'from-gray-50 to-gray-100 border-gray-200 dark:from-gray-900/30 dark:to-gray-800/30 dark:border-gray-700';
         }
@@ -558,6 +668,14 @@ const MealPlanning: React.FC = () => {
                         onClick={() => setCurrentWeek(addWeeks(currentWeek, 1))}
                     >
                         <ChevronRight className="w-4 h-4" />
+                    </Button>
+                    <Button size="sm" onClick={() => openGeneratorDialog('generate')}>
+                        <UtensilsCrossed className="w-4 h-4 mr-2" />
+                        {t('meals:generator.generate')}
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => openGeneratorDialog('settings')}>
+                        <Settings2 className="w-4 h-4 mr-2" />
+                        {t('meals:generator.settings')}
                     </Button>
                     <Button size="sm" onClick={openShoppingDialog}>
                         <ShoppingCart className="w-4 h-4 mr-2" />
@@ -884,6 +1002,122 @@ const MealPlanning: React.FC = () => {
                     )}
                 </div>
             </Dialog>
+            {/* M4 deterministic week generator: the replace choice is the confirmation. */}
+            <Dialog
+                open={generatorDialogOpen}
+                onOpenChange={(open) => { if (!open && !generating) setGeneratorDialogOpen(false); }}
+                title={generatorMode === 'generate' ? t('meals:generator.dialogTitle') : t('meals:generator.settings')}
+                description={generatorMode === 'generate' ? t('meals:generator.dialogDescription', {
+                    start: format(weekStart, 'dd MMM', { locale: dateLocale() }),
+                    end: format(weekEnd, 'dd MMM yyyy', { locale: dateLocale() }),
+                }) : undefined}
+                dismissible={false}
+            >
+                <form
+                    className="space-y-4"
+                    onSubmit={(event) => { event.preventDefault(); void handleGeneratorSubmit(); }}
+                >
+                    <fieldset disabled={generating}>
+                        <legend className="mb-2 text-label font-medium text-foreground">
+                            {t('meals:generator.types')}
+                        </legend>
+                        <div className="flex flex-wrap gap-2">
+                            {MEAL_TYPE_VALUES.map((mealType) => {
+                                const selected = generatorDraft.types.includes(mealType);
+                                return (
+                                    <button
+                                        key={mealType}
+                                        type="button"
+                                        aria-pressed={selected}
+                                        onClick={() => toggleGeneratorType(mealType)}
+                                        className={`inline-flex min-h-11 items-center gap-1.5 rounded-pill border px-3 text-caption font-medium transition-colors ${
+                                            selected
+                                                ? 'border-primary bg-primary-soft text-primary'
+                                                : 'border-border bg-card text-foreground hover:bg-surface-2'
+                                        }`}
+                                    >
+                                        {selected && <Check className="h-4 w-4" aria-hidden="true" />}
+                                        {mealTypeLabel(mealType)}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </fieldset>
+
+                    <fieldset disabled={generating}>
+                        <legend className="mb-2 text-label font-medium text-foreground">
+                            {t('meals:generator.mode')}
+                        </legend>
+                        <div className="space-y-2">
+                            <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-input border border-border p-3">
+                                <input
+                                    type="radio"
+                                    name="meal-generator-replace"
+                                    checked={!generatorDraft.replace}
+                                    onChange={() => setGeneratorDraft((current) => ({ ...current, replace: false }))}
+                                    className="mt-0.5 h-4 w-4 border-border text-primary focus:ring-primary"
+                                />
+                                <span>
+                                    <span className="block text-body-sm font-medium text-foreground">
+                                        {t('meals:generator.keep')}
+                                    </span>
+                                    <span className="block text-micro text-muted-foreground">
+                                        {t('meals:generator.keepHelp')}
+                                    </span>
+                                </span>
+                            </label>
+                            <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-input border border-border p-3">
+                                <input
+                                    type="radio"
+                                    name="meal-generator-replace"
+                                    checked={generatorDraft.replace}
+                                    onChange={() => setGeneratorDraft((current) => ({ ...current, replace: true }))}
+                                    className="mt-0.5 h-4 w-4 border-border text-primary focus:ring-primary"
+                                />
+                                <span>
+                                    <span className="block text-body-sm font-medium text-foreground">
+                                        {t('meals:generator.replace')}
+                                    </span>
+                                    <span className="block text-micro text-muted-foreground">
+                                        {t('meals:generator.replaceHelp')}
+                                    </span>
+                                </span>
+                            </label>
+                        </div>
+                    </fieldset>
+
+                    {generatorError && (
+                        <div role="alert" className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                            {generatorError}
+                        </div>
+                    )}
+
+                    <div className="flex justify-end gap-3 pt-2">
+                        <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            disabled={generating}
+                            onClick={() => setGeneratorDialogOpen(false)}
+                        >
+                            {t('common:actions.cancel')}
+                        </Button>
+                        <Button type="submit" size="sm" disabled={generating}>
+                            {generating ? (
+                                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                            ) : generatorMode === 'settings' ? (
+                                <Check className="w-4 h-4 mr-2" />
+                            ) : (
+                                <UtensilsCrossed className="w-4 h-4 mr-2" />
+                            )}
+                            {generatorMode === 'settings'
+                                ? t('common:actions.save')
+                                : t('meals:generator.submit')}
+                        </Button>
+                    </div>
+                </form>
+            </Dialog>
+
             {/* AI dinner suggestions dialog */}
             <Dialog
                 open={aiDialogOpen}

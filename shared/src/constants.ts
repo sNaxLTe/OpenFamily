@@ -43,9 +43,12 @@ export const MEAL_TYPES = {
     LUNCH: 'Déjeuner',
     DINNER: 'Dîner',
     SNACK: 'Snack',
+    DESSERT: 'Dessert',
 } as const;
 
 export type MealType = typeof MEAL_TYPES[keyof typeof MEAL_TYPES];
+/** Canonical display/generation order; stored meal types keep their French names. */
+export const MEAL_TYPE_VALUES: readonly MealType[] = Object.values(MEAL_TYPES);
 
 // Task Frequencies
 export const TASK_FREQUENCIES = {

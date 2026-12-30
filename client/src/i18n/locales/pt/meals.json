@@ -8,7 +8,8 @@
     "Petit-déjeuner": "Café da Manhã",
     "Déjeuner": "Almoço",
     "Dîner": "Jantar",
-    "Snack": "Lanche"
+    "Snack": "Lanche",
+    "Dessert": "Sobremesa"
   },
   "dialog": {
     "editTitle": "Editar refeição",
@@ -72,5 +73,30 @@
     "loadRecipes": "Não foi possível carregar as receitas.",
     "save": "Não foi possível salvar esta refeição.",
     "delete": "Não foi possível excluir esta refeição."
+  },
+  "generator": {
+    "generate": "Gerar",
+    "settings": "Configurações",
+    "dialogTitle": "Gerar a semana",
+    "dialogDescription": "Semana de {{start}} a {{end}}. Com as mesmas configurações e receitas, o resultado é sempre o mesmo.",
+    "types": "Refeições a gerar",
+    "mode": "Refeições existentes",
+    "replace": "Substituir as refeições existentes",
+    "keep": "Não substituir",
+    "replaceHelp": "Somente os tipos selecionados mudam; receitas e refeições personalizadas são substituídas, mas as notas são preservadas.",
+    "keepHelp": "Somente células vazias dos tipos selecionados são preenchidas; todas as linhas existentes são preservadas.",
+    "submit": "Gerar refeições",
+    "settingsSaved": "Configurações salvas",
+    "successTitle": "Semana gerada",
+    "successDescription_one": "{{count}} refeição gerada.",
+    "successDescription_other": "{{count}} refeições geradas.",
+    "partialTitle": "Geração incompleta",
+    "partialDescription_one": "{{generated}} refeições geradas · {{count}} célula vazia (receitas insuficientes).",
+    "partialDescription_other": "{{generated}} refeições geradas · {{count}} células vazias (receitas insuficientes).",
+    "noChanges": "Nenhuma refeição a gerar: as células já estão preenchidas.",
+    "emptyPool": "Nenhuma receita disponível para pelo menos um tipo selecionado. Adicione receitas ou desmarque esse tipo. Nada foi alterado.",
+    "poolTooSmall": "São necessárias pelo menos 7 receitas disponíveis por tipo selecionado para substituir a semana inteira. Nada foi alterado.",
+    "error": "Não foi possível gerar as refeições. Verifique o planejamento antes de tentar novamente.",
+    "noTypes": "Selecione pelo menos um tipo de refeição."
   }
 }

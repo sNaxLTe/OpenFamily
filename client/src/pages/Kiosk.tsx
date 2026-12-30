@@ -23,6 +23,7 @@ import { loadKioskConfig, saveKioskConfig, moveSection, type KioskConfig, type K
 import { KIOSK_SCOPES, groupByDay, scopeApiRange, taskInScope, type DayGroup } from '../lib/kioskScope';
 import { planningMembers } from '../lib/planningMembers';
 import { appointmentVisible, firstName, planningEntryVisible, taskVisible, toggleMember } from '../lib/kioskMembers';
+import { MEAL_TYPE_VALUES } from '@openfamily/shared';
 import { freshnessInfo } from '../lib/kioskFreshness';
 import { useHolidays } from '../hooks/useHolidays';
 import { HolidayBanner, HolidayDayBadges } from '../components/app/HolidayDayBadges';
@@ -63,7 +64,7 @@ interface PlanningEntry {
 
 interface ShoppingItem { id: string; name: string; quantity?: number; unit?: string; is_checked: boolean }
 
-const MEAL_ORDER = ['Petit-déjeuner', 'Déjeuner', 'Dîner', 'Snack'];
+const MEAL_ORDER: readonly string[] = MEAL_TYPE_VALUES;
 
 const isoDay = (d: Date) => ((d.getDay() + 6) % 7) + 1; // Mon=1 … Sun=7
 const pad = (n: number) => String(n).padStart(2, '0');

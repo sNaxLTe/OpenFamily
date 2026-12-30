@@ -8,7 +8,8 @@
     "Petit-déjeuner": "Desayuno",
     "Déjeuner": "Almuerzo",
     "Dîner": "Cena",
-    "Snack": "Tentempié"
+    "Snack": "Tentempié",
+    "Dessert": "Postre"
   },
   "dialog": {
     "editTitle": "Editar comida",
@@ -72,5 +73,30 @@
     "loadRecipes": "No se pueden cargar las recetas.",
     "save": "No se puede guardar esta comida.",
     "delete": "No se puede eliminar esta comida."
+  },
+  "generator": {
+    "generate": "Generar",
+    "settings": "Ajustes",
+    "dialogTitle": "Generar la semana",
+    "dialogDescription": "Semana del {{start}} al {{end}}. Con los mismos ajustes y recetas, el resultado siempre es el mismo.",
+    "types": "Comidas para generar",
+    "mode": "Comidas existentes",
+    "replace": "Reemplazar las comidas existentes",
+    "keep": "No reemplazar",
+    "replaceHelp": "Solo cambian los tipos marcados; se reemplazan sus recetas y comidas personalizadas, pero se conservan las notas.",
+    "keepHelp": "Solo se rellenan las celdas vacías de los tipos marcados; se conservan todas las filas existentes.",
+    "submit": "Generar comidas",
+    "settingsSaved": "Ajustes guardados",
+    "successTitle": "Semana generada",
+    "successDescription_one": "{{count}} comida generada.",
+    "successDescription_other": "{{count}} comidas generadas.",
+    "partialTitle": "Generación incompleta",
+    "partialDescription_one": "{{generated}} comidas generadas · {{count}} celda vacía (faltan recetas).",
+    "partialDescription_other": "{{generated}} comidas generadas · {{count}} celdas vacías (faltan recetas).",
+    "noChanges": "No hay comidas que generar: las celdas ya están ocupadas.",
+    "emptyPool": "No hay recetas disponibles para al menos un tipo marcado. Añade recetas o desmarca ese tipo. No se ha modificado nada.",
+    "poolTooSmall": "Se necesitan al menos 7 recetas disponibles por tipo marcado para reemplazar toda la semana. No se ha modificado nada.",
+    "error": "No se pudieron generar las comidas. Revisa el planificador antes de reintentar.",
+    "noTypes": "Marca al menos un tipo de comida."
   }
 }

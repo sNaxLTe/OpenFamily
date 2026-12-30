@@ -64,7 +64,7 @@ export const Dialog: React.FC<DialogProps> = ({
                         </div>
                         <DialogPrimitive.Close
                             aria-label={t('common:actions.close')}
-                            className="rounded-input p-3 text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
+                            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-input text-muted-foreground transition-colors hover:bg-surface-2 hover:text-foreground"
                         >
                             <X className="h-5 w-5" />
                             <span className="sr-only">{t('common:actions.close')}</span>

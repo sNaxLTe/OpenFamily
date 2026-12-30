@@ -51,7 +51,7 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         emptyPlanning: 'Personne de prévu aujourd\'hui',
         emptyTasks: 'Tout est fait',
         emptyShopping: 'Rien à acheter',
-        mealTypes: { 'Petit-déjeuner': 'Petit-déjeuner', 'Déjeuner': 'Déjeuner', 'Dîner': 'Dîner', 'Snack': 'Snack' },
+        mealTypes: { 'Petit-déjeuner': 'Petit-déjeuner', 'Déjeuner': 'Déjeuner', 'Dîner': 'Dîner', 'Snack': 'Snack', 'Dessert': 'Dessert' },
     },
     en: {
         today: 'Today',
@@ -72,7 +72,7 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         emptyPlanning: 'Nobody scheduled today',
         emptyTasks: 'All caught up',
         emptyShopping: 'Nothing to buy',
-        mealTypes: { 'Petit-déjeuner': 'Breakfast', 'Déjeuner': 'Lunch', 'Dîner': 'Dinner', 'Snack': 'Snack' },
+        mealTypes: { 'Petit-déjeuner': 'Breakfast', 'Déjeuner': 'Lunch', 'Dîner': 'Dinner', 'Snack': 'Snack', 'Dessert': 'Dessert' },
     },
     pt: {
         today: 'Hoje',
@@ -93,7 +93,7 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         emptyPlanning: 'Ninguém agendado hoje',
         emptyTasks: 'Tudo em dia',
         emptyShopping: 'Nada para comprar',
-        mealTypes: { 'Petit-déjeuner': 'Café da Manhã', 'Déjeuner': 'Almoço', 'Dîner': 'Jantar', 'Snack': 'Lanche' },
+        mealTypes: { 'Petit-déjeuner': 'Café da Manhã', 'Déjeuner': 'Almoço', 'Dîner': 'Jantar', 'Snack': 'Lanche', 'Dessert': 'Sobremesa' },
     },
     ru: {
         today: 'Сегодня',
@@ -114,7 +114,7 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         emptyPlanning: 'На сегодня ни у кого нет расписания',
         emptyTasks: 'Все задачи выполнены',
         emptyShopping: 'Покупать ничего не нужно',
-        mealTypes: { 'Petit-déjeuner': 'Завтрак', 'Déjeuner': 'Обед', 'Dîner': 'Ужин', 'Snack': 'Перекус' },
+        mealTypes: { 'Petit-déjeuner': 'Завтрак', 'Déjeuner': 'Обед', 'Dîner': 'Ужин', 'Snack': 'Перекус', 'Dessert': 'Десерт' },
     },
     es: {
         today: 'Hoy',
@@ -135,7 +135,7 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         emptyPlanning: 'Nadie tiene horario hoy',
         emptyTasks: 'Todo al día',
         emptyShopping: 'Nada por comprar',
-        mealTypes: { 'Petit-déjeuner': 'Desayuno', 'Déjeuner': 'Almuerzo', 'Dîner': 'Cena', 'Snack': 'Tentempié' },
+        mealTypes: { 'Petit-déjeuner': 'Desayuno', 'Déjeuner': 'Almuerzo', 'Dîner': 'Cena', 'Snack': 'Tentempié', 'Dessert': 'Postre' },
     },
     ca: {
         today: 'Avui',
@@ -156,7 +156,7 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         emptyPlanning: 'Ningú no té horari avui',
         emptyTasks: 'Tot al dia',
         emptyShopping: 'No hi ha res per comprar',
-        mealTypes: { 'Petit-déjeuner': 'Esmorzar', 'Déjeuner': 'Dinar', 'Dîner': 'Sopar', 'Snack': 'Refrigeri' },
+        mealTypes: { 'Petit-déjeuner': 'Esmorzar', 'Déjeuner': 'Dinar', 'Dîner': 'Sopar', 'Snack': 'Refrigeri', 'Dessert': 'Postres' },
     },
     zh: {
         today: '今天',
@@ -177,7 +177,7 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         emptyPlanning: '今天没有成员行程',
         emptyTasks: '所有任务都完成了',
         emptyShopping: '没有待购商品',
-        mealTypes: { 'Petit-déjeuner': '早餐', 'Déjeuner': '午餐', 'Dîner': '晚餐', 'Snack': '加餐' },
+        mealTypes: { 'Petit-déjeuner': '早餐', 'Déjeuner': '午餐', 'Dîner': '晚餐', 'Snack': '加餐', 'Dessert': '甜点' },
     },
     de: {
         today: 'Heute',
@@ -198,6 +198,6 @@ export const DISPLAY_STRINGS: Record<Language, DisplayStrings> = {
         emptyPlanning: 'Heute niemand eingeplant',
         emptyTasks: 'Alles erledigt',
         emptyShopping: 'Nichts zu kaufen',
-        mealTypes: { 'Petit-déjeuner': 'Frühstück', 'Déjeuner': 'Mittagessen', 'Dîner': 'Abendessen', 'Snack': 'Snack' },
+        mealTypes: { 'Petit-déjeuner': 'Frühstück', 'Déjeuner': 'Mittagessen', 'Dîner': 'Abendessen', 'Snack': 'Snack', 'Dessert': 'Dessert' },
     },
 };

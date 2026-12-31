@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
     buildCategoryColorMap,
+    buildVisibleCategoryColorMap,
     buildMonthlyCategorySeries,
     CATEGORY_PALETTE_LIGHT,
     getOtherCategoryColor,
@@ -42,6 +43,52 @@ describe('buildCategoryColorMap', () => {
         const dark = buildCategoryColorMap(categories, categories, true);
         expect(dark.get('Category 0')).not.toBe(colors.get('Category 0'));
         expect(getOtherCategoryColor(false)).not.toBe(getOtherCategoryColor(true));
+    });
+
+    it('colors only visible shares, without letting family or Other categories exhaust the palette', () => {
+        const family = [
+            'Logement', 'Alimentation', 'Transport', 'Santé', 'Loisirs', 'Abonnements',
+            'Assurance', 'Enfants', 'Maison', 'Autre', 'Prélèvements', 'Courses',
+        ];
+        const visible = ['Logement', 'Abonnements', 'Prélèvements', 'Courses', 'Legacy'];
+        const shares = [
+            ...visible.map((category, index) => ({
+                key: `cat${index}` as const,
+                categories: [category],
+                total: 100 - index,
+                isOther: false,
+            })),
+            {
+                key: 'cat5' as const,
+                categories: ['Alimentation', 'Transport'],
+                total: 20,
+                isOther: true,
+            },
+        ];
+        const colors = buildVisibleCategoryColorMap(shares, family);
+        expect([...colors.keys()].sort()).toEqual([...visible].sort());
+        expect(new Set(colors.values()).size).toBe(visible.length);
+        expect(colors.has('Alimentation')).toBe(false);
+        expect(colors.has('Transport')).toBe(false);
+    });
+
+    it('never gives a visible category the reserved Other color, including family rank 9 and legacy hashes', () => {
+        const family = [
+            'Logement', 'Alimentation', 'Transport', 'Santé', 'Loisirs', 'Abonnements',
+            'Assurance', 'Enfants', 'Maison', 'Autre', 'Prélèvements', 'Courses',
+        ];
+        const visible = ['Abonnements', 'Assurance', 'Enfants', 'Maison', 'Autre', 'Legacy C'];
+        const shares = visible.map((category, index) => ({
+            key: `cat${index}` as const,
+            categories: [category],
+            total: 100 - index,
+            isOther: false,
+        }));
+        for (const isDark of [false, true]) {
+            const colors = buildVisibleCategoryColorMap(shares, family, isDark);
+            expect(new Set(colors.values()).size).toBe(visible.length);
+            expect([...colors.values()]).not.toContain(getOtherCategoryColor(isDark));
+        }
     });
 });
 

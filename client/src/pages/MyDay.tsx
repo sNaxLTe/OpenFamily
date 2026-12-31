@@ -14,7 +14,7 @@ import {
     Users,
     ChevronRight,
 } from 'lucide-react';
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { cn } from '../lib/utils';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -62,6 +62,13 @@ import { HolidayBanner } from '../components/app/HolidayDayBadges';
  * clock tick for « dans X min » — no network polling.
  */
 
+interface MyDayUndoSnapshot {
+    /** Pending task exactly as shown before the completion tap. */
+    original: MyDayTask;
+    /** Authoritative task returned by the completion PUT. */
+    completed: MyDayTask;
+}
+
 const MyDay: React.FC = () => {
     const { t } = useTranslation(['myDay', 'common', 'calendar', 'holidays', 'tasks', 'kiosk']);
     const { user, isModuleEnabled } = useAuth();
@@ -76,9 +83,10 @@ const MyDay: React.FC = () => {
     const [doneTasks, setDoneTasks] = React.useState<MyDayTask[]>([]);
     const [pendingTaskIds, setPendingTaskIds] = React.useState<Set<string>>(new Set());
     const doneTaskTimers = React.useRef<Map<string, number>>(new Map());
+    const doneTaskSnapshots = React.useRef<Map<string, MyDayUndoSnapshot>>(new Map());
     const taskOperationCounter = React.useRef(0);
     const taskOperations = React.useRef<Map<string, number>>(new Map());
-    const taskOverlays = React.useRef<Map<string, boolean>>(new Map());
+    const taskOverlays = React.useRef<Map<string, { isCompleted: boolean; dueDate?: string | null }>>(new Map());
     const taskRevision = React.useRef(0);
     const loadCounter = React.useRef(0);
     const [loading, setLoading] = React.useState(true);
@@ -94,11 +102,13 @@ const MyDay: React.FC = () => {
 
     React.useEffect(() => {
         const timers = doneTaskTimers.current;
+        const snapshots = doneTaskSnapshots.current;
         const operations = taskOperations.current;
         const overlays = taskOverlays.current;
         return () => {
             timers.forEach((timer) => window.clearTimeout(timer));
             timers.clear();
+            snapshots.clear();
             operations.clear();
             overlays.clear();
             taskRevision.current += 1;
@@ -131,7 +141,12 @@ const MyDay: React.FC = () => {
             const nextAppointments = aptRes.success ? aptRes.data : [];
             const nextTasks = (taskRes.success ? taskRes.data : []).map((task) => {
                 const optimistic = taskOverlays.current.get(task.id);
-                return optimistic === undefined ? task : { ...task, is_completed: optimistic };
+                if (!optimistic) return task;
+                return {
+                    ...task,
+                    is_completed: optimistic.isCompleted,
+                    ...(optimistic.dueDate !== undefined ? { due_date: optimistic.dueDate } : {}),
+                };
             });
             setMembers(nextMembers);
             setAppointments(nextAppointments);
@@ -188,18 +203,19 @@ const MyDay: React.FC = () => {
         clearDoneTaskTimer(id);
         const timer = window.setTimeout(() => {
             setDoneTasks((current) => current.filter((item) => item.id !== id));
+            doneTaskSnapshots.current.delete(id);
             doneTaskTimers.current.delete(id);
         }, 5_000);
         doneTaskTimers.current.set(id, timer);
     };
 
-    const nextTaskOperation = (id: string, isCompleted: boolean): number | null => {
+    const nextTaskOperation = (id: string, isCompleted: boolean, dueDate?: string | null): number | null => {
         // One in-flight PUT per task. The controls are disabled as well, and
         // this ref guard closes the gap before React renders that disabled state.
         if (taskOperations.current.has(id)) return null;
         const operation = ++taskOperationCounter.current;
         taskOperations.current.set(id, operation);
-        taskOverlays.current.set(id, isCompleted);
+        taskOverlays.current.set(id, { isCompleted, dueDate });
         setPendingTaskIds((current) => new Set(current).add(id));
         taskRevision.current += 1;
         return operation;
@@ -224,6 +240,7 @@ const MyDay: React.FC = () => {
     const completeMyDayTask = (task: MyDayTask) => {
         const operation = nextTaskOperation(task.id, true);
         if (operation === null) return;
+        doneTaskSnapshots.current.delete(task.id);
         setTasks((current) => current.map((item) => item.id === task.id ? { ...item, is_completed: true } : item));
         setDoneTasks((current) => [...current.filter((item) => item.id !== task.id), { ...task, is_completed: true }]);
         clearDoneTaskTimer(task.id);
@@ -232,43 +249,88 @@ const MyDay: React.FC = () => {
                 if (!settleTaskOperation(task.id, operation)) return;
                 if (response.data?.pending_approval) {
                     clearDoneTaskTimer(task.id);
+                    doneTaskSnapshots.current.delete(task.id);
                     setDoneTasks((current) => current.filter((item) => item.id !== task.id));
                     showToast({
                         title: t('tasks:approval.toastTitle'),
                         description: t('tasks:approval.toastDescription'),
                     });
                 } else {
+                    doneTaskSnapshots.current.set(task.id, {
+                        original: task,
+                        completed: response.data ?? { ...task, is_completed: true },
+                    });
                     // The five seconds of usable undo start when the PUT is
                     // confirmed, never while a slow request disables the button.
                     scheduleDoneTaskExpiry(task.id);
                 }
                 void load();
             })
-            .catch(() => {
+            .catch((error) => {
                 if (!settleTaskOperation(task.id, operation)) return;
                 clearDoneTaskTimer(task.id);
+                doneTaskSnapshots.current.delete(task.id);
                 setDoneTasks((current) => current.filter((item) => item.id !== task.id));
-                setTasks((current) => current.map((item) => item.id === task.id ? { ...item, is_completed: false } : item));
+                if (error instanceof ApiError && error.status === 409) {
+                    // Another device won the transition: hide our optimistic row
+                    // until the authoritative GET, never render a guessed state.
+                    setTasks((current) => current.filter((item) => item.id !== task.id));
+                } else {
+                    setTasks((current) => current.map((item) => item.id === task.id ? { ...item, is_completed: false } : item));
+                }
                 showToast({ title: t('tasks:errors.toggleTask') });
                 void load();
             });
     };
 
     const undoMyDayTask = (task: MyDayTask) => {
-        const operation = nextTaskOperation(task.id, false);
+        const snapshot = doneTaskSnapshots.current.get(task.id);
+        if (!snapshot) {
+            clearDoneTaskTimer(task.id);
+            setDoneTasks((current) => current.filter((item) => item.id !== task.id));
+            showToast({ title: t('tasks:errors.toggleTask') });
+            void load();
+            return;
+        }
+        const originalDueDate = snapshot.original.due_date?.slice(0, 10) ?? null;
+        const expectedDueDate = snapshot.completed.due_date?.slice(0, 10) ?? null;
+        const operation = nextTaskOperation(task.id, false, originalDueDate);
         if (operation === null) return;
         clearDoneTaskTimer(task.id);
         setDoneTasks((current) => current.filter((item) => item.id !== task.id));
-        setTasks((current) => current.map((item) => item.id === task.id ? { ...item, is_completed: false } : item));
-        void api.put(`/api/tasks/${task.id}`, { is_completed: false })
+        // Restore the original occurrence optimistically: a recurring task must
+        // reappear in today/overdue immediately, not only after the next GET.
+        setTasks((current) => current.map((item) => item.id === task.id
+            ? { ...item, ...snapshot.original, is_completed: false }
+            : item));
+        void api.put(`/api/tasks/${task.id}`, {
+            is_completed: false,
+            due_date: originalDueDate,
+            expected_due_date: expectedDueDate,
+            expected_completed_guard: snapshot.completed.completed_at_guard ?? null,
+        })
             .then(() => {
-                if (settleTaskOperation(task.id, operation)) void load();
-            })
-            .catch(() => {
                 if (!settleTaskOperation(task.id, operation)) return;
-                setTasks((current) => current.map((item) => item.id === task.id ? { ...item, is_completed: true } : item));
-                setDoneTasks((current) => [...current.filter((item) => item.id !== task.id), task]);
-                scheduleDoneTaskExpiry(task.id);
+                doneTaskSnapshots.current.delete(task.id);
+                void load();
+            })
+            .catch((error) => {
+                if (!settleTaskOperation(task.id, operation)) return;
+                const staleGuard = error instanceof ApiError && error.status === 409;
+                // Never overwrite a concurrent edit with our optimistic snapshot.
+                // A 409 invalidates this undo snapshot and hides the optimistic row
+                // until authoritative reload; other errors restore the snapshot for retry.
+                if (staleGuard) {
+                    doneTaskSnapshots.current.delete(task.id);
+                    setDoneTasks((current) => current.filter((item) => item.id !== task.id));
+                    setTasks((current) => current.filter((item) => item.id !== task.id));
+                } else {
+                    setTasks((current) => current.map((item) => item.id === task.id
+                        ? { ...item, ...snapshot.completed, is_completed: true }
+                        : item));
+                    setDoneTasks((current) => [...current.filter((item) => item.id !== task.id), snapshot.completed]);
+                    scheduleDoneTaskExpiry(task.id);
+                }
                 showToast({ title: t('tasks:errors.toggleTask') });
                 void load();
             });

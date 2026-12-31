@@ -176,7 +176,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                             )}
                             <NotificationBell />
                             {/* Theme and sign-out live in "More" on a phone; the header carries them on a wide screen. */}
-                            <div className="hidden items-center gap-2 lg:flex">
+                            <div className="app-header-wide-actions hidden items-center gap-2 lg:flex">
                                 <Button
                                     variant="secondary"
                                     size="icon"

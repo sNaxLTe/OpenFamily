@@ -80,9 +80,13 @@ const sanitizePoints = (value: unknown): number => {
  * Credit one 'earn' transaction per assigned member for a completed task.
  * The note is the task title so the history stays readable on its own.
  */
-const awardTaskPoints = async (task: { id: string; title: string; points: number; assigned_to: string[] }, userId: string) => {
+const awardTaskPoints = async (
+    task: { id: string; title: string; points: number; assigned_to: string[] },
+    userId: string,
+    q: QueryFn = query,
+) => {
     for (const memberId of task.assigned_to) {
-        await query(
+        await q(
             `INSERT INTO reward_transactions (user_id, member_id, task_id, points, type, note)
              VALUES ($1, $2, $3, $4, 'earn', $5)`,
             [userId, memberId, task.id, task.points, task.title]
@@ -401,6 +405,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
         const {
             title, description, is_completed, due_date, frequency, priority, assigned_to, points, category,
             recurrence_anchor, recurrence_custom_value, recurrence_custom_unit, estimated_minutes,
+            expected_due_date, expected_completed_guard,
         } = req.body;
 
         // Rappels push (fonctionnalité 14) : mêmes bornes qu'au POST ; un
@@ -416,8 +421,14 @@ router.put('/:id', async (req: AuthRequest, res) => {
         }
 
         // The previous state drives the reward logic (false→true transition only).
+        // The exact text/epoch projections avoid the API's seconds-only timestamp
+        // formatting when guarding or reversing a precise completion cycle.
         const existingResult = await query(
-            'SELECT * FROM tasks WHERE id = $1 AND user_id = $2',
+            `SELECT *,
+                    ROW(tasks.*)::text AS task_row_version,
+                    completed_at::text AS completed_at_exact,
+                    extract(epoch from completed_at)::text AS completed_at_guard
+             FROM tasks WHERE id = $1 AND user_id = $2`,
             [id, req.userId]
         );
         if (existingResult.rows.length === 0) {
@@ -425,6 +436,38 @@ router.put('/:id', async (req: AuthRequest, res) => {
         }
         const existing = existingResult.rows[0];
         const isParent = await isParentAccount(req.actualUserId);
+
+        // Mon jour undo restores the exact pre-completion occurrence. The due day
+        // and exact completion version form an optimistic guard: a concurrent edit
+        // or newer cycle wins rather than being overwritten by a stale snapshot.
+        const hasRestoreGuard = expected_due_date !== undefined || expected_completed_guard !== undefined;
+        let expectedDueDate: string | null = null;
+        let expectedCompletedGuard: string | null = null;
+        if (hasRestoreGuard) {
+            const parseGuardDate = (value: unknown): string | null | undefined => {
+                if (value === null) return null;
+                return typeof value === 'string' && parseIsoDay(value) ? value : undefined;
+            };
+            const parseGuardVersion = (value: unknown): string | null | undefined => {
+                if (value === null) return null;
+                return typeof value === 'string' && /^-?\d+(?:\.\d+)?$/.test(value) ? value : undefined;
+            };
+            const expected = parseGuardDate(expected_due_date);
+            const restored = parseGuardDate(due_date);
+            const expectedCompletion = parseGuardVersion(expected_completed_guard);
+            if (is_completed !== false || due_date === undefined || expected === undefined
+                || restored === undefined || expectedCompletion === undefined
+                || expected_due_date === undefined || expected_completed_guard === undefined) {
+                return res.status(400).json({ success: false, error: 'Invalid task restore guard' });
+            }
+            expectedDueDate = expected;
+            expectedCompletedGuard = expectedCompletion;
+            const currentDueDate = existing.due_date == null ? null : String(existing.due_date).slice(0, 10);
+            const currentCompletedGuard = existing.completed_at_guard ?? null;
+            if (!existing.is_completed || currentDueDate !== expectedDueDate || currentCompletedGuard !== expectedCompletedGuard) {
+                return res.status(409).json({ success: false, error: 'Task changed since completion' });
+            }
+        }
 
         const updates: string[] = [];
         const values: any[] = [];
@@ -556,6 +599,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
         const completionLogDate = journalCompletion ? await familyToday(req.userId!) : null;
 
         let rewardsChanged = false;
+        let reverseRewards = false;
         // Award AFTER the UPDATE so the transactions' created_at is >= the new
         // completed_at — the reversal filter on un-complete relies on that order.
         let awardAfterUpdate: { points: number; assigned_to: string[] } | null = null;
@@ -607,14 +651,7 @@ router.put('/:id', async (req: AuthRequest, res) => {
                 // transactions created at-or-after completed_at belong to this
                 // cycle (recurring chores are re-completed later, producing new
                 // rows with later timestamps — earlier cycles stay untouched).
-                const deleted = await query(
-                    `DELETE FROM reward_transactions
-                     WHERE task_id = $1 AND user_id = $2 AND type = 'earn'
-                       AND created_at >= COALESCE($3::timestamp, '-infinity'::timestamp)
-                     RETURNING id`,
-                    [id, req.userId, existing.completed_at || null]
-                );
-                if (deleted.rows.length > 0) rewardsChanged = true;
+                reverseRewards = true;
                 if (existing.pending_approval) {
                     updates.push('pending_approval = false');
                     rewardsChanged = true;
@@ -626,17 +663,52 @@ router.put('/:id', async (req: AuthRequest, res) => {
             return res.status(400).json({ success: false, error: 'No fields to update' });
         }
 
-        // The task state and its same-day journal repair commit or roll back
-        // together. Transition-gated rewards remain in their existing order.
+        const updateValues = [...values, id, req.userId];
+        let completionStateGuardSql = '';
+        if (is_completed !== undefined) {
+            // The SELECT happens before several validation awaits. Guard the whole
+            // row in the atomic UPDATE: due date, recurrence, points and assignees
+            // all feed the transition, so guarding only is_completed is not enough.
+            updateValues.push(existing.task_row_version ?? null);
+            completionStateGuardSql = ` AND ROW(tasks.*)::text IS NOT DISTINCT FROM $${updateValues.length}::text`;
+        }
+        let restoreGuardSql = '';
+        if (hasRestoreGuard) {
+            updateValues.push(expectedDueDate);
+            const dueDateParam = updateValues.length;
+            updateValues.push(expectedCompletedGuard);
+            // due_date is a naive TIMESTAMP in legacy rows: compare its calendar
+            // day, like the API and the early check, not midnight exactly.
+            restoreGuardSql = ` AND due_date::date IS NOT DISTINCT FROM $${dueDateParam}::date`
+                + ` AND extract(epoch from completed_at) IS NOT DISTINCT FROM $${updateValues.length}::numeric`;
+        }
+        const guardSql = `${completionStateGuardSql}${restoreGuardSql}`;
+
+        // The guarded task state, reward changes and same-day journal repair
+        // commit or roll back together. The UPDATE comes first so a stale guard
+        // cannot delete or award rewards or journal rows before returning 409.
         const result = await withTransaction(async (tx) => {
             const updatedResult = await tx.query(
                 `UPDATE tasks
            SET ${updates.join(', ')}
-           WHERE id = $${values.length + 1} AND user_id = $${values.length + 2}
-           RETURNING *`,
-                [...values, id, req.userId],
+           WHERE id = $${values.length + 1} AND user_id = $${values.length + 2}${guardSql}
+           RETURNING *, extract(epoch from completed_at)::text AS completed_at_guard`,
+                updateValues,
             );
             if (updatedResult.rows.length === 0) return null;
+
+            // A legacy true/NULL row has no identifiable current cycle: uncomplete
+            // the task but never turn reward reversal into a delete of all history.
+            if (reverseRewards && existing.completed_at_exact) {
+                const deleted = await tx.query(
+                    `DELETE FROM reward_transactions
+                     WHERE task_id = $1 AND user_id = $2 AND type = 'earn'
+                       AND created_at >= $3::timestamp
+                     RETURNING id`,
+                    [id, req.userId, existing.completed_at_exact],
+                );
+                if (deleted.rows.length > 0) rewardsChanged = true;
+            }
 
             if (completionLogDate) {
                 if (is_completed === true) {
@@ -645,10 +717,27 @@ router.put('/:id', async (req: AuthRequest, res) => {
                     await deleteTaskCompletion(tx.query, id, completionLogDate);
                 }
             }
+
+            if (awardAfterUpdate) {
+                await awardTaskPoints(
+                    { id, title: updatedResult.rows[0].title, points: awardAfterUpdate.points, assigned_to: awardAfterUpdate.assigned_to },
+                    req.userId!,
+                    tx.query,
+                );
+            }
             return updatedResult;
         });
 
         if (!result || result.rows.length === 0) {
+            if (hasRestoreGuard || is_completed !== undefined) {
+                const stillExists = await query(
+                    'SELECT 1 FROM tasks WHERE id = $1 AND user_id = $2',
+                    [id, req.userId],
+                );
+                if (stillExists.rows.length > 0) {
+                    return res.status(409).json({ success: false, error: 'Task changed since completion' });
+                }
+            }
             return res.status(404).json({ success: false, error: 'Task not found' });
         }
 
@@ -672,13 +761,6 @@ router.put('/:id', async (req: AuthRequest, res) => {
             await query(
                 `DELETE FROM tasks_reminder_log WHERE task_id = $1 AND kind = 'due' AND log_date = $2::date`,
                 [id, targetDay]
-            );
-        }
-
-        if (awardAfterUpdate) {
-            await awardTaskPoints(
-                { id, title: result.rows[0].title, points: awardAfterUpdate.points, assigned_to: awardAfterUpdate.assigned_to },
-                req.userId!
             );
         }
 

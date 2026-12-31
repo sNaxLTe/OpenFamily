@@ -57,8 +57,9 @@ const hashCategory = (value: string): number => {
     return hash >>> 0;
 };
 
+/** Neutral reserved for the grouped Other share; never present in either assignable palette. */
 export const getOtherCategoryColor = (isDark = false): string =>
-    isDark ? '#94a3b8' : '#64748b';
+    isDark ? '#6b7280' : '#9ca3af';
 
 /**
  * Assign stable colors from the family's category order, with a deterministic
@@ -97,6 +98,22 @@ export const buildCategoryColorMap = (
         used.add(color);
     }
     return result;
+};
+
+/**
+ * Colors for the shares actually drawn in the annual chart. Family settings and
+ * categories grouped into the neutral Other share must not consume the palette:
+ * at most five visible expense categories therefore always get distinct colors.
+ */
+export const buildVisibleCategoryColorMap = (
+    shares: readonly BudgetCategoryShare[],
+    familyCategories: readonly string[],
+    isDark = false,
+): Map<string, string> => {
+    const visibleNames = shares
+        .filter((share) => !share.isOther)
+        .flatMap((share) => share.categories);
+    return buildCategoryColorMap(visibleNames, familyCategories, isDark);
 };
 
 /**

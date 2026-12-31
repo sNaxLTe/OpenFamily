@@ -68,6 +68,7 @@ export interface MyDayTask {
     is_completed: boolean;
     pending_approval?: boolean;
     due_date?: string | null;
+    completed_at_guard?: string | null;
     created_at?: string;
     assigned_to?: string[];
     assigned_to_members?: Array<{ id: string; name: string; color: string }>;

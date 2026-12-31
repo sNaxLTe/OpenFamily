@@ -41,6 +41,19 @@ const del = (path: string, token = parent.token) => request(app).delete(path).se
 const familyDay = (offset: number, zone = 'UTC'): string =>
     addDays(dayInZone(new Date(), zone), offset);
 
+/** Wait until the request being tested is actually inside its SQL delay barrier. */
+const waitForPgSleep = async (): Promise<void> => {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+        const active = await query(
+            `SELECT count(*)::int AS n FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event = 'PgSleep'`,
+        );
+        if (active.rows[0].n > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error('Timed out waiting for the SQL delay barrier');
+};
+
 const createTask = async (body: Record<string, unknown>, token = parent.token): Promise<any> => {
     const response = await post('/api/tasks', { title: 'Corvée', ...body }, token);
     expect(response.status).toBe(200);
@@ -614,6 +627,232 @@ describe('PUT /api/tasks/:id journal integration', () => {
         expect((await put(`/api/tasks/${task.id}`, { is_completed: false })).status).toBe(200);
         rows = await completionsFor(task.id);
         expect(rows).toHaveLength(0);
+    });
+
+    it('restores the original due date with a guard and reverses the current journal and rewards', async () => {
+        const memberId = await makeMember();
+        const originalDue = familyDay(0);
+        const task = await createTask({
+            frequency: 'Hebdomadaire', due_date: originalDue, points: 5, assigned_to: [memberId],
+        });
+        const completed = await put(`/api/tasks/${task.id}`, { is_completed: true });
+        expect(completed.status).toBe(200);
+        const completedDue = String(completed.body.data.due_date).slice(0, 10);
+        expect(completedDue).toBe(familyDay(7));
+        expect(await completionsFor(task.id)).toHaveLength(1);
+        expect((await query('SELECT count(*)::int AS n FROM reward_transactions WHERE task_id = $1', [task.id])).rows[0].n).toBe(1);
+
+        const undone = await put(`/api/tasks/${task.id}`, {
+            is_completed: false,
+            due_date: originalDue,
+            expected_due_date: completedDue,
+            expected_completed_guard: completed.body.data.completed_at_guard,
+        });
+        expect(undone.status).toBe(200);
+        expect(undone.body.data.is_completed).toBe(false);
+        expect(undone.body.data.completed_at).toBeNull();
+        expect(undone.body.data.completed_at_guard).toBeNull();
+        expect(String(undone.body.data.due_date).slice(0, 10)).toBe(originalDue);
+        expect(await completionsFor(task.id)).toHaveLength(0);
+        expect((await query('SELECT count(*)::int AS n FROM reward_transactions WHERE task_id = $1', [task.id])).rows[0].n).toBe(0);
+    });
+
+    it('rejects a stale or invalid restore guard without changing task, journal or rewards', async () => {
+        const memberId = await makeMember();
+        const originalDue = familyDay(0);
+        const task = await createTask({
+            frequency: 'Hebdomadaire', due_date: originalDue, points: 5, assigned_to: [memberId],
+        });
+        const completed = await put(`/api/tasks/${task.id}`, { is_completed: true });
+        const completedDue = String(completed.body.data.due_date).slice(0, 10);
+        const concurrentlyEditedDue = familyDay(9);
+        await query('UPDATE tasks SET due_date = $2 WHERE id = $1', [task.id, concurrentlyEditedDue]);
+
+        const stale = await put(`/api/tasks/${task.id}`, {
+            is_completed: false,
+            due_date: originalDue,
+            expected_due_date: completedDue,
+            expected_completed_guard: completed.body.data.completed_at_guard,
+        });
+        expect(stale.status).toBe(409);
+        const stored = await query(
+            'SELECT is_completed, due_date::text FROM tasks WHERE id = $1',
+            [task.id],
+        );
+        expect(stored.rows[0].is_completed).toBe(true);
+        expect(String(stored.rows[0].due_date).slice(0, 10)).toBe(concurrentlyEditedDue);
+        expect(await completionsFor(task.id)).toHaveLength(1);
+        expect((await query('SELECT count(*)::int AS n FROM reward_transactions WHERE task_id = $1', [task.id])).rows[0].n).toBe(1);
+
+        expect((await put(`/api/tasks/${task.id}`, {
+            is_completed: false,
+            due_date: originalDue,
+            expected_due_date: 'not-a-date',
+            expected_completed_guard: completed.body.data.completed_at_guard,
+        })).status).toBe(400);
+        expect((await put(`/api/tasks/${task.id}`, {
+            is_completed: false,
+            expected_due_date: completedDue,
+            expected_completed_guard: completed.body.data.completed_at_guard,
+        })).status).toBe(400);
+        expect((await put(`/api/tasks/${task.id}`, {
+            is_completed: false,
+            due_date: originalDue,
+            expected_due_date: completedDue,
+            expected_completed_guard: 'not-a-guard',
+        })).status).toBe(400);
+    });
+
+    it('rejects a stale completion version even when the due day is unchanged', async () => {
+        const memberId = await makeMember();
+        const originalDue = familyDay(0);
+        const task = await createTask({
+            frequency: 'Une fois', due_date: originalDue, points: 5, assigned_to: [memberId],
+        });
+        const completed = await put(`/api/tasks/${task.id}`, { is_completed: true });
+        expect(completed.status).toBe(200);
+        expect(String(completed.body.data.due_date).slice(0, 10)).toBe(originalDue);
+        const expectedCompletedGuard = completed.body.data.completed_at_guard;
+        expect(expectedCompletedGuard).toBeTruthy();
+        await query(
+            "UPDATE tasks SET completed_at = completed_at + interval '1 microsecond' WHERE id = $1",
+            [task.id],
+        );
+
+        const stale = await put(`/api/tasks/${task.id}`, {
+            is_completed: false,
+            due_date: originalDue,
+            expected_due_date: originalDue,
+            expected_completed_guard: expectedCompletedGuard,
+        });
+        expect(stale.status).toBe(409);
+        const stored = await query(
+            'SELECT is_completed, extract(epoch from completed_at)::text AS completed_guard FROM tasks WHERE id = $1',
+            [task.id],
+        );
+        expect(stored.rows[0].is_completed).toBe(true);
+        expect(stored.rows[0].completed_guard).not.toBe(expectedCompletedGuard);
+        expect((await query('SELECT count(*)::int AS n FROM reward_transactions WHERE task_id = $1', [task.id])).rows[0].n).toBe(1);
+    });
+
+    it('does not overwrite a concurrent due-date edit during completion', async () => {
+        const memberId = await makeMember();
+        const originalDue = familyDay(0);
+        const concurrentDue = familyDay(9);
+        const task = await createTask({
+            frequency: 'Quotidien', due_date: originalDue, points: 5, assigned_to: [memberId],
+        });
+        await query('DROP TRIGGER IF EXISTS test_delay_completion_statement ON tasks');
+        await query('DROP FUNCTION IF EXISTS test_delay_completion_statement');
+        await query(
+            `CREATE FUNCTION test_delay_completion_statement() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN
+               IF current_query() LIKE '%is_completed%' THEN PERFORM pg_sleep(2); END IF;
+               RETURN NULL;
+             END; $$`,
+        );
+        await query(
+            `CREATE TRIGGER test_delay_completion_statement
+             BEFORE UPDATE ON tasks FOR EACH STATEMENT
+             EXECUTE FUNCTION test_delay_completion_statement()`,
+        );
+        let completionPromise: Promise<{ status: number }> | null = null;
+        try {
+            completionPromise = Promise.resolve(put(`/api/tasks/${task.id}`, { is_completed: true }));
+            await waitForPgSleep();
+
+            const edit = await put(`/api/tasks/${task.id}`, { due_date: concurrentDue });
+            expect(edit.status).toBe(200);
+            const completion = await completionPromise;
+            expect(completion.status).toBe(409);
+            const stored = await query('SELECT is_completed, due_date::text FROM tasks WHERE id = $1', [task.id]);
+            expect(stored.rows[0].is_completed).toBe(false);
+            expect(String(stored.rows[0].due_date).slice(0, 10)).toBe(concurrentDue);
+            expect((await query('SELECT count(*)::int AS n FROM reward_transactions WHERE task_id = $1', [task.id])).rows[0].n).toBe(0);
+            expect(await completionsFor(task.id)).toHaveLength(0);
+        } finally {
+            await query('DROP TRIGGER IF EXISTS test_delay_completion_statement ON tasks');
+            await query('DROP FUNCTION IF EXISTS test_delay_completion_statement');
+            if (completionPromise) await Promise.resolve(completionPromise).catch(() => undefined);
+        }
+    });
+
+    it('accepts the day guard on a legacy due timestamp with a time component', async () => {
+        const memberId = await makeMember();
+        const originalDue = familyDay(0);
+        const task = await createTask({
+            frequency: 'Une fois', due_date: originalDue, points: 5, assigned_to: [memberId],
+        });
+        await query('UPDATE tasks SET due_date = $2::timestamp WHERE id = $1', [task.id, `${originalDue} 14:30:00`]);
+        const completed = await put(`/api/tasks/${task.id}`, { is_completed: true });
+        expect(completed.status).toBe(200);
+
+        const undone = await put(`/api/tasks/${task.id}`, {
+            is_completed: false,
+            due_date: originalDue,
+            expected_due_date: originalDue,
+            expected_completed_guard: completed.body.data.completed_at_guard,
+        });
+        expect(undone.status).toBe(200);
+        expect(undone.body.data.is_completed).toBe(false);
+        expect(String(undone.body.data.due_date).slice(0, 10)).toBe(originalDue);
+        expect((await query('SELECT count(*)::int AS n FROM reward_transactions WHERE task_id = $1', [task.id])).rows[0].n).toBe(0);
+    });
+
+    it('never deletes historical rewards when a legacy completed row has no completion timestamp', async () => {
+        const memberId = await makeMember();
+        const task = await createTask({
+            frequency: 'Une fois', due_date: familyDay(-2), points: 5, assigned_to: [memberId],
+        });
+        await query('UPDATE tasks SET is_completed = true, completed_at = NULL WHERE id = $1', [task.id]);
+        await query(
+            `INSERT INTO reward_transactions (user_id, member_id, task_id, points, type, note, created_at)
+             VALUES
+                ($1, $2, $3, 5, 'earn', 'cycle ancien', NOW() - interval '2 days'),
+                ($1, $2, $3, 5, 'earn', 'cycle plus ancien', NOW() - interval '3 days')`,
+            [parent.user.id, memberId, task.id],
+        );
+
+        const undone = await put(`/api/tasks/${task.id}`, { is_completed: false });
+        expect(undone.status).toBe(200);
+        expect(undone.body.data.is_completed).toBe(false);
+        expect((await query('SELECT count(*)::int AS n FROM reward_transactions WHERE task_id = $1', [task.id])).rows[0].n).toBe(2);
+    });
+
+    it('awards only one cycle when two devices complete the same task concurrently', async () => {
+        const memberId = await makeMember();
+        const task = await createTask({
+            frequency: 'Quotidien', due_date: familyDay(-1), points: 5, assigned_to: [memberId],
+        });
+        // Hold the first UPDATE inside a trigger until pg_stat_activity confirms
+        // the barrier, then start the second request against the stale snapshot.
+        // This forces a real interleaving instead of relying on a fixed delay.
+        await query('DROP TRIGGER IF EXISTS test_delay_task_completion_trigger ON tasks');
+        await query('DROP FUNCTION IF EXISTS test_delay_task_completion');
+        await query(
+            `CREATE FUNCTION test_delay_task_completion() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN PERFORM pg_sleep(1.5); RETURN NEW; END; $$`,
+        );
+        await query(
+            `CREATE TRIGGER test_delay_task_completion_trigger
+             BEFORE UPDATE ON tasks FOR EACH ROW
+             WHEN (OLD.id = '${task.id}'::uuid)
+             EXECUTE FUNCTION test_delay_task_completion()`,
+        );
+        try {
+            const first = Promise.resolve(put(`/api/tasks/${task.id}`, { is_completed: true }));
+            await waitForPgSleep();
+            const second = Promise.resolve(put(`/api/tasks/${task.id}`, { is_completed: true }));
+            const responses = await Promise.all([first, second]);
+            expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
+            const stored = await query('SELECT is_completed FROM tasks WHERE id = $1', [task.id]);
+            expect(stored.rows[0].is_completed).toBe(true);
+            expect((await query('SELECT count(*)::int AS n FROM reward_transactions WHERE task_id = $1', [task.id])).rows[0].n).toBe(1);
+            expect(await completionsFor(task.id)).toHaveLength(1);
+        } finally {
+            await query('DROP TRIGGER IF EXISTS test_delay_task_completion_trigger ON tasks');
+            await query('DROP FUNCTION IF EXISTS test_delay_task_completion');
+        }
     });
 
     it('repairs repeated true without double-advancing, double-awarding or duplicating the log', async () => {

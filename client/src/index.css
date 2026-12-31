@@ -284,6 +284,10 @@
   min-block-size: 2.75rem;
 }
 
+:root[data-screen-orientation^='landscape'] .app-header-wide-actions {
+  display: none;
+}
+
 :root[data-screen-orientation^='landscape'] .app-header-actions .app-rail-control:active,
 :root[data-screen-orientation^='landscape'] .app-nav-link:active {
   opacity: 0.75;
@@ -330,9 +334,17 @@
   padding-block: 0.5rem;
 }
 
+:root[data-screen-orientation^='landscape'] .app-nav-icon {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  flex: none;
+}
+
 :root[data-screen-orientation^='landscape'] .app-nav-label {
   min-inline-size: 0;
   max-inline-size: 100%;
+  font-size: 0.625rem;
+  line-height: 1;
 }
 
 :root[data-screen-orientation^='landscape'] .app-fab {
@@ -398,6 +410,21 @@
   padding-inline-end: 0;
   border-inline-start-width: 0;
   border-inline-end-width: 1px;
+}
+
+/* Keep phone chrome typography identical across rotation. Larger portrait
+   screens and tablets keep their existing responsive type scale. */
+@media (max-width: 479px) {
+  .app-nav-icon {
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    flex: none;
+  }
+
+  .app-nav-label {
+    font-size: 0.625rem;
+    line-height: 1;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

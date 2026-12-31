@@ -22,7 +22,7 @@ import { yearDelta } from '../../lib/budgetHero';
 import { buildCategoriesPrefill, buildCategoryPrefill, buildMonthPrefill, type ReportPrefill } from '../../lib/reportPrefill';
 import { deleteWithUndo } from '../../lib/undoDelete';
 import {
-    buildCategoryColorMap,
+    buildVisibleCategoryColorMap,
     buildMonthlyCategorySeries,
     getOtherCategoryColor,
     type BudgetCategoryShare,
@@ -242,14 +242,11 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
         ...row,
         month: monthShort(row.monthIndex),
     })), [categorySeries, year]);
-    const categoryColorMap = useMemo(() => {
-        const names = categorySeries.shares.flatMap((share) => share.categories);
-        return buildCategoryColorMap(
-            [...familyCategories.budget, ...names],
-            familyCategories.budget,
-            actualTheme === 'dark'
-        );
-    }, [categorySeries, familyCategories.budget, actualTheme]);
+    const categoryColorMap = useMemo(() => buildVisibleCategoryColorMap(
+        categorySeries.shares,
+        familyCategories.budget,
+        actualTheme === 'dark'
+    ), [categorySeries, familyCategories.budget, actualTheme]);
     const activeChartData = stackMode === 'category' ? categoryChartData : chartData;
     const hasChartData = stackMode === 'category'
         ? categorySeries.rows.some((row) => row.income !== 0 || row.totalExpenses !== 0)

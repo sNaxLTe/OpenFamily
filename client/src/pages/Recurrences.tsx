@@ -54,6 +54,16 @@ const emptyBundle = (from: string, to: string, timezone?: string): RecurrencesBu
     occurrences: [],
 });
 
+/** One word per line keeps the full title readable in a narrow journal column. */
+const recurrenceTitleLines = (title: string): string => {
+    const trimmed = title.trim();
+    return trimmed ? trimmed.split(/\s+/).join('\n') : '';
+};
+
+/** Visual initial requested for compact member bubbles; full member name stays in aria/title. */
+const memberInitial = (name: string): string =>
+    Array.from(firstName(name))[0]?.toLocaleUpperCase() || '?';
+
 /**
  * Bullet-journal des tâches récurrentes. The server owns recurrence validity
  * and theoretical occurrence expansion; this page only assembles its days,
@@ -401,23 +411,36 @@ const Recurrences: React.FC = () => {
                                     <th
                                         key={task.id}
                                         scope="col"
-                                        className="sticky top-0 z-30 min-w-24 max-w-28 border-b border-r border-border bg-card px-2 py-2 align-top"
+                                        className="sticky top-0 z-30 min-w-20 max-w-24 border-b border-r border-border bg-card [padding-inline:5px] py-2 align-top"
                                         data-recurrence-task={task.id}
                                     >
-                                        <div className="w-24 max-w-full">
-                                            <p className="truncate text-caption font-semibold text-foreground" title={task.title}>{task.title}</p>
+                                        <div className="w-[5.375rem] max-w-full">
+                                            <p
+                                                className="whitespace-pre-line break-words [overflow-wrap:anywhere] text-caption font-semibold leading-tight text-foreground"
+                                                title={task.title}
+                                                aria-label={task.title}
+                                            >
+                                                {recurrenceTitleLines(task.title)}
+                                            </p>
                                             {task.assigned_to_members && task.assigned_to_members.length > 0 && (
                                                 <span className="mt-1.5 flex flex-wrap gap-1">
-                                                    {task.assigned_to_members.map((member) => (
-                                                        <Badge
-                                                            key={member.id}
-                                                            variant="secondary"
-                                                            style={softLabelStyle(memberLabelColor(member.color, DEFAULT_EVENT_COLOR), isDark)}
-                                                            className="!min-h-[20px] !px-2 !py-0"
-                                                        >
-                                                            {firstName(member.name)}
-                                                        </Badge>
-                                                    ))}
+                                                    {task.assigned_to_members.map((member) => {
+                                                        const memberName = firstName(member.name);
+                                                        return (
+                                                            <Badge
+                                                                key={member.id}
+                                                                variant="secondary"
+                                                                role="img"
+                                                                style={softLabelStyle(memberLabelColor(member.color, DEFAULT_EVENT_COLOR), isDark)}
+                                                                className="!min-h-6 !w-6 !justify-center !rounded-full !px-0 !py-0"
+                                                                title={member.name}
+                                                                aria-label={member.name}
+                                                                data-recurrence-member={member.id}
+                                                            >
+                                                                {memberInitial(memberName)}
+                                                            </Badge>
+                                                        );
+                                                    })}
                                                 </span>
                                             )}
                                         </div>

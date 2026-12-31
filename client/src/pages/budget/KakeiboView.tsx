@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../lib/api';
 import { formatCurrency } from '../../lib/utils';
+import { useBudgetCategoryColors } from '../../hooks/useBudgetCategoryColors';
 import { PiggyBank, Wallet, Target, Sparkles, TrendingUp, Pencil, Check, X } from 'lucide-react';
 
 // Kakeibo view of the current month. Read-only for children; parents can edit the
@@ -50,6 +51,9 @@ const KakeiboView: React.FC<Props> = ({ month, year, canEdit, currency, category
     const [goalDraft, setGoalDraft] = useState('');
     const [notesDraft, setNotesDraft] = useState('');
     const [savingNotes, setSavingNotes] = useState(false);
+    const { colorFor: categoryColor } = useBudgetCategoryColors(
+        data?.byCategory.map((line) => line.category) ?? []
+    );
 
     const load = async () => {
         setLoadError(false);
@@ -273,7 +277,7 @@ const KakeiboView: React.FC<Props> = ({ month, year, canEdit, currency, category
                 <div className="mt-4 space-y-1.5">
                     {data.byCategory.map((line) => (
                         <div key={line.category} className="flex items-center gap-2 text-sm">
-                            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: PILLAR_META[line.pillar].color }} />
+                            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: categoryColor(line.category) }} />
                             <span className="flex-1 text-foreground">{categoryLabel(line.category)}</span>
                             <span className="text-muted-foreground">{cur(line.amount)}</span>
                         </div>

@@ -6,7 +6,8 @@ import { Bookmark, Trash2, BarChart3, Table2 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { friendlyApiError } from '../../lib/friendlyError';
 import { useAuth } from '../../contexts/AuthContext';
-import { useCategories } from '../../hooks/useCategories';
+import { useBudgetCategoryColors } from '../../hooks/useBudgetCategoryColors';
+import { buildReportCategoryStack, type ReportCategoryTotal } from '../../lib/budgetReportCategories';
 import { cn, formatCurrency } from '../../lib/utils';
 import { appendExactCategoryParams, type ReportPrefill } from '../../lib/reportPrefill';
 import { dateLocale } from '../../i18n/format';
@@ -42,6 +43,8 @@ interface ReportRow {
     count: number;
     average: number;
     recurring_total: number;
+    /** Additive in the fork; absent when paired with an older server. */
+    categories?: ReportCategoryTotal[];
 }
 
 interface ReportData {
@@ -62,12 +65,8 @@ interface FamilyMember {
     color: string;
 }
 
-const CHART_COLORS = [
-    '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6',
-    '#ec4899', '#14b8a6', '#f97316', '#6366f1', '#84cc16',
-];
-
-// Bar colours per report type: recurring strong, one-off light.
+// Semantic fallback colours for responses from an older server that does not
+// yet include rows[].categories. Current servers use category colours instead.
 const TYPE_COLORS: Record<ReportType, { recurring: string; oneOff: string }> = {
     expenses: { recurring: '#dc2626', oneOff: '#fca5a5' },
     income: { recurring: '#059669', oneOff: '#6ee7b7' },
@@ -93,20 +92,37 @@ const Switch: React.FC<{ checked: boolean; onChange: () => void; label: string }
         aria-checked={checked}
         aria-label={label}
         onClick={onChange}
-        className={cn(
-            'relative -m-2 h-7 w-12 shrink-0 rounded-full p-2 transition-colors',
-            checked ? 'bg-primary' : 'border border-border bg-surface-2'
-        )}
+        className="relative h-11 w-12 shrink-0 rounded-full"
     >
-        <span className={cn(
-            'absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all',
-            checked ? 'left-6' : 'left-1'
-        )} />
+        <span
+            aria-hidden="true"
+            className={cn(
+                'absolute left-0 top-1/2 h-7 w-12 -translate-y-1/2 rounded-full p-2 transition-colors',
+                checked ? 'bg-primary' : 'border border-border bg-surface-2'
+            )}
+        />
+        <span
+            aria-hidden="true"
+            className={cn(
+                'absolute top-1/2 h-5 w-5 -translate-y-1/2 rounded-full bg-white shadow transition-all',
+                checked ? 'left-6' : 'left-1'
+            )}
+        />
     </button>
 );
 
 // min-h-11: 44 px touch target on selects/inputs (iPhone-first).
 const selectCls = 'min-h-11 rounded-input border border-border bg-surface-1 px-2 py-1.5 text-xs text-foreground';
+
+// Recharts colours legend text with the series colour by default. Keep the
+// swatch semantic, but use the foreground token for readable text in both themes.
+const renderLegendText = (value: unknown) => <span className="text-foreground">{String(value)}</span>;
+
+const reportCategoryLabel = (
+    category: string,
+    label: (value: string) => string,
+    uncategorized: string,
+): string => category.trim().length > 0 ? label(category) : uncategorized;
 
 interface ReportExplorerProps {
     currency: string;
@@ -120,8 +136,6 @@ interface ReportExplorerProps {
 const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel, prefill, onPrefillConsumed }) => {
     const { t } = useTranslation(['budget', 'common']);
     const { user } = useAuth();
-    const { categories: familyCategories } = useCategories();
-    const budgetCategories = familyCategories.budget;
 
     // T3: a drill-down prefill is merged into the config HERE, in the state
     // initializer, so it is in place before the first render and the first
@@ -150,6 +164,12 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
     const [error, setError] = useState('');
     const [showTable, setShowTable] = useState(false);
     const [members, setMembers] = useState<FamilyMember[]>([]);
+    const { budgetCategories, colorFor: categoryColor } = useBudgetCategoryColors(
+        data?.rows.flatMap((row) => [
+            ...(data.params.split === 'category' && row.key !== null ? [String(row.key)] : []),
+            ...(row.categories ?? []).map((segment) => segment.category),
+        ]) ?? []
+    );
 
     // Saved report configurations, per account, on this device (v1: no table).
     const presetsKey = `openfamily.reportPresets.${user?.id ?? 'anon'}`;
@@ -276,11 +296,18 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
     // error boundary, unmounts the whole page (blank screen). The month branch
     // below also refuses to format anything that is not a real YYYY-MM key.
     const viewSplit: Split = data?.params?.split ?? config.split;
+    const categoryStack = useMemo(
+        () => buildReportCategoryStack(data?.rows ?? [], budgetCategories),
+        [data, budgetCategories]
+    );
+    const hasCategoryBreakdown = Boolean(
+        data?.rows.some((row) => Array.isArray(row.categories))
+    );
 
     // Chart rows: months as YYYY-MM keys, category/member rows as names.
     const chartData = useMemo(() => {
         if (!data) return [];
-        return data.rows.map((row) => {
+        return data.rows.map((row, index) => {
             let name: string;
             if (viewSplit === 'month') {
                 const parts = String(row.key ?? '').split('-');
@@ -290,7 +317,9 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                     ? format(new Date(y, m - 1, 1), 'MMM yy', { locale: dateLocale() })
                     : String(row.key ?? row.label ?? '');
             } else if (viewSplit === 'category') {
-                name = categoryLabel(String(row.key ?? ''));
+                name = reportCategoryLabel(
+                    String(row.key ?? ''), categoryLabel, t('budget:annual.uncategorized'),
+                );
             } else {
                 name = row.label ?? t('budget:explorer.results.unassigned');
             }
@@ -299,9 +328,10 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                 total: row.total,
                 recurring: row.recurring_total,
                 oneOff: row.total - row.recurring_total,
+                ...(categoryStack.rows[index] ?? {}),
             };
         });
-    }, [data, viewSplit, categoryLabel, t]);
+    }, [data, viewSplit, categoryLabel, categoryStack, t]);
 
     const hasRows = Boolean(data && data.rows.some((r) => r.count > 0));
     const recurringPct = data && data.summary.total !== 0
@@ -326,6 +356,21 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
         { value: '', label: t('budget:explorer.presets.none') },
         ...savedPresets.map((p) => ({ value: p.name, label: p.name })),
     ];
+
+    // Direct Bar arrays keep graphical children discoverable in the app's
+    // Recharts runtime; conditional fragments reproduced missing bars here.
+    const renderCategoryBars = (vertical: boolean) => categoryStack.segments.map((segment, index) => (
+        <Bar
+            key={segment.key}
+            dataKey={segment.key}
+            name={reportCategoryLabel(segment.category, categoryLabel, t('budget:annual.uncategorized'))}
+            stackId="categories"
+            fill={categoryColor(segment.category)}
+            radius={index === categoryStack.segments.length - 1
+                ? (vertical ? [0, 4, 4, 0] : [4, 4, 0, 0])
+                : undefined}
+        />
+    ));
 
     return (
         <div className="space-y-4">
@@ -420,6 +465,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                         <span className="text-micro font-medium text-muted-foreground mr-1">{t('budget:explorer.filters.categories')}</span>
                         <button
                             type="button"
+                            aria-pressed={config.categories.length === 0}
                             onClick={() => set({ categories: [] })}
                             className={cn(
                                 'inline-flex min-h-11 items-center rounded-full border px-2.5 py-1 text-xs transition-colors',
@@ -432,19 +478,27 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                         </button>
                         {budgetCategories.map((c) => {
                             const on = config.categories.includes(c);
+                            const color = categoryColor(c);
                             return (
                                 <button
                                     key={c}
                                     type="button"
+                                    aria-pressed={on}
                                     onClick={() => set({ categories: toggleInList(config.categories, c) })}
+                                    style={on ? { borderColor: color, backgroundColor: `${color}24` } : undefined}
                                     className={cn(
-                                        'inline-flex min-h-11 items-center rounded-full border px-2.5 py-1 text-xs transition-colors',
+                                        'inline-flex min-h-11 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors',
                                         on
-                                            ? 'border-primary bg-primary-soft text-primary'
+                                            ? 'text-foreground'
                                             : 'border-border bg-surface-1 text-muted-foreground hover:text-foreground'
                                     )}
                                 >
-                                    {categoryLabel(c)}
+                                    <span
+                                        className="h-2 w-2 shrink-0 rounded-full"
+                                        style={{ backgroundColor: color }}
+                                        aria-hidden="true"
+                                    />
+                                    {reportCategoryLabel(c, categoryLabel, t('budget:annual.uncategorized'))}
                                 </button>
                             );
                         })}
@@ -453,6 +507,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                         <span className="text-micro font-medium text-muted-foreground mr-1">{t('budget:explorer.filters.members')}</span>
                         <button
                             type="button"
+                            aria-pressed={config.members.length === 0}
                             onClick={() => set({ members: [] })}
                             className={cn(
                                 'inline-flex min-h-11 items-center rounded-full border px-2.5 py-1 text-xs transition-colors',
@@ -469,6 +524,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                                 <button
                                     key={m.id}
                                     type="button"
+                                    aria-pressed={on}
                                     onClick={() => set({ members: toggleInList(config.members, m.id) })}
                                     className={cn(
                                         'flex min-h-11 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors',
@@ -606,26 +662,36 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                     // key remounts the chart on split change: recharts cannot
                     // switch a mounted BarChart between layouts safely.
                     <ResponsiveContainer key={`chart-${config.split}`} width="100%" height={260}>
-                        <BarChart data={chartData}>
+                        <BarChart data={chartData} stackOffset="sign">
                             <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                             <YAxis tick={{ fontSize: 11 }} width={40} />
                             <Tooltip formatter={(v: number) => formatCurrency(v, currency)} />
-                            <Legend wrapperStyle={{ fontSize: 12 }} />
-                            <Bar dataKey="recurring" name={t('budget:explorer.results.recurring')} stackId="total" fill={colors.recurring} radius={[0, 0, 0, 0]} />
-                            <Bar dataKey="oneOff" name={t('budget:explorer.results.oneOff')} stackId="total" fill={colors.oneOff} radius={[4, 4, 0, 0]} />
+                            <Legend wrapperStyle={{ fontSize: 12 }} formatter={renderLegendText} />
+                            {hasCategoryBreakdown ? renderCategoryBars(false) : [
+                                <Bar key="recurring" dataKey="recurring" name={t('budget:explorer.results.recurring')} stackId="total" fill={colors.recurring} radius={[0, 0, 0, 0]} />,
+                                <Bar key="oneOff" dataKey="oneOff" name={t('budget:explorer.results.oneOff')} stackId="total" fill={colors.oneOff} radius={[4, 4, 0, 0]} />,
+                            ]}
                         </BarChart>
                     </ResponsiveContainer>
                 ) : (
                     <ResponsiveContainer key={`chart-${config.split}`} width="100%" height={Math.max(240, chartData.length * 34)}>
-                        <BarChart data={chartData} layout="vertical" margin={{ left: 8, right: 16 }}>
+                        <BarChart data={chartData} layout="vertical" stackOffset="sign" margin={{ left: 8, right: 16 }}>
                             <XAxis type="number" tick={{ fontSize: 11 }} />
                             <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 11 }} />
                             <Tooltip formatter={(v: number) => formatCurrency(v, currency)} />
-                            <Bar dataKey="total" name={t('budget:explorer.summary.total')} radius={[0, 4, 4, 0]}>
-                                {chartData.map((_, i) => (
-                                    <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                                ))}
-                            </Bar>
+                            {viewSplit !== 'category' && hasCategoryBreakdown && <Legend wrapperStyle={{ fontSize: 12 }} formatter={renderLegendText} />}
+                            {viewSplit === 'category' ? (
+                                <Bar dataKey="total" name={t('budget:explorer.summary.total')} radius={[0, 4, 4, 0]}>
+                                    {chartData.map((_, i) => (
+                                        <Cell
+                                            key={`${String(data!.rows[i].key)}-${i}`}
+                                            fill={categoryColor(String(data!.rows[i].key ?? ''))}
+                                        />
+                                    ))}
+                                </Bar>
+                            ) : hasCategoryBreakdown ? renderCategoryBars(true) : (
+                                <Bar dataKey="total" name={t('budget:explorer.summary.total')} fill={colors.oneOff} radius={[0, 4, 4, 0]} />
+                            )}
                         </BarChart>
                     </ResponsiveContainer>
                 )}

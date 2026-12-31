@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
+import { useBudgetCategoryColors } from '../hooks/useBudgetCategoryColors';
 import { api } from '../lib/api';
 import { friendlyApiError } from '../lib/friendlyError';
 import { Button, useToast } from '../components/ui';
@@ -87,11 +88,6 @@ interface BudgetLimit {
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
-
-const CHART_COLORS = [
-    '#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6',
-    '#ec4899', '#14b8a6', '#f97316', '#6366f1', '#84cc16',
-];
 
 const toNumber = (v: unknown): number => {
     if (typeof v === 'number') return v;
@@ -188,6 +184,9 @@ const Budget: React.FC = () => {
     const [stats, setStats] = useState<BudgetStatistics | null>(null);
     const [monthly, setMonthly] = useState<MonthlyStat[]>([]);
     const [limits, setLimits] = useState<BudgetLimit[]>([]);
+    const { colorFor: categoryColor } = useBudgetCategoryColors(
+        stats?.byCategory.map((stat) => stat.category) ?? []
+    );
 
     const [sheetTransaction, setSheetTransaction] = useState(false);
     // E3 (finding 1): /budget?new=1 opens the FULL transaction sheet directly,
@@ -1128,8 +1127,8 @@ const Budget: React.FC = () => {
                                         outerRadius={80}
                                         label={(e: any) => categoryLabel(e.category)}
                                     >
-                                        {stats.byCategory.map((_, i) => (
-                                            <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                                        {stats.byCategory.map((stat) => (
+                                            <Cell key={stat.category} fill={categoryColor(stat.category)} />
                                         ))}
                                     </Pie>
                                     <Tooltip formatter={(v: number) => formatCurrency(v, currency)} />

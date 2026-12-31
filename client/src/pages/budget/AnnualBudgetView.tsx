@@ -22,13 +22,11 @@ import { yearDelta } from '../../lib/budgetHero';
 import { buildCategoriesPrefill, buildCategoryPrefill, buildMonthPrefill, type ReportPrefill } from '../../lib/reportPrefill';
 import { deleteWithUndo } from '../../lib/undoDelete';
 import {
-    buildVisibleCategoryColorMap,
     buildMonthlyCategorySeries,
     getOtherCategoryColor,
     type BudgetCategoryShare,
 } from '../../lib/budgetCategoryColors';
-import { useCategories } from '../../hooks/useCategories';
-import { useTheme } from '../../contexts/ThemeContext';
+import { useBudgetCategoryColors } from '../../hooks/useBudgetCategoryColors';
 import { useAuth } from '../../contexts/AuthContext';
 
 // Annual view of the classic Budget tab (feature 1): year recap, 12-month
@@ -93,6 +91,8 @@ const toNumber = (v: unknown): number => {
     return 0;
 };
 
+const renderLegendText = (value: unknown) => <span className="text-foreground">{String(value)}</span>;
+
 type AnnualStackMode = 'type' | 'category';
 
 const annualStackKey = (userId: string): string => `openfamily.budgetAnnualStack.${userId}`;
@@ -126,8 +126,6 @@ interface Props {
 const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLabel, onDrillDown }) => {
     const { t } = useTranslation(['budget', 'common']);
     const { showToast } = useToast();
-    const { categories: familyCategories, categoryColors } = useCategories();
-    const { actualTheme } = useTheme();
     const { user } = useAuth();
     const userId = user?.id;
     const [annual, setAnnual] = useState<AnnualStats | null>(null);
@@ -137,6 +135,10 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
     const [annualLimits, setAnnualLimits] = useState<AnnualLimit[]>([]);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState('');
+    const { colorFor: categoryColor, isDark } = useBudgetCategoryColors([
+        ...yearEntries.map((entry) => entry.category),
+        ...schedule.map((occurrence) => occurrence.category),
+    ]);
 
     const [filterCategory, setFilterCategory] = useState('');
     const [filterType, setFilterType] = useState<'all' | 'expense' | 'income'>('all');
@@ -242,12 +244,6 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
         ...row,
         month: monthShort(row.monthIndex),
     })), [categorySeries, year]);
-    const categoryColorMap = useMemo(() => buildVisibleCategoryColorMap(
-        categorySeries.shares,
-        familyCategories.budget,
-        actualTheme === 'dark',
-        categoryColors.budget,
-    ), [categorySeries, familyCategories.budget, categoryColors.budget, actualTheme]);
     const activeChartData = stackMode === 'category' ? categoryChartData : chartData;
     const hasChartData = stackMode === 'category'
         ? categorySeries.rows.some((row) => row.income !== 0 || row.totalExpenses !== 0)
@@ -515,22 +511,20 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                                     <XAxis dataKey="month" tick={{ fontSize: 11 }} />
                                     <YAxis tick={{ fontSize: 11 }} width={40} />
                                     <Tooltip formatter={(v: number) => cur(v)} />
-                                    {stackMode === 'type' && <Legend wrapperStyle={{ fontSize: 12 }} />}
+                                    {stackMode === 'type' && <Legend wrapperStyle={{ fontSize: 12 }} formatter={renderLegendText} />}
                                     <Bar dataKey="income" name={t('budget:annual.chartIncome')} fill="#10b981" radius={[4, 4, 0, 0]} />
-                                    {stackMode === 'type' ? (
-                                        <>
-                                            <Bar dataKey="recurring" name={t('budget:annual.chartRecurring')} stackId="expenses" fill="#ef4444" />
-                                            <Bar dataKey="oneOff" name={t('budget:annual.chartOneOff')} stackId="expenses" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                                        </>
-                                    ) : categorySeries.shares.map((share, index) => (
+                                    {stackMode === 'type' ? [
+                                        <Bar key="recurring" dataKey="recurring" name={t('budget:annual.chartRecurring')} stackId="expenses" fill="#ef4444" />,
+                                        <Bar key="oneOff" dataKey="oneOff" name={t('budget:annual.chartOneOff')} stackId="expenses" fill="#f59e0b" radius={[4, 4, 0, 0]} />,
+                                    ] : categorySeries.shares.map((share, index) => (
                                         <Bar
                                             key={share.key}
                                             dataKey={share.key}
                                             name={categoryShareLabel(share)}
                                             stackId="expenses"
                                             fill={share.isOther
-                                                ? getOtherCategoryColor(actualTheme === 'dark')
-                                                : categoryColorMap.get(share.categories[0]) ?? getOtherCategoryColor(actualTheme === 'dark')}
+                                                ? getOtherCategoryColor(isDark)
+                                                : categoryColor(share.categories[0])}
                                             radius={index === categorySeries.shares.length - 1 ? [4, 4, 0, 0] : undefined}
                                         />
                                     ))}
@@ -552,8 +546,8 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                                     {categorySeries.shares.map((share) => {
                                         const label = categoryShareLabel(share);
                                         const color = share.isOther
-                                            ? getOtherCategoryColor(actualTheme === 'dark')
-                                            : categoryColorMap.get(share.categories[0]) ?? getOtherCategoryColor(actualTheme === 'dark');
+                                            ? getOtherCategoryColor(isDark)
+                                            : categoryColor(share.categories[0]);
                                         return (
                                             <button
                                                 key={share.key}

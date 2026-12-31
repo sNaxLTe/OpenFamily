@@ -80,10 +80,19 @@ describe('GET /api/budget/report — presets and splits', () => {
             '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06',
             '2026-07', '2026-08', '2026-09', '2026-10', '2026-11', '2026-12',
         ]);
-        expect(data.rows[0]).toEqual({ key: '2026-01', label: '2026-01', total: 150, count: 2, average: 75, recurring_total: 50 });
+        expect(data.rows[0]).toEqual({
+            key: '2026-01', label: '2026-01', total: 150, count: 2, average: 75, recurring_total: 50,
+            categories: [{ category: 'Alimentation', total: 100 }, { category: 'Logement', total: 50 }],
+        });
         // the recurring series fills every month: April has its 50
-        expect(data.rows[3]).toEqual({ key: '2026-04', label: '2026-04', total: 50, count: 1, average: 50, recurring_total: 50 });
-        expect(data.rows[5]).toEqual({ key: '2026-06', label: '2026-06', total: 250, count: 2, average: 125, recurring_total: 50 });
+        expect(data.rows[3]).toEqual({
+            key: '2026-04', label: '2026-04', total: 50, count: 1, average: 50, recurring_total: 50,
+            categories: [{ category: 'Logement', total: 50 }],
+        });
+        expect(data.rows[5]).toEqual({
+            key: '2026-06', label: '2026-06', total: 250, count: 2, average: 125, recurring_total: 50,
+            categories: [{ category: 'Logement', total: 250 }],
+        });
         // expenses type: 100 + 200 entries + 12 × 50 recurring
         expect(data.summary).toEqual({ total: 900, count: 14, average: 64.29, recurring_total: 600 });
     });
@@ -136,6 +145,57 @@ describe('GET /api/budget/report — presets and splits', () => {
         expect(unassigned).toMatchObject({ total: 900, count: 14, recurring_total: 600 });
     });
 
+    it('adds an exact signed category breakdown to month, member and category rows', async () => {
+        await seed();
+        const lea = await memberId();
+        await post('/api/budget/entries', {
+            category: 'Transport', amount: 70, date: '2026-02-10', is_expense: true, assigned_to: lea,
+        });
+
+        const month = await get('/api/budget/report?range_preset=this_year&as_of=2026-06-15&split=month');
+        expect(month.status).toBe(200);
+        expect(month.body.data.rows[0].categories).toEqual([
+            { category: 'Alimentation', total: 100 },
+            { category: 'Logement', total: 50 },
+        ]);
+        expect(month.body.data.rows[1].categories).toEqual([
+            { category: 'Transport', total: 70 },
+            { category: 'Logement', total: 50 },
+        ]);
+        expect(month.body.data.rows[2].categories).toEqual([{ category: 'Logement', total: 50 }]);
+        for (const row of month.body.data.rows) {
+            const sum = row.categories.reduce((acc: number, segment: any) => acc + segment.total, 0);
+            expect(sum).toBeCloseTo(row.total, 6);
+        }
+
+        const members = await get('/api/budget/report?range_preset=this_year&as_of=2026-06-15&split=member');
+        const assigned = members.body.data.rows.find((r: any) => r.key === lea);
+        const unassigned = members.body.data.rows.find((r: any) => r.key === null);
+        expect(assigned.categories).toEqual([{ category: 'Transport', total: 70 }]);
+        expect(unassigned.categories).toEqual([
+            { category: 'Logement', total: 800 },
+            { category: 'Alimentation', total: 100 },
+        ]);
+
+        const categories = await get('/api/budget/report?range_preset=this_year&as_of=2026-06-15&split=category');
+        expect(categories.body.data.rows.find((r: any) => r.key === 'Logement').categories)
+            .toEqual([{ category: 'Logement', total: 800 }]);
+        expect(categories.body.data.rows.find((r: any) => r.key === 'Transport').categories)
+            .toEqual([{ category: 'Transport', total: 70 }]);
+
+        const net = await get('/api/budget/report?range_preset=this_year&as_of=2026-06-15&type=net&split=month');
+        expect(net.body.data.rows[0].total).toBe(-150);
+        expect(net.body.data.rows[0].categories).toEqual([
+            { category: 'Alimentation', total: -100 },
+            { category: 'Logement', total: -50 },
+        ]);
+        expect(net.body.data.rows[2].total).toBe(450);
+        expect(net.body.data.rows[2].categories).toEqual([
+            { category: 'Salaire', total: 500 },
+            { category: 'Logement', total: -50 },
+        ]);
+    });
+
     it('custom range via start_date+end_date lists every month of the range', async () => {
         await seed();
         const res = await get('/api/budget/report?start_date=2026-03-01&end_date=2026-06-30');
@@ -147,7 +207,9 @@ describe('GET /api/budget/report — presets and splits', () => {
         // without recurring, the empty months come back as zero rows (chart-ready)
         const noRec = await get('/api/budget/report?start_date=2026-03-01&end_date=2026-06-30&include_recurring=false');
         expect(noRec.body.data.rows.map((r: any) => r.total)).toEqual([0, 0, 0, 200]);
-        expect(noRec.body.data.rows[0]).toMatchObject({ key: '2026-03', total: 0, count: 0, average: 0, recurring_total: 0 });
+        expect(noRec.body.data.rows[0]).toMatchObject({
+            key: '2026-03', total: 0, count: 0, average: 0, recurring_total: 0, categories: [],
+        });
     });
 
     it('last_12_months and last_year resolve against as_of', async () => {

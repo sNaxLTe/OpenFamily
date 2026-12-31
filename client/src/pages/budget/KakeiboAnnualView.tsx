@@ -7,6 +7,7 @@ import { useToast } from '../../components/ui';
 import { formatCurrency } from '../../lib/utils';
 import { dateLocale } from '../../i18n/format';
 import { useWebSocketUpdates } from '../../hooks/useWebSocketUpdates';
+import { useBudgetCategoryColors } from '../../hooks/useBudgetCategoryColors';
 import { PILLAR_META, type Pillar } from './KakeiboView';
 
 // Annual Kakeibo (feature 5): savings balance of the year (sum of the monthly
@@ -43,6 +44,9 @@ const KakeiboAnnualView: React.FC<Props> = ({ year, canEdit, currency, categoryL
     const [loading, setLoading] = useState(true);
     const [notesDraft, setNotesDraft] = useState('');
     const [savingNotes, setSavingNotes] = useState(false);
+    const { colorFor: categoryColor } = useBudgetCategoryColors(
+        data?.byCategory.map((line) => line.category) ?? []
+    );
 
     const load = useCallback(async () => {
         try {
@@ -154,7 +158,7 @@ const KakeiboAnnualView: React.FC<Props> = ({ year, canEdit, currency, categoryL
                 <div className="mt-4 space-y-1.5">
                     {data.byCategory.map((line) => (
                         <div key={line.category} className="flex items-center gap-2 text-sm">
-                            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: PILLAR_META[line.pillar].color }} />
+                            <span className="h-2 w-2 rounded-full" style={{ backgroundColor: categoryColor(line.category) }} />
                             <span className="flex-1 text-foreground">{categoryLabel(line.category)}</span>
                             <span className="text-muted-foreground">{cur(line.amount)}</span>
                         </div>

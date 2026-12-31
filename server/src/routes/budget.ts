@@ -2253,7 +2253,7 @@ router.get('/forecast', async (req: AuthRequest, res) => {
 //
 // Output: { success, data: { range, params, summary: { total, count, average,
 //   recurring_total }, rows: [{ key, label, total, count, average,
-//   recurring_total }] } } — average = total / count (0 when count is 0),
+//   recurring_total, categories: [{ category, total }] }] } } — average = total / count (0 when count is 0),
 // recurring_total = the signed recurring part of total (0 when
 // include_recurring=false). Read-only; every account of the family may read,
 // like the statistics. Zero migration, zero write.
@@ -2412,13 +2412,26 @@ router.get('/report', async (req: AuthRequest, res) => {
         const signed = (amount: number, isExpense: boolean): number =>
             type === 'net' ? (isExpense ? -amount : amount) : amount;
 
-        const buckets = new Map<string | null, { total: number; count: number; recurring_total: number }>();
+        type ReportBucket = {
+            total: number;
+            count: number;
+            recurring_total: number;
+            categories: Map<string, number>;
+        };
+        const emptyBucket = (): ReportBucket => ({
+            total: 0, count: 0, recurring_total: 0, categories: new Map<string, number>(),
+        });
+        const buckets = new Map<string | null, ReportBucket>();
         const bucketFor = (key: string | null) => {
             const bucket = buckets.get(key);
             if (bucket) return bucket;
-            const created = { total: 0, count: 0, recurring_total: 0 };
+            const created = emptyBucket();
             buckets.set(key, created);
             return created;
+        };
+        const addAmount = (bucket: ReportBucket, category: string, value: number) => {
+            bucket.total += value;
+            bucket.categories.set(category, (bucket.categories.get(category) ?? 0) + value);
         };
 
         const keyOf = (dateValue: unknown, category: unknown, assignedTo: unknown): string | null => {
@@ -2429,13 +2442,13 @@ router.get('/report', async (req: AuthRequest, res) => {
 
         for (const row of entriesResult.rows as Array<{ date: unknown; category: string; assigned_to: unknown; amount: unknown; is_expense: boolean }>) {
             const bucket = bucketFor(keyOf(row.date, row.category, row.assigned_to));
-            bucket.total += signed(toNumber(row.amount), Boolean(row.is_expense));
+            addAmount(bucket, row.category, signed(toNumber(row.amount), Boolean(row.is_expense)));
             bucket.count += 1;
         }
         for (const occurrence of occurrences) {
             const bucket = bucketFor(keyOf(occurrence.occurrence_date, occurrence.category, null));
             const value = signed(toNumber(occurrence.amount), Boolean(occurrence.is_expense));
-            bucket.total += value;
+            addAmount(bucket, String(occurrence.category ?? ''), value);
             bucket.count += 1;
             bucket.recurring_total += value;
         }
@@ -2453,13 +2466,17 @@ router.get('/report', async (req: AuthRequest, res) => {
             }
         }
 
-        const toRow = (key: string | null, bucket: { total: number; count: number; recurring_total: number }) => ({
+        const toRow = (key: string | null, bucket: ReportBucket) => ({
             key,
             label: split === 'member' ? (key === null ? null : memberNames.get(key) ?? null) : key,
             total: round2(bucket.total),
             count: bucket.count,
             average: bucket.count > 0 ? round2(bucket.total / bucket.count) : 0,
             recurring_total: round2(bucket.recurring_total),
+            categories: [...bucket.categories.entries()]
+                .map(([category, total]) => ({ category, total: round2(total) }))
+                .sort((a, b) => Math.abs(b.total) - Math.abs(a.total)
+                    || (a.category < b.category ? -1 : a.category > b.category ? 1 : 0)),
         });
 
         let rows: Array<ReturnType<typeof toRow>>;
@@ -2474,7 +2491,7 @@ router.get('/report', async (req: AuthRequest, res) => {
                 if (months.length > 62) break; // the range is capped at 5 years anyway
             }
             rows = months.map((monthKey) =>
-                toRow(monthKey, buckets.get(monthKey) ?? { total: 0, count: 0, recurring_total: 0 })
+                toRow(monthKey, buckets.get(monthKey) ?? emptyBucket())
             );
         } else {
             rows = [...buckets.entries()]

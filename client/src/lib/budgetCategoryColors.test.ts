@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
     buildCategoryColorMap,
-    buildVisibleCategoryColorMap,
+    buildSharedCategoryColorMap,
     buildMonthlyCategorySeries,
     CATEGORY_PALETTE_LIGHT,
+    CATEGORY_CHART_BACKGROUNDS,
+    getContrastRatio,
     getOtherCategoryColor,
     type BudgetCategoryEntry,
     type BudgetCategoryOccurrence,
@@ -45,68 +47,17 @@ describe('buildCategoryColorMap', () => {
         expect(getOtherCategoryColor(false)).not.toBe(getOtherCategoryColor(true));
     });
 
-    it('colors only visible shares, without letting family or Other categories exhaust the palette', () => {
-        const family = [
-            'Logement', 'Alimentation', 'Transport', 'Santé', 'Loisirs', 'Abonnements',
-            'Assurance', 'Enfants', 'Maison', 'Autre', 'Prélèvements', 'Courses',
-        ];
-        const visible = ['Logement', 'Abonnements', 'Prélèvements', 'Courses', 'Legacy'];
-        const shares = [
-            ...visible.map((category, index) => ({
-                key: `cat${index}` as const,
-                categories: [category],
-                total: 100 - index,
-                isOther: false,
-            })),
-            {
-                key: 'cat5' as const,
-                categories: ['Alimentation', 'Transport'],
-                total: 20,
-                isOther: true,
-            },
-        ];
-        const colors = buildVisibleCategoryColorMap(shares, family);
-        expect([...colors.keys()].sort()).toEqual([...visible].sort());
-        expect(new Set(colors.values()).size).toBe(visible.length);
-        expect(colors.has('Alimentation')).toBe(false);
-        expect(colors.has('Transport')).toBe(false);
-    });
-
-    it('never gives a visible category the reserved Other color, including family rank 9 and legacy hashes', () => {
-        const family = [
-            'Logement', 'Alimentation', 'Transport', 'Santé', 'Loisirs', 'Abonnements',
-            'Assurance', 'Enfants', 'Maison', 'Autre', 'Prélèvements', 'Courses',
-        ];
-        const visible = ['Abonnements', 'Assurance', 'Enfants', 'Maison', 'Autre', 'Legacy C'];
-        const shares = visible.map((category, index) => ({
-            key: `cat${index}` as const,
-            categories: [category],
-            total: 100 - index,
-            isOther: false,
-        }));
-        for (const isDark of [false, true]) {
-            const colors = buildVisibleCategoryColorMap(shares, family, isDark);
-            expect(new Set(colors.values()).size).toBe(visible.length);
-            expect([...colors.values()]).not.toContain(getOtherCategoryColor(isDark));
-        }
-    });
 });
 
 describe('manual Budget category colors', () => {
     const family = ['Logement', 'Alimentation', 'Transport', 'Santé'];
-    const shares = family.map((category, index) => ({
-        key: `cat${index}` as const,
-        categories: [category],
-        total: 100 - index,
-        isOther: false,
-    }));
 
     it('keeps the no-override result identical and lets valid manual colors win', () => {
         expect(buildCategoryColorMap(family, family)).toEqual(buildCategoryColorMap(family, family, false, {}));
-        expect(buildVisibleCategoryColorMap(shares, family)).toEqual(
-            buildVisibleCategoryColorMap(shares, family, false, {}),
+        expect(buildSharedCategoryColorMap(family, family)).toEqual(
+            buildSharedCategoryColorMap(family, family, false, {}),
         );
-        const colors = buildVisibleCategoryColorMap(shares, family, false, { Logement: '#FF0000' });
+        const colors = buildSharedCategoryColorMap(family, family, false, { Logement: '#FF0000' });
         expect(colors.get('Logement')).toBe('#ff0000');
         expect(colors.get('Alimentation')).toBe(CATEGORY_PALETTE_LIGHT[1]);
         expect(colors.get('Transport')).toBe(CATEGORY_PALETTE_LIGHT[2]);
@@ -141,6 +92,16 @@ describe('manual Budget category colors', () => {
         const withManual = buildCategoryColorMap(family, family, false, { Logement: '#ff0000' });
         expect(withManual.get('Logement')).toBe('#ff0000');
         for (const name of family.slice(1)) expect(withManual.get(name)).toBe(automatic.get(name));
+    });
+
+    it('keeps family colors identical across views with different visible subsets', () => {
+        const assigned = { Logement: '#ff0000', Legacy: CATEGORY_PALETTE_LIGHT[1] };
+        const viewA = buildSharedCategoryColorMap(family, ['Legacy A'], false, assigned);
+        const viewB = buildSharedCategoryColorMap(family, ['Legacy B'], false, assigned);
+        for (const name of family) expect(viewA.get(name)).toBe(viewB.get(name));
+        expect(viewA.get('Logement')).toBe('#ff0000');
+        expect(viewA.get('Legacy')).toBe(CATEGORY_PALETTE_LIGHT[1]);
+        expect(viewB.get('Legacy')).toBe(CATEGORY_PALETTE_LIGHT[1]);
     });
 });
 
@@ -215,6 +176,84 @@ describe('buildMonthlyCategorySeries', () => {
         expect(result.shares).toEqual([]);
         expect(result.rows).toHaveLength(12);
         expect(result.rows.every((row) => row.income === 0 && row.totalExpenses === 0)).toBe(true);
+    });
+});
+
+describe('shared cross-view color stability', () => {
+    const family = ['Logement', 'Alimentation', 'Transport', 'Santé'];
+    const viewColors = (additional: string[], assigned: Record<string, string> = {}) =>
+        buildSharedCategoryColorMap(family, additional, false, assigned);
+
+    it('does not let raw whitespace or NFC/NFD variants shift family colors', () => {
+        const nfd = 'Sante\u0301';
+        const clean = viewColors([]);
+        const withVariants = viewColors([' Logement', nfd]);
+        for (const category of family) {
+            expect(withVariants.get(category)).toBe(clean.get(category));
+        }
+        expect(withVariants.get(' Logement')).toBe(viewColors([' Logement']).get(' Logement'));
+        expect(withVariants.get(nfd)).toBe(viewColors([nfd]).get(nfd));
+    });
+
+    it('does not let co-occurring legacy names change a legacy color', () => {
+        const alone = viewColors(['Legacy0']);
+        const together = viewColors(['Legacy0', 'Legacy15']);
+        expect(together.get('Legacy0')).toBe(alone.get('Legacy0'));
+    });
+
+    it('keeps converging legacy names distinct inside one view', () => {
+        const colors = viewColors(['Legacy0', 'Legacy15', 'Cand6']);
+        const values = ['Legacy0', 'Legacy15', 'Cand6'].map((name) => colors.get(name));
+        expect(new Set(values).size).toBe(values.length);
+    });
+
+    it('does not collapse legacy names onto family colors when the palette is full', () => {
+        const fullFamily = [
+            'Logement', 'Alimentation', 'Transport', 'Santé', 'Loisirs',
+            'Abonnements', 'Assurance', 'Enfants', 'Maison', 'Autre',
+        ];
+        const colors = buildSharedCategoryColorMap(fullFamily, ['Food, Drinks', ' Courses']);
+        expect(colors.get('Food, Drinks')).not.toBe(colors.get('Logement'));
+        expect(colors.get(' Courses')).not.toBe(colors.get('Alimentation'));
+        expect(colors.get('Food, Drinks')).not.toBe(colors.get(' Courses'));
+    });
+
+    it('keeps a representative legacy corpus distinct and stable in both themes', () => {
+        const names = [
+            ...Array.from({ length: 32 }, (_, index) => `Legacy ${index}`),
+            'Legacy0', 'Legacy15', 'Cand6', ' Courses', 'Courses',
+            'Santé', 'Sante\u0301', 'Food, Drinks',
+        ];
+        for (const isDark of [false, true]) {
+            const together = buildSharedCategoryColorMap(family, names, isDark);
+            const values = names.map((name) => together.get(name));
+            const collisions = names.flatMap((name, index) => {
+                const previous = names.findIndex((_, other) => other < index && values[other] === values[index]);
+                return previous >= 0 ? [{ name, previous: names[previous], color: values[index], isDark }] : [];
+            });
+            expect(collisions).toEqual([]);
+            const familyColors = new Set(family.map((name) => together.get(name)));
+            const background = isDark ? CATEGORY_CHART_BACKGROUNDS.dark : CATEGORY_CHART_BACKGROUNDS.light;
+            for (const name of names) {
+                const color = together.get(name)!;
+                expect(color).toBe(buildSharedCategoryColorMap(family, [name], isDark).get(name));
+                if (!family.includes(name)) {
+                    expect(familyColors.has(color)).toBe(false);
+                    expect(getContrastRatio(color, background)).toBeGreaterThanOrEqual(3);
+                }
+            }
+        }
+    });
+
+    it('keeps at least 3:1 contrast across a 360-name hue sample in both themes', () => {
+        const names = Array.from({ length: 360 }, (_, index) => `Hue ${index}`);
+        for (const isDark of [false, true]) {
+            const colors = buildSharedCategoryColorMap([], names, isDark);
+            const background = isDark ? CATEGORY_CHART_BACKGROUNDS.dark : CATEGORY_CHART_BACKGROUNDS.light;
+            for (const name of names) {
+                expect(getContrastRatio(colors.get(name)!, background)).toBeGreaterThanOrEqual(3);
+            }
+        }
     });
 });
 

@@ -21,6 +21,16 @@
     "empty": "Kategorienamen dürfen nicht leer sein.",
     "duplicate": "Doppelte Kategorie: {{name}}",
     "atLeastOne": "Behalte mindestens eine Kategorie.",
-    "save": "Kategorien konnten nicht gespeichert werden."
-  }
+    "save": "Kategorien konnten nicht gespeichert werden.",
+    "invalidColor": "Ungültige Farbe für {{name}}.",
+    "duplicateColor": "{{name}} und {{other}} verwenden dieselbe Farbe.",
+    "reservedColor": "Diese Farbe ist für den Anteil „Andere“ reserviert: {{name}}.",
+    "load": "Die Familienkategorien konnten nicht geladen werden. Das Speichern ist deaktiviert, um deine Daten nicht zu überschreiben.",
+    "renameChain": "Verkettete oder gekreuzte Umbenennungen werden nicht unterstützt. Speichere sie Schritt für Schritt."
+  },
+  "colorLabel": "Farbe für {{name}}",
+  "colorHint": "Wähle für das Budget-Diagramm eine Farbe pro Kategorie. Ohne Auswahl bleibt die automatische Farbe erhalten; gewählte Farben werden mit der Familie geteilt.",
+  "colorAuto": "Zur automatischen Farbe für {{name}} zurückkehren",
+  "loading": "Kategorien werden geladen…",
+  "retry": "Erneut versuchen"
 }

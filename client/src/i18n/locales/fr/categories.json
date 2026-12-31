@@ -21,6 +21,16 @@
     "empty": "Le nom d'une catégorie ne peut pas être vide.",
     "duplicate": "Catégorie en double : {{name}}",
     "atLeastOne": "Conservez au moins une catégorie.",
-    "save": "Impossible d'enregistrer les catégories."
-  }
+    "save": "Impossible d'enregistrer les catégories.",
+    "invalidColor": "Couleur invalide pour {{name}}.",
+    "duplicateColor": "{{name}} et {{other}} utilisent la même couleur.",
+    "reservedColor": "Cette couleur est réservée à la part « Autre » : {{name}}.",
+    "load": "Impossible de charger les catégories familiales. L’enregistrement est désactivé pour éviter d’écraser vos données.",
+    "renameChain": "Les renommages en chaîne ou croisés sont impossibles. Enregistrez-les étape par étape."
+  },
+  "colorLabel": "Couleur de {{name}}",
+  "colorHint": "Pour le graphique Budget, choisissez une couleur par catégorie. Sans choix, la couleur automatique est conservée ; les couleurs choisies sont partagées avec la famille.",
+  "colorAuto": "Revenir à la couleur automatique pour {{name}}",
+  "loading": "Chargement des catégories…",
+  "retry": "Réessayer"
 }

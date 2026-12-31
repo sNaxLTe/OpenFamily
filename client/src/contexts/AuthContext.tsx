@@ -9,6 +9,8 @@ interface User {
     name: string;
     is_owner?: boolean;
     role?: string;
+    /** Stable family identity (owner id, or own id when standalone). */
+    family_owner_id?: string;
     currency?: string;
     avatar_url?: string | null;
     language?: string;

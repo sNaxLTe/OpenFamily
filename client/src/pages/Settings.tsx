@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { api, ApiError } from '../lib/api';
-import { Download, Upload, CheckCircle, AlertCircle, Loader2, Bell, BellOff, Globe, Languages, Camera, Trash2, MonitorPlay, Sparkles, LayoutGrid, Server, Tags, ArrowUp, ArrowDown, Plus, Heart, Star } from 'lucide-react';
+import { Download, Upload, CheckCircle, AlertCircle, Loader2, Bell, BellOff, Globe, Languages, Camera, Trash2, MonitorPlay, Sparkles, LayoutGrid, Server, Tags, ArrowUp, ArrowDown, Plus, Heart, Star, RotateCcw } from 'lucide-react';
 import { Card, CardContent, Button, Input, Select } from '../components/ui';
 import { LanguageSwitcher } from '../components/ui/LanguageSwitcher';
 import RegionalPreferences from '../components/app/RegionalPreferences';
@@ -18,6 +18,8 @@ import { isNative, getServerUrl, clearServerUrl } from '../lib/serverConfig';
 import { useCategories, CATEGORY_MODULES, type CategoryModule } from '../hooks/useCategories';
 import { refreshAiStatus } from '../lib/aiStatus';
 import { aiErrorKey } from '../components/app/MagicInput';
+import { useTheme } from '../contexts/ThemeContext';
+import { buildCategoryColorMap, getOtherCategoryColor } from '../lib/budgetCategoryColors';
 
 interface ImportCounts {
     family_settings?: number;
@@ -474,41 +476,82 @@ const ModulesCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
 // "Categories" card — visible to everyone, editable by parents only.
 // Lets a family customize the category lists used by Shopping, Recipes and Budget.
 // Renames follow the existing items; removed categories are reassigned server-side.
+// Budget rows also carry an optional family-wide color override for the annual chart.
 const CategoriesCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
     const { t } = useTranslation(['categories', 'common', 'shopping', 'recipes', 'budget', 'tasks']);
-    const { categories, saveCategories } = useCategories();
+    const {
+        categories,
+        categoryColors,
+        loaded: categoriesLoaded,
+        loadError: categoriesLoadError,
+        retryCategories,
+        saveCategories,
+    } = useCategories();
+    const { actualTheme } = useTheme();
     const [module, setModule] = useState<CategoryModule>('shopping');
-    // `value` is what the field shows, which is the translated label, while
-    // `original` stays the raw name the database holds. `touched` is what keeps
-    // the two apart on save: without it every row whose label differs from its
-    // stored name would look renamed, and one save would rewrite the family's
-    // categories into whichever language happened to be selected.
-    const [rows, setRows] = useState<Array<{ original: string | null; value: string; touched: boolean }>>(
-        () => categories.shopping.map((c) => ({ original: c, value: c, touched: false }))
-    );
-    const [newName, setNewName] = useState('');
-    const [saving, setSaving] = useState(false);
-    const [error, setError] = useState('');
-    const [saved, setSaved] = useState(false);
 
-    const getCategoryLabel = (mod: CategoryModule, name: string) => {
+    type CategoryRow = {
+        original: string | null;
+        value: string;
+        touched: boolean;
+        color: string;
+        colorTouched: boolean;
+        colorAssigned: boolean;
+    };
+
+    const automaticColorMap = (
+        mod: CategoryModule,
+        names: readonly string[],
+        assigned: Readonly<Record<string, string>> = {},
+    ): Map<string, string> =>
+        mod === 'budget'
+            ? buildCategoryColorMap(names, names, actualTheme === 'dark', assigned)
+            : new Map<string, string>();
+
+    function getCategoryLabel(mod: CategoryModule, name: string) {
         if (mod === 'shopping') return t(`shopping:categories.${name}`, { defaultValue: name });
         if (mod === 'recipe') return t(`recipes:categories.${name}`, { defaultValue: name });
         if (mod === 'budget') return t(`budget:categories.${name}`, { defaultValue: name });
         if (mod === 'task') return t(`tasks:categories.${name}`, { defaultValue: name });
         return name;
-    };
+    }
+
+    // `value` is what the field shows, which is the translated label, while
+    // `original` stays the raw name the database holds. `touched` keeps the two
+    // apart on save so one save never rewrites every name into the current language.
+    function makeRows(mod: CategoryModule): CategoryRow[] {
+        const names = categories[mod];
+        const automatic = automaticColorMap(mod, names, categoryColors.budget);
+        return names.map((name) => {
+            const assigned = mod === 'budget' ? categoryColors.budget[name] : undefined;
+            return {
+                original: name,
+                value: getCategoryLabel(mod, name),
+                touched: false,
+                color: assigned ?? automatic.get(name) ?? '#000000',
+                colorTouched: false,
+                colorAssigned: assigned !== undefined,
+            };
+        });
+    }
+
+    const [rows, setRows] = useState<CategoryRow[]>(() => makeRows('shopping'));
+    const [newName, setNewName] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState('');
+    const [saved, setSaved] = useState(false);
+    const editingDisabled = !isParent || saving || !categoriesLoaded;
 
     // Re-seed the editor whenever the module tab changes or fresh data arrives.
     useEffect(() => {
-        setRows(categories[module].map((c) => ({ original: c, value: getCategoryLabel(module, c), touched: false })));
+        setRows(makeRows(module));
         setNewName('');
         setError('');
-    }, [module, categories]);
+    }, [module, categories, categoryColors, actualTheme]);
 
     const dirty = rows.length !== categories[module].length
         || rows.some((r, i) => r.original !== categories[module][i])
-        || rows.some((r) => r.touched);
+        || rows.some((r) => r.touched || r.colorTouched);
 
     const move = (index: number, delta: number) => {
         const target = index + delta;
@@ -527,12 +570,42 @@ const CategoriesCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
             setError(t('categories:errors.duplicate', { name }));
             return;
         }
-        setRows((prev) => [...prev, { original: null, value: name, touched: true }]);
+        const currentNames = rows.map((row) => (row.touched || !row.original ? row.value.trim() : row.original));
+        const automatic = automaticColorMap(module, [...currentNames, name], categoryColors.budget);
+        setRows((prev) => [...prev, {
+            original: null,
+            value: name,
+            touched: true,
+            color: automatic.get(name) ?? '#000000',
+            colorTouched: false,
+            colorAssigned: false,
+        }]);
         setNewName('');
         setError('');
     };
 
+    const resetColor = (index: number) => {
+        setRows((prev) => {
+            const names = prev.map((row) => (row.touched || !row.original ? row.value.trim() : row.original));
+            const assigned: Record<string, string> = {};
+            prev.forEach((row, i) => {
+                if (i !== index && row.colorAssigned && names[i]) assigned[names[i]] = row.color;
+            });
+            const automatic = automaticColorMap(module, names, assigned);
+            return prev.map((row, i) => i === index ? {
+                ...row,
+                color: automatic.get(names[i]) ?? '#000000',
+                colorTouched: true,
+                colorAssigned: false,
+            } : row);
+        });
+    };
+
     const save = async () => {
+        if (!categoriesLoaded) {
+            setError(t('categories:errors.load'));
+            return;
+        }
         // An untouched row keeps the name already stored, never the label it was
         // displayed under. Sending the label would rename the category, and the
         // server cascades renames onto every item, recipe and budget entry using it.
@@ -550,11 +623,51 @@ const CategoriesCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
                 renames[row.original] = row.value.trim();
             }
         }
+        const renameSources = new Set(Object.keys(renames));
+        if (Object.values(renames).some((target) => renameSources.has(target))) {
+            setError(t('categories:errors.renameChain'));
+            return;
+        }
+
+        // Send a complete desired Budget map: untouched automatic rows are
+        // omitted, existing overrides follow renames, and a row reset to
+        // automatic explicitly removes its former override.
+        const colors: Record<string, string> = {};
+        const usedColors = new Map<string, string>();
+        const reservedColors = new Set([getOtherCategoryColor(false), getOtherCategoryColor(true)]);
+        if (module === 'budget') {
+            for (let index = 0; index < rows.length; index += 1) {
+                const row = rows[index];
+                const name = list[index];
+                const existing = row.original ? categoryColors.budget[row.original] : undefined;
+                const assigned = row.colorTouched ? row.colorAssigned : existing !== undefined;
+                if (!assigned) continue;
+                const value = row.colorTouched ? row.color : existing;
+                if (typeof value !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(value)) {
+                    setError(t('categories:errors.invalidColor', { name }));
+                    return;
+                }
+                const color = value.toLowerCase();
+                if (reservedColors.has(color)) {
+                    setError(t('categories:errors.reservedColor', { name }));
+                    return;
+                }
+                const other = usedColors.get(color);
+                if (other !== undefined) {
+                    setError(t('categories:errors.duplicateColor', { name, other }));
+                    return;
+                }
+                colors[name] = color;
+                usedColors.set(color, name);
+            }
+        }
+
         setSaving(true);
         setError('');
         setSaved(false);
         try {
-            await saveCategories(module, list, renames);
+            const response = await saveCategories(module, list, renames, module === 'budget' ? colors : undefined);
+            if (!response.success) throw new Error(response.error || t('categories:errors.save'));
             setSaved(true);
             setTimeout(() => setSaved(false), 2500);
         } catch (err) {
@@ -595,7 +708,7 @@ const CategoriesCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
                                     key={key}
                                     type="button"
                                     onClick={() => setModule(key)}
-                                    className={`flex-1 whitespace-nowrap rounded-input px-2 py-1.5 text-caption font-medium transition ${
+                                    className={`min-h-11 flex-1 whitespace-nowrap rounded-input px-2 py-1.5 text-caption font-medium transition ${
                                         module === key ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                                     }`}
                                 >
@@ -604,28 +717,74 @@ const CategoriesCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
                             ))}
                         </div>
 
+                        {!categoriesLoaded && !categoriesLoadError && (
+                            <p className="mt-3 text-micro text-muted-foreground" role="status">{t('categories:loading')}</p>
+                        )}
+                        {categoriesLoadError && (
+                            <div className="mt-3 flex flex-wrap items-center gap-2 text-micro text-destructive">
+                                <AlertCircle className="h-4 w-4 shrink-0" />
+                                <span>{t('categories:errors.load')}</span>
+                                <Button type="button" variant="ghost" size="sm" onClick={() => void retryCategories()}>
+                                    {t('categories:retry')}
+                                </Button>
+                            </div>
+                        )}
+
+                        {module === 'budget' && (
+                            <p className="mt-3 text-micro text-muted-foreground">{t('categories:colorHint')}</p>
+                        )}
+
                         <div className="mt-3 space-y-2">
                             {rows.map((row, index) => (
-                                <div key={`${row.original ?? 'new'}-${index}`} className="flex items-center gap-0.5 sm:gap-2">
-                                    {/* On a phone the three buttons tighten so the name stays readable. */}
-                                    <Input
-                                        value={row.value}
-                                        disabled={!isParent || saving}
-                                        onChange={(e) => setRows((prev) => prev.map((r, i) => (i === index ? { ...r, value: e.target.value, touched: true } : r)))}
-                                        className="px-2 sm:px-3"
-                                    />
-                                    <Button type="button" variant="ghost" size="sm" className="px-2 sm:px-4" disabled={!isParent || saving || index === 0}
-                                        onClick={() => move(index, -1)} aria-label={t('categories:moveUp')}>
-                                        <ArrowUp className="h-4 w-4" />
-                                    </Button>
-                                    <Button type="button" variant="ghost" size="sm" className="px-2 sm:px-4" disabled={!isParent || saving || index === rows.length - 1}
-                                        onClick={() => move(index, 1)} aria-label={t('categories:moveDown')}>
-                                        <ArrowDown className="h-4 w-4" />
-                                    </Button>
-                                    <Button type="button" variant="ghost" size="sm" className="px-2 sm:px-4" disabled={!isParent || saving || rows.length <= 1}
-                                        onClick={() => setRows((prev) => prev.filter((_, i) => i !== index))} aria-label={t('categories:remove')}>
-                                        <Trash2 className="h-4 w-4 text-destructive" />
-                                    </Button>
+                                <div key={`${row.original ?? 'new'}-${index}`} className="flex flex-wrap items-center gap-1 sm:gap-2">
+                                    {module === 'budget' && (
+                                        <input
+                                            type="color"
+                                            value={row.color}
+                                            disabled={editingDisabled}
+                                            onChange={(e) => setRows((prev) => prev.map((r, i) => i === index ? {
+                                                ...r,
+                                                color: e.target.value,
+                                                colorTouched: true,
+                                                colorAssigned: true,
+                                            } : r))}
+                                            className="shrink-0 cursor-pointer rounded-input border border-border bg-card p-1 disabled:cursor-not-allowed disabled:opacity-50"
+                                            style={{ width: 44, height: 44, minWidth: 44, minHeight: 44 }}
+                                            aria-label={t('categories:colorLabel', { name: row.value })}
+                                            title={t('categories:colorLabel', { name: row.value })}
+                                            data-category-color={row.original ?? row.value}
+                                        />
+                                    )}
+                                    <div className={`${module === 'budget' ? 'min-w-28' : 'min-w-0'} flex-1`}>
+                                        <Input
+                                            value={row.value}
+                                            disabled={editingDisabled}
+                                            onChange={(e) => setRows((prev) => prev.map((r, i) => (i === index ? { ...r, value: e.target.value, touched: true } : r)))}
+                                            className="px-2 sm:px-3"
+                                        />
+                                    </div>
+                                    <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-2">
+                                        {module === 'budget' && row.colorAssigned && (
+                                            <Button type="button" variant="ghost" size="sm" className="min-h-11 min-w-11 px-2 sm:px-4" disabled={editingDisabled}
+                                                onClick={() => resetColor(index)} aria-label={t('categories:colorAuto', { name: row.value })}
+                                                title={t('categories:colorAuto', { name: row.value })}>
+                                                <RotateCcw className="h-4 w-4" />
+                                            </Button>
+                                        )}
+                                        {/* On a phone the three buttons tighten so the name stays readable. */}
+                                        <Button type="button" variant="ghost" size="sm" className="min-w-11 px-2 sm:px-4" disabled={editingDisabled || index === 0}
+                                            onClick={() => move(index, -1)} aria-label={t('categories:moveUp')}>
+                                            <ArrowUp className="h-4 w-4" />
+                                        </Button>
+                                        <Button type="button" variant="ghost" size="sm" className="min-w-11 px-2 sm:px-4" disabled={editingDisabled || index === rows.length - 1}
+                                            onClick={() => move(index, 1)} aria-label={t('categories:moveDown')}>
+                                            <ArrowDown className="h-4 w-4" />
+                                        </Button>
+                                        <Button type="button" variant="ghost" size="sm" className="min-w-11 px-2 sm:px-4" disabled={editingDisabled || rows.length <= 1}
+                                            onClick={() => setRows((prev) => prev.filter((_, i) => i !== index))} aria-label={t('categories:remove')}>
+                                            <Trash2 className="h-4 w-4 text-destructive" />
+                                        </Button>
+                                    </div>
                                 </div>
                             ))}
                         </div>
@@ -634,14 +793,14 @@ const CategoriesCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
                             <div className="mt-3 flex items-center gap-2">
                                 <Input
                                     value={newName}
-                                    disabled={saving}
+                                    disabled={saving || !categoriesLoaded}
                                     placeholder={t('categories:addPlaceholder')}
                                     onChange={(e) => setNewName(e.target.value)}
                                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addRow(); } }}
                                     className="flex-1"
                                 />
                                 {/* On a phone the button is its icon, so the field keeps its width. */}
-                                <Button type="button" variant="secondary" size="sm" className="px-3 sm:px-4" disabled={saving || !newName.trim()} onClick={addRow} aria-label={t('categories:add')}>
+                                <Button type="button" variant="secondary" size="sm" className="min-w-11 px-3 sm:px-4" disabled={saving || !categoriesLoaded || !newName.trim()} onClick={addRow} aria-label={t('categories:add')}>
                                     <Plus className="h-4 w-4" />
                                     <span className="hidden sm:inline">{t('categories:add')}</span>
                                 </Button>
@@ -669,13 +828,13 @@ const CategoriesCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
 
                         {isParent && (
                             <div className="mt-4 flex gap-2">
-                                <Button type="button" size="sm" disabled={saving || !dirty} onClick={() => void save()}>
+                                <Button type="button" size="sm" disabled={saving || !dirty || !categoriesLoaded} onClick={() => void save()}>
                                     {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                                     {t('categories:save')}
                                 </Button>
                                 {dirty && !saving && (
                                     <Button type="button" variant="ghost" size="sm"
-                                        onClick={() => setRows(categories[module].map((c) => ({ original: c, value: getCategoryLabel(module, c), touched: false })))}>
+                                        onClick={() => { setRows(makeRows(module)); setError(''); }}>
                                         {t('categories:reset')}
                                     </Button>
                                 )}

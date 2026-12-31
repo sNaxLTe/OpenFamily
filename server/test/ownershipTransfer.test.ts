@@ -114,27 +114,30 @@ describe('transferring a family', () => {
         expect(integrations.body.data.map((entry: { type: string }) => entry.type)).toEqual(['mealie']);
     });
 
-    it('moves the family-wide settings kept on the owner: modules, categories, Kakeibo pillars and school zone', async () => {
+    it('moves the family-wide settings kept on the owner: modules, categories, colors, Kakeibo pillars and school zone', async () => {
         await query(
             `UPDATE users SET disabled_modules = '["budget"]', custom_categories = '{"shopping":["Bio"]}',
+                              custom_category_colors = '{"budget":{"Logement":"#ff0000"}}',
                               kakeibo_pillars = '{"Loisirs":"wants"}', school_zone = 'C' WHERE id = $1`,
             [owner.user.id],
         );
         expect((await transfer()).status).toBe(200);
 
         const rows = await query(
-            'SELECT id, disabled_modules, custom_categories, kakeibo_pillars, school_zone FROM users WHERE id = ANY($1::uuid[])',
+            'SELECT id, disabled_modules, custom_categories, custom_category_colors, kakeibo_pillars, school_zone FROM users WHERE id = ANY($1::uuid[])',
             [[owner.user.id, member.id]],
         );
         const byId = new Map(rows.rows.map((row: { id: string }) => [row.id, row]));
         expect(byId.get(member.id)).toMatchObject({
             disabled_modules: '["budget"]',
             custom_categories: '{"shopping":["Bio"]}',
+            custom_category_colors: '{"budget":{"Logement":"#ff0000"}}',
             kakeibo_pillars: '{"Loisirs":"wants"}',
             school_zone: 'C',
         });
         expect(byId.get(owner.user.id)).toMatchObject({
-            disabled_modules: '[]', custom_categories: null, kakeibo_pillars: null, school_zone: 'B',
+            disabled_modules: '[]', custom_categories: null, custom_category_colors: null,
+            kakeibo_pillars: null, school_zone: 'B',
         });
 
         const me = await request(app).get('/api/auth/me').set(bearer(await newOwnerSession()));

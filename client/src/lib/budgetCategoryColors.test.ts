@@ -92,6 +92,58 @@ describe('buildCategoryColorMap', () => {
     });
 });
 
+describe('manual Budget category colors', () => {
+    const family = ['Logement', 'Alimentation', 'Transport', 'Santé'];
+    const shares = family.map((category, index) => ({
+        key: `cat${index}` as const,
+        categories: [category],
+        total: 100 - index,
+        isOther: false,
+    }));
+
+    it('keeps the no-override result identical and lets valid manual colors win', () => {
+        expect(buildCategoryColorMap(family, family)).toEqual(buildCategoryColorMap(family, family, false, {}));
+        expect(buildVisibleCategoryColorMap(shares, family)).toEqual(
+            buildVisibleCategoryColorMap(shares, family, false, {}),
+        );
+        const colors = buildVisibleCategoryColorMap(shares, family, false, { Logement: '#FF0000' });
+        expect(colors.get('Logement')).toBe('#ff0000');
+        expect(colors.get('Alimentation')).toBe(CATEGORY_PALETTE_LIGHT[1]);
+        expect(colors.get('Transport')).toBe(CATEGORY_PALETTE_LIGHT[2]);
+    });
+
+    it('reserves manual palette colors before probing automatic fallback colors', () => {
+        const colors = buildCategoryColorMap(family, family, false, {
+            Logement: CATEGORY_PALETTE_LIGHT[1],
+        });
+        expect(colors.get('Logement')).toBe(CATEGORY_PALETTE_LIGHT[1]);
+        expect(colors.get('Alimentation')).toBe(CATEGORY_PALETTE_LIGHT[2]);
+        expect(colors.get('Transport')).toBe(CATEGORY_PALETTE_LIGHT[3]);
+        expect(new Set(colors.values()).size).toBe(family.length);
+    });
+
+    it('ignores invalid, reserved and duplicate stored values defensively', () => {
+        const colors = buildCategoryColorMap(family, family, false, {
+            Logement: '#ff0000',
+            Alimentation: '#FF0000',
+            Transport: '#9ca3af',
+            Santé: 'red',
+        });
+        expect(colors.get('Logement')).toBe('#ff0000');
+        expect(colors.get('Alimentation')).toBe(CATEGORY_PALETTE_LIGHT[1]);
+        expect(colors.get('Transport')).toBe(CATEGORY_PALETTE_LIGHT[2]);
+        expect(colors.get('Santé')).toBe(CATEGORY_PALETTE_LIGHT[3]);
+        expect(new Set(colors.values()).size).toBe(family.length);
+    });
+
+    it('does not let a manual color outside the palette change other automatic assignments', () => {
+        const automatic = buildCategoryColorMap(family, family);
+        const withManual = buildCategoryColorMap(family, family, false, { Logement: '#ff0000' });
+        expect(withManual.get('Logement')).toBe('#ff0000');
+        for (const name of family.slice(1)) expect(withManual.get(name)).toBe(automatic.get(name));
+    });
+});
+
 describe('buildMonthlyCategorySeries', () => {
     it('combines one-off and recurring rows without losing income or expenses', () => {
         const result = buildMonthlyCategorySeries([

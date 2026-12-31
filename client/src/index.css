@@ -224,7 +224,7 @@
 
 :root[data-screen-orientation^='landscape'] {
   --app-header-rail: 4rem;
-  --app-nav-rail: 5.5rem;
+  --app-nav-rail: 4.5rem;
   --app-rail-start: calc(var(--app-header-rail) + env(safe-area-inset-left, 0px));
   --app-rail-end: calc(var(--app-nav-rail) + env(safe-area-inset-right, 0px));
 }
@@ -320,7 +320,7 @@
   block-size: auto;
   min-block-size: 100%;
   flex-direction: column;
-  gap: 0.25rem;
+  gap: 0.125rem;
   padding-inline: 0.5rem;
   padding-block: calc(0.5rem + env(safe-area-inset-top, 0px)) calc(0.5rem + env(safe-area-inset-bottom, 0px));
 }
@@ -330,13 +330,14 @@
   min-inline-size: 2.75rem;
   min-block-size: 2.75rem;
   flex: none;
+  gap: 0.125rem;
   padding-inline: 0.25rem;
-  padding-block: 0.5rem;
+  padding-block: 0.25rem;
 }
 
 :root[data-screen-orientation^='landscape'] .app-nav-icon {
-  inline-size: 1.25rem;
-  block-size: 1.25rem;
+  inline-size: 1rem;
+  block-size: 1rem;
   flex: none;
 }
 

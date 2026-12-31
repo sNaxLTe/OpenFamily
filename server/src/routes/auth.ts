@@ -23,6 +23,7 @@ router.get('/me', authMiddleware, async (req: AuthRequest, res) => {
         const result = await query(
             `SELECT id, email, name, role, currency, language, week_start_day, avatar_url,
                     (family_owner_id IS NULL) AS is_owner,
+                    COALESCE(family_owner_id, id) AS family_owner_id,
                     (password_hash IS NOT NULL) AS has_password,
                     EXISTS (SELECT 1 FROM user_identities WHERE user_id = users.id) AS sso_linked
              FROM users WHERE id = $1`,

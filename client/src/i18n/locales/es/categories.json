@@ -21,6 +21,16 @@
     "empty": "Los nombres de categoría no pueden estar vacíos.",
     "duplicate": "Categoría duplicada: {{name}}",
     "atLeastOne": "Mantén al menos una categoría.",
-    "save": "No se pudieron guardar las categorías."
-  }
+    "save": "No se pudieron guardar las categorías.",
+    "invalidColor": "Color no válido para {{name}}.",
+    "duplicateColor": "{{name}} y {{other}} usan el mismo color.",
+    "reservedColor": "Este color está reservado para la parte «Otros»: {{name}}.",
+    "load": "No se pudieron cargar las categorías de la familia. El guardado está desactivado para evitar sobrescribir tus datos.",
+    "renameChain": "No se admiten renombrados encadenados o cruzados. Guárdalos paso a paso."
+  },
+  "colorLabel": "Color de {{name}}",
+  "colorHint": "Para el gráfico de Presupuesto, elige un color por categoría. Sin elección, se conserva el color automático; los colores elegidos se comparten con la familia.",
+  "colorAuto": "Volver al color automático de {{name}}",
+  "loading": "Cargando categorías…",
+  "retry": "Reintentar"
 }

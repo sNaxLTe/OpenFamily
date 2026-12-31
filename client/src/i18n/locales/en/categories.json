@@ -21,6 +21,16 @@
     "empty": "Category names can't be empty.",
     "duplicate": "Duplicate category: {{name}}",
     "atLeastOne": "Keep at least one category.",
-    "save": "Could not save categories."
-  }
+    "save": "Could not save categories.",
+    "invalidColor": "Invalid color for {{name}}.",
+    "duplicateColor": "{{name}} and {{other}} use the same color.",
+    "reservedColor": "This color is reserved for the \"Other\" share: {{name}}.",
+    "load": "Could not load the family categories. Saving is disabled to avoid overwriting your data.",
+    "renameChain": "Chained or crossed renames are not supported. Save them one step at a time."
+  },
+  "colorLabel": "{{name}} color",
+  "colorHint": "For the Budget chart, choose a color for each category. Without a choice, the automatic color is kept; chosen colors are shared with the family.",
+  "colorAuto": "Return to the automatic color for {{name}}",
+  "loading": "Loading categories…",
+  "retry": "Retry"
 }

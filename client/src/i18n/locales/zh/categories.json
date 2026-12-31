@@ -21,6 +21,16 @@
     "empty": "类别名称不能为空。",
     "duplicate": "类别重复：{{name}}",
     "atLeastOne": "请至少保留一个类别。",
-    "save": "无法保存类别。"
-  }
+    "save": "无法保存类别。",
+    "invalidColor": "{{name}}的颜色无效。",
+    "duplicateColor": "{{name}}和{{other}}使用了相同的颜色。",
+    "reservedColor": "此颜色保留给“其他”部分：{{name}}。",
+    "load": "无法加载家庭类别。为避免覆盖数据，保存已停用。",
+    "renameChain": "不支持链式或交叉重命名。请逐项保存。"
+  },
+  "colorLabel": "{{name}}的颜色",
+  "colorHint": "为预算图表选择每个类别的颜色。未选择时保留自动颜色；所选颜色会与家庭成员共享。",
+  "colorAuto": "恢复{{name}}的自动颜色",
+  "loading": "正在加载类别…",
+  "retry": "重试"
 }

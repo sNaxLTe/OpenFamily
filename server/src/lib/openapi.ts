@@ -415,6 +415,7 @@ export const buildOpenApiDocument = (): Record<string, unknown> => ({
                     email: { type: 'string' },
                     role: { type: 'string', description: '`parent` or `enfant` (child).' },
                     is_owner: { type: 'boolean' },
+                    family_owner_id: { ...uuid, description: 'Stable family identity: the owner id, or own id when standalone.' },
                     language: { type: 'string' },
                     currency: { type: 'string' },
                     timezone: { type: 'string', description: 'The family\'s time zone (IANA name): the one stored times are in.', examples: ['Europe/Paris'] },

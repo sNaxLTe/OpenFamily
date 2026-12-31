@@ -128,6 +128,7 @@ const FAMILY_SETTINGS_COLUMNS = new Set([
     'currency',
     'disabled_modules',
     'custom_categories',
+    'custom_category_colors',
     'kakeibo_pillars',
     'school_zone',
 ]);
@@ -292,7 +293,8 @@ router.get('/export', requireParent, async (req: AuthRequest, res) => {
             pantryItems,
         ] = await Promise.all([
             query(
-                `SELECT currency, disabled_modules, custom_categories, kakeibo_pillars, school_zone
+                `SELECT currency, disabled_modules, custom_categories, custom_category_colors,
+                        kakeibo_pillars, school_zone
                  FROM users WHERE id = $1`,
                 [userId]
             ),
@@ -510,7 +512,7 @@ router.post('/import', requireParent, importBodyParser, async (req: AuthRequest,
         if (typeof settings.disabled_modules === 'string') {
             cleaned.disabled_modules = settings.disabled_modules;
         }
-        for (const key of ['custom_categories', 'kakeibo_pillars'] as const) {
+        for (const key of ['custom_categories', 'custom_category_colors', 'kakeibo_pillars'] as const) {
             const value = settings[key];
             if (value === null || typeof value === 'string') cleaned[key] = value;
         }

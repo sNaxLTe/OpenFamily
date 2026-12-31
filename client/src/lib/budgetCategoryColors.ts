@@ -61,15 +61,24 @@ const hashCategory = (value: string): number => {
 export const getOtherCategoryColor = (isDark = false): string =>
     isDark ? '#6b7280' : '#9ca3af';
 
+export type AssignedCategoryColors = Readonly<Record<string, string>>;
+
+const COLOR_PATTERN = /^#[0-9a-fA-F]{6}$/;
+
 /**
  * Assign stable colors from the family's category order, with a deterministic
  * hash fallback for legacy names. Raw strings stay distinct (whitespace and
  * NFC/NFD included); input order never changes the result.
+ *
+ * Valid, unique manual overrides are reserved first and always win. Automatic
+ * colors then probe around them. With no overrides this is byte-for-byte the
+ * historical allocation algorithm, including its behavior beyond palette size.
  */
 export const buildCategoryColorMap = (
     categories: readonly string[],
     familyCategories: readonly string[],
     isDark = false,
+    assignedColors: AssignedCategoryColors = {},
 ): Map<string, string> => {
     const palette = isDark ? CATEGORY_PALETTE_DARK : CATEGORY_PALETTE_LIGHT;
     const familyRank = new Map(
@@ -83,19 +92,39 @@ export const buildCategoryColorMap = (
         || compareCategory(a, b),
     );
 
-    const result = new Map<string, string>();
+    const reserved = new Set([getOtherCategoryColor(false), getOtherCategoryColor(true)]);
+    const manual = new Map<string, string>();
     const used = new Set<string>();
     for (const name of names) {
+        const value = assignedColors[name];
+        if (typeof value !== 'string' || !COLOR_PATTERN.test(value)) continue;
+        const color = value.toLowerCase();
+        if (reserved.has(color) || used.has(color)) continue;
+        manual.set(name, color);
+        used.add(color);
+    }
+    // Only palette occupancy controls the historical probing loop. Manual
+    // colors outside the palette must not make it stop early.
+    const usedPalette = new Set(palette.filter((color) => used.has(color)));
+
+    const result = new Map<string, string>();
+    for (const name of names) {
+        const assigned = manual.get(name);
+        if (assigned !== undefined) {
+            result.set(name, assigned);
+            continue;
+        }
         const familyIndex = rank(name);
         let index = familyIndex === Number.MAX_SAFE_INTEGER
             ? hashCategory(name) % palette.length
             : familyIndex % palette.length;
-        while (used.has(palette[index]) && used.size < palette.length) {
+        while (used.has(palette[index]) && usedPalette.size < palette.length) {
             index = (index + 1) % palette.length;
         }
         const color = palette[index];
         result.set(name, color);
         used.add(color);
+        usedPalette.add(color);
     }
     return result;
 };
@@ -109,11 +138,12 @@ export const buildVisibleCategoryColorMap = (
     shares: readonly BudgetCategoryShare[],
     familyCategories: readonly string[],
     isDark = false,
+    assignedColors: AssignedCategoryColors = {},
 ): Map<string, string> => {
     const visibleNames = shares
         .filter((share) => !share.isOther)
         .flatMap((share) => share.categories);
-    return buildCategoryColorMap(visibleNames, familyCategories, isDark);
+    return buildCategoryColorMap(visibleNames, familyCategories, isDark, assignedColors);
 };
 
 /**

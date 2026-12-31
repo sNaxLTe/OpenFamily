@@ -21,8 +21,32 @@ const family = async () => {
     const invite = await createInvite(owner.token);
     const joined = await request(app).post('/api/auth/register')
         .send({ email: 'member@example.org', password: 'correct-horse-1', name: 'Member', inviteToken: invite });
-    return { owner, member: joined.body.data as { token: string; user: { id: string } } };
+    return { owner, member: joined.body.data as { token: string; user: { id: string; family_owner_id?: string; role?: string } } };
 };
+
+describe('family identity in auth payloads', () => {
+    it('returns the stable owner id on sign-up and /me', async () => {
+        const { owner, member } = await family();
+        expect(owner.user.family_owner_id).toBe(owner.user.id);
+        expect(member.user.family_owner_id).toBe(owner.user.id);
+        const memberMe = await me(member.token);
+        expect(memberMe.status).toBe(200);
+        expect(memberMe.body.data.user.family_owner_id).toBe(owner.user.id);
+    });
+
+    it('returns the new family id and the actual role when an existing account joins', async () => {
+        const owner = await registerWithPassword('owner@example.org');
+        const standalone = await registerWithPassword('standalone@example.org');
+        const invite = await createInvite(owner.token);
+        const joined = await request(app)
+            .post('/api/invites/join')
+            .set('Authorization', `Bearer ${standalone.token}`)
+            .send({ token: invite });
+        expect(joined.status).toBe(200);
+        expect(joined.body.data.user.family_owner_id).toBe(owner.user.id);
+        expect(joined.body.data.user.role).toBe('parent');
+    });
+});
 
 describe('token versions', () => {
     it('accepts tokens issued before versions existed, until the first revocation', async () => {
@@ -101,10 +125,13 @@ describe('events that sign an account out everywhere', () => {
         const otherDevice = await login('member@example.org');
         const left = await request(app).delete('/api/invites/leave').set('Authorization', `Bearer ${member.token}`);
         expect(left.status).toBe(200);
+        expect(left.body.data.user.family_owner_id).toBe(member.user.id);
+        expect(left.body.data.user.role).toBe('parent');
         expect(await status(otherDevice)).toBe(401);
         const fresh = await me(left.body.data.token);
         expect(fresh.status).toBe(200);
         expect(fresh.body.data.user.is_owner).toBe(true);
+        expect(fresh.body.data.user.family_owner_id).toBe(member.user.id);
         expect(await status(owner.token)).toBe(200);
     });
 
@@ -114,11 +141,13 @@ describe('events that sign an account out everywhere', () => {
             .set('Authorization', `Bearer ${owner.token}`)
             .send({ newOwnerId: member.user.id });
         expect(transfer.status).toBe(200);
+        expect(transfer.body.data.user.family_owner_id).toBe(member.user.id);
         expect(await status(owner.token)).toBe(401);
         expect(await status(member.token)).toBe(401);
         const fresh = await me(transfer.body.data.token);
         expect(fresh.status).toBe(200);
         expect(fresh.body.data.user.is_owner).toBe(false);
+        expect(fresh.body.data.user.family_owner_id).toBe(member.user.id);
     });
 
     it('a role change does not sign anyone out', async () => {

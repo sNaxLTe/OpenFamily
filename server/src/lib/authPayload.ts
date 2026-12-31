@@ -9,6 +9,8 @@ export interface AuthPayload {
         name: string;
         role: string;
         is_owner: boolean;
+        /** Stable family identity: the owner's id, or own id when standalone. */
+        family_owner_id: string;
         currency: string;
         language: string;
         week_start_day: number | null;
@@ -49,6 +51,7 @@ export const buildAuthPayload = async (db: QueryFn, userId: string): Promise<Aut
             name: row.name,
             role: row.role,
             is_owner: isOwner,
+            family_owner_id: row.family_owner_id ?? row.id,
             currency: row.currency || 'EUR',
             language: row.language || 'fr',
             week_start_day: row.week_start_day ?? null,

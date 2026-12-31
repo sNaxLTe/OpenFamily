@@ -21,6 +21,16 @@
     "empty": "Els noms de les categories no poden estar buits.",
     "duplicate": "Categoria duplicada: {{name}}",
     "atLeastOne": "Conserva almenys una categoria.",
-    "save": "No s'han pogut desar les categories."
-  }
+    "save": "No s'han pogut desar les categories.",
+    "invalidColor": "Color no vàlid per a {{name}}.",
+    "duplicateColor": "{{name}} i {{other}} utilitzen el mateix color.",
+    "reservedColor": "Aquest color està reservat per a la part «Altres»: {{name}}.",
+    "load": "No s’han pogut carregar les categories de la família. El desat està desactivat per evitar sobrescriure les dades.",
+    "renameChain": "Els canvis de nom encadenats o creuats no s’admeten. Desa’ls pas a pas."
+  },
+  "colorLabel": "Color de {{name}}",
+  "colorHint": "Per al gràfic del pressupost, trieu un color per categoria. Sense elecció, es conserva el color automàtic; els colors triats es comparteixen amb la família.",
+  "colorAuto": "Torna al color automàtic de {{name}}",
+  "loading": "S’estan carregant les categories…",
+  "retry": "Torna-ho a provar"
 }

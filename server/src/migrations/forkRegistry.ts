@@ -89,4 +89,13 @@ export const forkMigrations: readonly Migration[] = [
              CHECK (estimated_minutes IS NULL OR estimated_minutes BETWEEN 1 AND 480)`,
         ],
     },
+    {
+        // Budget category color overrides are a family-wide setting, stored
+        // separately from custom_categories so older category saves cannot
+        // strip them. NULL means automatic colors, exactly as before.
+        id: 'snax/0006-budget-category-colors',
+        statements: [
+            'ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_category_colors TEXT',
+        ],
+    },
 ];

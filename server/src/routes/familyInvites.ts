@@ -241,14 +241,24 @@ router.post('/join', guarded('family.join_failed', async (req, res) => {
         throw error;
     }
 
-    const userResult = await query('SELECT name, email FROM users WHERE id = $1', [req.actualUserId]);
-    const user = userResult.rows[0] as { name: string; email: string };
+    const userResult = await query(
+        'SELECT name, email, role, COALESCE(family_owner_id, id) AS family_owner_id FROM users WHERE id = $1',
+        [req.actualUserId],
+    );
+    const user = userResult.rows[0] as { name: string; email: string; role: string; family_owner_id: string };
 
     return res.json({
         success: true,
         data: {
             token: newToken,
-            user: { id: req.actualUserId, name: user.name, email: user.email, is_owner: false },
+            user: {
+                id: req.actualUserId,
+                name: user.name,
+                email: user.email,
+                role: user.role,
+                family_owner_id: user.family_owner_id,
+                is_owner: false,
+            },
         },
     });
 }));
@@ -283,14 +293,24 @@ router.delete('/leave', guarded('family.leave_failed', async (req, res) => {
         throw error;
     }
 
-    const userResult = await query('SELECT name, email FROM users WHERE id = $1', [req.actualUserId]);
-    const user = userResult.rows[0] as { name: string; email: string };
+    const userResult = await query(
+        'SELECT name, email, role, COALESCE(family_owner_id, id) AS family_owner_id FROM users WHERE id = $1',
+        [req.actualUserId],
+    );
+    const user = userResult.rows[0] as { name: string; email: string; role: string; family_owner_id: string };
 
     return res.json({
         success: true,
         data: {
             token: newToken,
-            user: { id: req.actualUserId, name: user.name, email: user.email, is_owner: true },
+            user: {
+                id: req.actualUserId,
+                name: user.name,
+                email: user.email,
+                role: user.role,
+                family_owner_id: user.family_owner_id,
+                is_owner: true,
+            },
         },
     });
 }));
@@ -449,6 +469,7 @@ router.post('/transfer-ownership', guarded('family.transfer_failed', async (req,
                 email: user.email,
                 role: user.role,
                 is_owner: false,
+                family_owner_id: newOwnerId,
                 currency: user.currency || 'EUR',
             },
         },

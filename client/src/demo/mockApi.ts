@@ -17,6 +17,7 @@ let demoCategories: Record<'shopping' | 'recipe' | 'budget' | 'task', string[]> 
     ],
     task: ['Cuisine', 'Chambre', 'Salle de bain', 'Salon', 'Extérieur', 'École', 'Administratif', 'Autre'],
 };
+let demoCategoryColors: { budget: Record<string, string> } = { budget: {} };
 
 type Json = Record<string, unknown>;
 
@@ -504,8 +505,22 @@ async function route(method: string, path: string, q: Record<string, string>, bo
             if ((mod === 'shopping' || mod === 'recipe' || mod === 'budget' || mod === 'task') && list.length > 0) {
                 demoCategories = { ...demoCategories, [mod]: list.map((c) => String(c).trim()).filter(Boolean) };
             }
+            if (mod === 'budget' && typeof body.colors === 'object' && body.colors !== null && !Array.isArray(body.colors)) {
+                demoCategoryColors = {
+                    budget: Object.fromEntries(
+                        Object.entries(body.colors as Record<string, unknown>)
+                            .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+                            .map(([name, color]) => [name, color.toLowerCase()]),
+                    ),
+                };
+            }
+            demoCategoryColors = {
+                budget: Object.fromEntries(
+                    Object.entries(demoCategoryColors.budget).filter(([name]) => demoCategories.budget.includes(name)),
+                ),
+            };
         }
-        return ok({ categories: demoCategories });
+        return ok({ categories: demoCategories, colors: demoCategoryColors });
     }
 
     // ── Dashboard ───────────────────────────────────────────────────────────

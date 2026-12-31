@@ -126,7 +126,7 @@ interface Props {
 const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLabel, onDrillDown }) => {
     const { t } = useTranslation(['budget', 'common']);
     const { showToast } = useToast();
-    const { categories: familyCategories } = useCategories();
+    const { categories: familyCategories, categoryColors } = useCategories();
     const { actualTheme } = useTheme();
     const { user } = useAuth();
     const userId = user?.id;
@@ -245,8 +245,9 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
     const categoryColorMap = useMemo(() => buildVisibleCategoryColorMap(
         categorySeries.shares,
         familyCategories.budget,
-        actualTheme === 'dark'
-    ), [categorySeries, familyCategories.budget, actualTheme]);
+        actualTheme === 'dark',
+        categoryColors.budget,
+    ), [categorySeries, familyCategories.budget, categoryColors.budget, actualTheme]);
     const activeChartData = stackMode === 'category' ? categoryChartData : chartData;
     const hasChartData = stackMode === 'category'
         ? categorySeries.rows.some((row) => row.income !== 0 || row.totalExpenses !== 0)

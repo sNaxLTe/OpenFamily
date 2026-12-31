@@ -276,7 +276,12 @@
       "error": "Não foi possível carregar o relatório.",
       "unassigned": "Não atribuído",
       "recurring": "Recorrente",
-      "oneOff": "Eventual"
+      "oneOff": "Eventual",
+      "tooltipTotal": {
+        "expenses": "Total de despesas",
+        "income": "Total de receitas",
+        "net": "Saldo líquido"
+      }
     },
     "cols": {
       "total": "Soma",

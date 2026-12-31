@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildReportCategoryStack } from './budgetReportCategories';
+import { buildReportCategoryStack, reportCategoryLabel } from './budgetReportCategories';
 
 describe('buildReportCategoryStack', () => {
     it('uses safe keys, family-first order and undefined for missing segments', () => {
@@ -68,5 +68,19 @@ describe('buildReportCategoryStack', () => {
     it('supports empty months and older servers without the additive field', () => {
         expect(buildReportCategoryStack([{ categories: [] }, {}, { categories: [] }], ['Logement']))
             .toEqual({ segments: [], rows: [{}, {}, {}] });
+    });
+});
+
+describe('reportCategoryLabel', () => {
+    it('uses an explicit fallback for empty and whitespace-only legacy categories', () => {
+        const label = (value: string) => `cat:${value}`;
+        expect(reportCategoryLabel('', label, 'Sans catégorie')).toBe('Sans catégorie');
+        expect(reportCategoryLabel('   ', label, 'Sans catégorie')).toBe('Sans catégorie');
+    });
+
+    it('preserves every non-blank raw label exactly, including spaces and Unicode', () => {
+        const label = (value: string) => `cat:${value}`;
+        expect(reportCategoryLabel(' Courses', label, 'Sans catégorie')).toBe('cat: Courses');
+        expect(reportCategoryLabel('Sante\u0301', label, 'Sans catégorie')).toBe('cat:Sante\u0301');
     });
 });

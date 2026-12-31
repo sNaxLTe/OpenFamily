@@ -29,6 +29,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { dateLocale } from '../i18n/format';
 import { deleteWithUndo } from '../lib/undoDelete';
+import { reportCategoryLabel } from '../lib/budgetReportCategories';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -109,6 +110,9 @@ const safeSetItem = (key: string, value: string): void => {
 const Budget: React.FC = () => {
     const { t } = useTranslation(['budget', 'kakeibo', 'common']);
     const categoryLabel = (v: string) => t(`budget:categories.${v}`, { defaultValue: v });
+    const recurringCategoryLabel = (v: string) => reportCategoryLabel(
+        v, categoryLabel, t('budget:annual.uncategorized'),
+    );
     const { showToast } = useToast();
     const { user } = useAuth();
     const navigate = useNavigate();
@@ -184,9 +188,11 @@ const Budget: React.FC = () => {
     const [stats, setStats] = useState<BudgetStatistics | null>(null);
     const [monthly, setMonthly] = useState<MonthlyStat[]>([]);
     const [limits, setLimits] = useState<BudgetLimit[]>([]);
-    const { colorFor: categoryColor } = useBudgetCategoryColors(
-        stats?.byCategory.map((stat) => stat.category) ?? []
-    );
+    const { colorFor: categoryColor } = useBudgetCategoryColors([
+        ...(stats?.byCategory.map((stat) => stat.category) ?? []),
+        ...series.map((serie) => serie.category),
+        ...recurring.map((transaction) => transaction.category),
+    ]);
 
     const [sheetTransaction, setSheetTransaction] = useState(false);
     // E3 (finding 1): /budget?new=1 opens the FULL transaction sheet directly,
@@ -916,7 +922,7 @@ const Budget: React.FC = () => {
                         >
                             <option value="">{t('budget:recurring.registry.allCategories')}</option>
                             {seriesCategories.map((c) => (
-                                <option key={c} value={c}>{categoryLabel(c)}</option>
+                                <option key={c} value={c}>{recurringCategoryLabel(c)}</option>
                             ))}
                         </select>
                         <button
@@ -974,7 +980,8 @@ const Budget: React.FC = () => {
                                         r={flattened}
                                         currency={currency}
                                         canEdit={canEdit}
-                                        categoryLabel={categoryLabel}
+                                        categoryLabel={recurringCategoryLabel}
+                                        categoryColor={categoryColor}
                                         onTogglePoint={handleTogglePoint}
                                         onEdit={openEditRecurring}
                                         onDelete={handleDeleteRecurring}

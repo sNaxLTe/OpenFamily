@@ -23,6 +23,13 @@ export interface ReportCategoryStack {
 
 const compareRaw = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
+/** Keep raw category identity for colours/filters, but never render a blank label. */
+export const reportCategoryLabel = (
+    category: string,
+    label: (value: string) => string,
+    uncategorized: string,
+): string => category.trim().length > 0 ? label(category) : uncategorized;
+
 /**
  * Build safe, deterministic stacked-bar series from the additive report API.
  * Family categories come first in settings order; legacy raw names follow in

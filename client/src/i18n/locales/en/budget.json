@@ -276,7 +276,12 @@
       "error": "The report could not be loaded.",
       "unassigned": "Unassigned",
       "recurring": "Recurring",
-      "oneOff": "One-off"
+      "oneOff": "One-off",
+      "tooltipTotal": {
+        "expenses": "Total expenses",
+        "income": "Total income",
+        "net": "Net balance"
+      }
     },
     "cols": {
       "total": "Sum",

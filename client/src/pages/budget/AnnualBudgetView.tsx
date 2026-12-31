@@ -16,7 +16,7 @@ import { useWebSocketUpdates } from '../../hooks/useWebSocketUpdates';
 import ChartCard from '../../components/app/ChartCard';
 import ChartErrorBoundary from '../../components/app/ChartErrorBoundary';
 import { useToast } from '../../components/ui';
-import { CategorySelect, Field, Sheet } from './budgetParts';
+import { CategoryColorDot, CategorySelect, Field, Sheet } from './budgetParts';
 import ForecastCard from './ForecastCard';
 import { yearDelta } from '../../lib/budgetHero';
 import { buildCategoriesPrefill, buildCategoryPrefill, buildMonthPrefill, type ReportPrefill } from '../../lib/reportPrefill';
@@ -26,6 +26,7 @@ import {
     getOtherCategoryColor,
     type BudgetCategoryShare,
 } from '../../lib/budgetCategoryColors';
+import { reportCategoryLabel } from '../../lib/budgetReportCategories';
 import { useBudgetCategoryColors } from '../../hooks/useBudgetCategoryColors';
 import { useAuth } from '../../contexts/AuthContext';
 
@@ -272,12 +273,15 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
         const prefill = buildCategoriesPrefill(year, share.categories);
         if (prefill) onDrillDown(prefill);
     };
+    const recurringCategoryLabel = (category: string): string => reportCategoryLabel(
+        category, categoryLabel, t('budget:annual.uncategorized'),
+    );
     const categoryShareLabel = (share: BudgetCategoryShare): string => {
         if (share.isOther) return t('budget:annual.otherCategories');
         const raw = share.categories[0];
         // A whitespace-only legacy value is still a real stored category. Give
         // it a visible accessible label without changing the raw filter value.
-        return raw.trim().length > 0 ? categoryLabel(raw) : t('budget:annual.uncategorized');
+        return recurringCategoryLabel(raw);
     };
 
     // Recurring annual block (feature 2, read-only).
@@ -628,9 +632,13 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                             <span className="text-sm font-medium text-muted-foreground">{t('budget:annual.recurring.nextDue')}</span>
                         </div>
                         <div className="mt-1 flex items-center justify-between gap-3">
-                            <p className="min-w-0 flex-1 truncate text-base font-medium">
-                                {nextDue.label} · {categoryLabel(nextDue.category)}
-                            </p>
+                            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                <p className="truncate text-base font-medium">{nextDue.label}</p>
+                                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                                    <CategoryColorDot color={categoryColor(nextDue.category)} />
+                                    <span className="truncate">{recurringCategoryLabel(nextDue.category)}</span>
+                                </p>
+                            </div>
                             <span className={`whitespace-nowrap text-base font-bold tabular-nums ${nextDue.is_expense ? 'text-danger' : 'text-success'}`}>
                                 {nextDue.is_expense ? '-' : '+'}{cur(nextDue.amount)}
                             </span>
@@ -653,6 +661,13 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                                         {new Date(`${o.occurrence_date}T00:00:00`).toLocaleDateString(intlLocale(), { day: 'numeric', month: 'short' })}
                                     </span>
                                     <span className="min-w-0 flex-1 truncate text-foreground">{o.label}</span>
+                                    <span
+                                        className="flex max-w-24 shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
+                                        title={recurringCategoryLabel(o.category)}
+                                    >
+                                        <CategoryColorDot color={categoryColor(o.category)} />
+                                        <span className="truncate">{recurringCategoryLabel(o.category)}</span>
+                                    </span>
                                     <span className={`shrink-0 font-medium tabular-nums ${o.is_expense ? 'text-danger' : 'text-success'}`}>
                                         {o.is_expense ? '-' : '+'}{cur(o.amount)}
                                     </span>
@@ -675,7 +690,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                             >
                                 <option value="">{t('budget:annual.recurring.allCategories')}</option>
                                 {scheduleCategories.map((c) => (
-                                    <option key={c} value={c}>{categoryLabel(c)}</option>
+                                    <option key={c} value={c}>{recurringCategoryLabel(c)}</option>
                                 ))}
                             </select>
                             <select
@@ -707,7 +722,13 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                                                     {Number(o.occurrence_date.slice(8, 10))}
                                                 </span>
                                                 <span className="min-w-0 flex-1 truncate text-foreground">{o.label}</span>
-                                                <span className="shrink-0 text-xs text-muted-foreground">{categoryLabel(o.category)}</span>
+                                                <span
+                                                    className="flex max-w-28 shrink-0 items-center gap-1.5 text-xs text-muted-foreground"
+                                                    title={recurringCategoryLabel(o.category)}
+                                                >
+                                                    <CategoryColorDot color={categoryColor(o.category)} />
+                                                    <span className="truncate">{recurringCategoryLabel(o.category)}</span>
+                                                </span>
                                                 <span className={`shrink-0 font-medium tabular-nums ${o.is_expense ? 'text-danger' : 'text-success'}`}>
                                                     {o.is_expense ? '-' : '+'}{cur(o.amount)}
                                                 </span>

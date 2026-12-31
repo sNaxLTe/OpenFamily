@@ -276,7 +276,12 @@
       "error": "No s'ha pogut carregar l'informe.",
       "unassigned": "No assignat",
       "recurring": "Recurrent",
-      "oneOff": "Puntual"
+      "oneOff": "Puntual",
+      "tooltipTotal": {
+        "expenses": "Total despeses",
+        "income": "Total ingressos",
+        "net": "Balanç net"
+      }
     },
     "cols": {
       "total": "Sum.",

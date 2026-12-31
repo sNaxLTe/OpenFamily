@@ -161,21 +161,29 @@ export const CategorySelect: React.FC<{ value: string; onChange: (v: string) => 
     );
 };
 
-// Recurring card, shared VERBATIM by the classic month view and the
-// "Récurrents" registry tab (post-version n°2): same look, same point/edit/
-// delete actions. Optional props only decorate the registry mode.
+export const CategoryColorDot: React.FC<{ color: string }> = ({ color }) => (
+    <span
+        aria-hidden="true"
+        className="h-2 w-2 shrink-0 rounded-full"
+        style={{ backgroundColor: color }}
+    />
+);
+
+// Recurring series card used by the "Récurrents" registry tab. The category
+// colour is required so the visible name and its shared colour stay in sync.
 export const RecurringCard: React.FC<{
     r: RecurringTransaction;
     currency: string;
     canEdit: boolean;
     categoryLabel: (v: string) => string;
+    categoryColor: (v: string) => string;
     onTogglePoint: (r: RecurringTransaction) => void;
     onEdit: (r: RecurringTransaction) => void;
     onDelete: (id: string) => void;
     nextOccurrence?: string | null; // registry: next occurrence date
     ended?: boolean;                // registry: ended series → greyed card
     endDate?: string | null;        // registry: recurrence_until, displayed when ended
-}> = ({ r, currency, canEdit, categoryLabel, onTogglePoint, onEdit, onDelete, nextOccurrence, ended, endDate }) => {
+}> = ({ r, currency, canEdit, categoryLabel, categoryColor, onTogglePoint, onEdit, onDelete, nextOccurrence, ended, endDate }) => {
     const { t } = useTranslation('budget');
     return (
         <div
@@ -216,7 +224,10 @@ export const RecurringCard: React.FC<{
                 </div>
                 <div className="mt-1 flex items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
-                        <span className="whitespace-nowrap">{categoryLabel(r.category)}</span>
+                        <span className="flex min-w-0 items-center gap-1.5">
+                            <CategoryColorDot color={categoryColor(r.category)} />
+                            <span className="truncate">{categoryLabel(r.category)}</span>
+                        </span>
                         <span aria-hidden>·</span>
                         <span className="flex items-center gap-1 whitespace-nowrap">
                             <Calendar className="w-3 h-3" />

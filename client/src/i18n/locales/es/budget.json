@@ -276,7 +276,12 @@
       "error": "No se pudo cargar el informe.",
       "unassigned": "Sin asignar",
       "recurring": "Recurrente",
-      "oneOff": "Puntual"
+      "oneOff": "Puntual",
+      "tooltipTotal": {
+        "expenses": "Total gastos",
+        "income": "Total ingresos",
+        "net": "Balance neto"
+      }
     },
     "cols": {
       "total": "Sum.",

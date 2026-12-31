@@ -7,7 +7,8 @@ import { api } from '../../lib/api';
 import { friendlyApiError } from '../../lib/friendlyError';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBudgetCategoryColors } from '../../hooks/useBudgetCategoryColors';
-import { buildReportCategoryStack, type ReportCategoryTotal } from '../../lib/budgetReportCategories';
+import { buildReportCategoryStack, reportCategoryLabel, type ReportCategoryTotal } from '../../lib/budgetReportCategories';
+import { buildReportTooltipModel, type ReportTooltipPayloadEntry } from '../../lib/budgetReportTooltip';
 import { cn, formatCurrency } from '../../lib/utils';
 import { appendExactCategoryParams, type ReportPrefill } from '../../lib/reportPrefill';
 import { dateLocale } from '../../i18n/format';
@@ -118,11 +119,55 @@ const selectCls = 'min-h-11 rounded-input border border-border bg-surface-1 px-2
 // swatch semantic, but use the foreground token for readable text in both themes.
 const renderLegendText = (value: unknown) => <span className="text-foreground">{String(value)}</span>;
 
-const reportCategoryLabel = (
-    category: string,
-    label: (value: string) => string,
-    uncategorized: string,
-): string => category.trim().length > 0 ? label(category) : uncategorized;
+interface ReportTooltipProps {
+    active?: boolean;
+    payload?: readonly ReportTooltipPayloadEntry[];
+    label?: string | number;
+    currency: string;
+    totalLabel: string;
+}
+
+const ReportTooltip: React.FC<ReportTooltipProps> = ({ active, payload, label, currency, totalLabel }) => {
+    if (!active || !payload?.length) return null;
+    const model = buildReportTooltipModel(payload);
+    return (
+        <div
+            role="tooltip"
+            data-testid="report-tooltip"
+            className="flex min-w-44 flex-col gap-2 rounded-card border border-border bg-card p-3 text-xs shadow-lg"
+        >
+            {label !== undefined && <p className="font-semibold text-foreground">{String(label)}</p>}
+            <div className="flex flex-col gap-1">
+                {model.entries.map((entry) => (
+                    <div key={entry.key} className="flex items-center justify-between gap-4">
+                        <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground">
+                            {entry.color && (
+                                <span
+                                    aria-hidden="true"
+                                    className="h-2 w-2 shrink-0 rounded-full"
+                                    style={{ backgroundColor: entry.color }}
+                                />
+                            )}
+                            <span className="truncate">{entry.name}</span>
+                        </span>
+                        <span className="shrink-0 font-medium tabular-nums text-foreground">
+                            {formatCurrency(entry.value, currency)}
+                        </span>
+                    </div>
+                ))}
+            </div>
+            {model.showTotal && model.total !== null && (
+                <div
+                    data-testid="report-tooltip-total"
+                    className="flex items-center justify-between gap-4 rounded-lg bg-surface-2 p-2 font-semibold text-foreground"
+                >
+                    <span>{totalLabel}</span>
+                    <span className="shrink-0 tabular-nums">{formatCurrency(model.total, currency)}</span>
+                </div>
+            )}
+        </div>
+    );
+};
 
 interface ReportExplorerProps {
     currency: string;
@@ -296,6 +341,9 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
     // error boundary, unmounts the whole page (blank screen). The month branch
     // below also refuses to format anything that is not a real YYYY-MM key.
     const viewSplit: Split = data?.params?.split ?? config.split;
+    // The tooltip and fallback series must describe the rows still on screen,
+    // not a newly selected type whose response has not arrived yet.
+    const viewType: ReportType = data?.params?.type ?? config.type;
     const categoryStack = useMemo(
         () => buildReportCategoryStack(data?.rows ?? [], budgetCategories),
         [data, budgetCategories]
@@ -337,7 +385,8 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
     const recurringPct = data && data.summary.total !== 0
         ? Math.round((data.summary.recurring_total / data.summary.total) * 100)
         : 0;
-    const colors = TYPE_COLORS[config.type];
+    const colors = TYPE_COLORS[viewType];
+    const totalLabel = t(`budget:explorer.results.tooltipTotal.${viewType}`);
     const rangeSubtitle = data
         ? t('budget:explorer.rangeResolved', { start: data.range.start_date, end: data.range.end_date })
         : '';
@@ -665,7 +714,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                         <BarChart data={chartData} stackOffset="sign">
                             <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                             <YAxis tick={{ fontSize: 11 }} width={40} />
-                            <Tooltip formatter={(v: number) => formatCurrency(v, currency)} />
+                            <Tooltip content={<ReportTooltip currency={currency} totalLabel={totalLabel} />} />
                             <Legend wrapperStyle={{ fontSize: 12 }} formatter={renderLegendText} />
                             {hasCategoryBreakdown ? renderCategoryBars(false) : [
                                 <Bar key="recurring" dataKey="recurring" name={t('budget:explorer.results.recurring')} stackId="total" fill={colors.recurring} radius={[0, 0, 0, 0]} />,
@@ -678,10 +727,10 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                         <BarChart data={chartData} layout="vertical" stackOffset="sign" margin={{ left: 8, right: 16 }}>
                             <XAxis type="number" tick={{ fontSize: 11 }} />
                             <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 11 }} />
-                            <Tooltip formatter={(v: number) => formatCurrency(v, currency)} />
+                            <Tooltip content={<ReportTooltip currency={currency} totalLabel={totalLabel} />} />
                             {viewSplit !== 'category' && hasCategoryBreakdown && <Legend wrapperStyle={{ fontSize: 12 }} formatter={renderLegendText} />}
                             {viewSplit === 'category' ? (
-                                <Bar dataKey="total" name={t('budget:explorer.summary.total')} radius={[0, 4, 4, 0]}>
+                                <Bar dataKey="total" name={totalLabel} radius={[0, 4, 4, 0]}>
                                     {chartData.map((_, i) => (
                                         <Cell
                                             key={`${String(data!.rows[i].key)}-${i}`}
@@ -690,7 +739,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                                     ))}
                                 </Bar>
                             ) : hasCategoryBreakdown ? renderCategoryBars(true) : (
-                                <Bar dataKey="total" name={t('budget:explorer.summary.total')} fill={colors.oneOff} radius={[0, 4, 4, 0]} />
+                                <Bar dataKey="total" name={totalLabel} fill={colors.oneOff} radius={[0, 4, 4, 0]} />
                             )}
                         </BarChart>
                     </ResponsiveContainer>

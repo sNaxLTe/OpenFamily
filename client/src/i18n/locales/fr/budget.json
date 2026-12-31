@@ -276,7 +276,12 @@
       "error": "Le rapport n'a pas pu être chargé.",
       "unassigned": "Non assigné",
       "recurring": "Récurrent",
-      "oneOff": "Ponctuel"
+      "oneOff": "Ponctuel",
+      "tooltipTotal": {
+        "expenses": "Total dépenses",
+        "income": "Total revenus",
+        "net": "Solde net"
+      }
     },
     "cols": {
       "total": "Sum",

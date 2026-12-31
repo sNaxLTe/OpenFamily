@@ -276,7 +276,12 @@
       "error": "Der Bericht konnte nicht geladen werden.",
       "unassigned": "Nicht zugewiesen",
       "recurring": "Wiederkehrend",
-      "oneOff": "Einmalig"
+      "oneOff": "Einmalig",
+      "tooltipTotal": {
+        "expenses": "Gesamtausgaben",
+        "income": "Gesamteinnahmen",
+        "net": "Nettosaldo"
+      }
     },
     "cols": {
       "total": "Sum.",

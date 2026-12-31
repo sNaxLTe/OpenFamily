@@ -272,7 +272,12 @@
       "error": "无法加载报表。",
       "unassigned": "未分配",
       "recurring": "经常性",
-      "oneOff": "一次性"
+      "oneOff": "一次性",
+      "tooltipTotal": {
+        "expenses": "总支出",
+        "income": "总收入",
+        "net": "净结余"
+      }
     },
     "cols": {
       "total": "合计",

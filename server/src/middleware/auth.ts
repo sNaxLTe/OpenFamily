@@ -4,7 +4,7 @@ import { InvalidTokenError, verifyAccessToken } from '../lib/authTokens';
 import { ApiTokenScope, apiTokenRefusal } from '../lib/apiTokens';
 
 export interface AuthRequest extends Request {
-    /** Effective family-owner user ID — used by all data queries */
+    /** Effective family-owner user ID — used by family-scoped data queries */
     userId?: string;
     /** Actual logged-in user's ID (may differ from userId when the user is a family member) */
     actualUserId?: string;

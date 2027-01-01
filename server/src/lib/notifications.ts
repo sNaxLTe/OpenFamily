@@ -11,7 +11,12 @@ export interface CreateNotificationInput {
     message: string;
     type: string;
     relatedId?: string | null;
-    /** Path the push notification should open (defaults to '/') */
+    /**
+     * In-app path the notification should open (e.g. '/calendar?edit=…').
+     * Persisted since snax/0007-notifications-url so the bell can lead to the
+     * exact target; also used for the push. Absent = the client falls back to
+     * the type-based route, and the push opens '/'.
+     */
     url?: string;
 }
 
@@ -44,9 +49,9 @@ export async function createLocalizedNotification(
 export async function createNotification(input: CreateNotificationInput): Promise<void> {
     try {
         await query(
-            `INSERT INTO notifications (user_id, title, message, type, related_id)
-             VALUES ($1, $2, $3, $4, $5)`,
-            [input.userId, input.title, input.message, input.type, input.relatedId ?? null]
+            `INSERT INTO notifications (user_id, title, message, type, related_id, url)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [input.userId, input.title, input.message, input.type, input.relatedId ?? null, input.url ?? null]
         );
 
         broadcast(input.userId, { type: 'update', entity: 'notifications', action: 'created' });

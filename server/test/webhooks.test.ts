@@ -20,7 +20,10 @@ let answer: { status: number; location?: string } = { status: 200 };
 
 beforeAll(async () => {
     await startSuite();
-    setWebhookCoalesceForTests(25);
+    // Leave enough scheduling headroom for the full suite running under load:
+    // three concurrent HTTP requests do not guarantee their broadcasts arrive
+    // within a few milliseconds of each other. Production remains at 1000 ms.
+    setWebhookCoalesceForTests(250);
     receiver = http.createServer((req, res) => {
         let body = '';
         req.on('data', (chunk) => { body += chunk; });

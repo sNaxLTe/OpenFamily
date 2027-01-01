@@ -176,8 +176,10 @@ const link = (claims: OidcClaims, userId: string): Promise<ResolveOutcome> =>
 /**
  * Resolves the account for a sign-in (`linkUserId` null) or links the identity
  * to `linkUserId`. Concurrent first sign-ins with the same identity are settled
- * by the unique constraints: the loser rolls back and runs once more, by then
- * finding the identity the winner created.
+ * by re-checking the identity once a conflict appears (unique violation or
+ * email pre-check refusal): the loser rolls back and runs once more, by then
+ * finding the identity the winner created. A different identity with the same
+ * email is refused, never retried into a login.
  */
 export const resolveIdentity = async (
     claims: OidcClaims,
@@ -187,7 +189,26 @@ export const resolveIdentity = async (
         try {
             return options.linkUserId ? await link(claims, options.linkUserId) : await signIn(claims, options.inviteToken);
         } catch (error) {
-            if (error instanceof Outcome) return { kind: 'error', code: error.code };
+            if (error instanceof Outcome) {
+                // A concurrent first sign-in of this very identity may have
+                // committed between our identity lookup and the email lookup:
+                // the email pre-check then saw the account it created and
+                // refused it. The user row and its identity row commit
+                // together, so re-checking the identity here separates that
+                // race (sign in on the next attempt, which reads the identity)
+                // from any other account with this address, which stays
+                // refused: another identity or a password account never
+                // matches this (issuer, subject). Bounded by the attempt loop,
+                // and never a blind retry.
+                if (error.code === 'account_conflict' && !options.linkUserId) {
+                    const sameIdentity = await query(
+                        'SELECT 1 FROM user_identities WHERE issuer = $1 AND subject = $2',
+                        [claims.iss, claims.sub],
+                    );
+                    if (sameIdentity.rows.length > 0) continue;
+                }
+                return { kind: 'error', code: error.code };
+            }
             if (options.linkUserId) {
                 if (isUniqueViolation(error, 'user_identities_user_issuer_key')) return { kind: 'error', code: 'already_linked' };
                 if (isUniqueViolation(error, 'user_identities_issuer_subject_key')) return { kind: 'error', code: 'identity_in_use' };

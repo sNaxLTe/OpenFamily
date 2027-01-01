@@ -114,11 +114,14 @@ describe('GET /api/budget/recurring — registry mode (no month/year, post-versi
         expect(byLabel['Vieux'].next_occurrence).toBeNull(); // recurrence_until 2026-05-31 passed
         expect(byLabel['Inactif'].next_occurrence).toBeNull(); // is_active = false
 
-        // Annual committed: amount × (365|52|12|1) / interval.
-        expect(byLabel['Loyer'].annual_committed).toBe(1200);   // 100 × 12
-        expect(byLabel['Annuel'].annual_committed).toBe(500);   // 500 × 1
-        expect(byLabel['Hebdo'].annual_committed).toBe(260);    // 10 × 52 / 2
-        expect(byLabel['Quotidien'].annual_committed).toBe(365); // 1 × 365
+        // Annual committed = real 2026 expense occurrences from the same
+        // expansion as /recurring/schedule (not a 365/52/12 approximation).
+        expect(byLabel['Loyer'].annual_committed).toBe(1200);   // 12 × 100
+        expect(byLabel['Annuel'].annual_committed).toBe(0);     // starts in 2027
+        expect(byLabel['Hebdo'].annual_committed).toBe(160);    // 16 occurrences, Jun 1 → Dec 28 × 10
+        expect(byLabel['Quotidien'].annual_committed).toBe(214); // Jun 1 → Dec 31
+        expect(byLabel['Vieux'].annual_committed).toBe(250);    // Jan → May × 50
+        expect(byLabel['Inactif'].annual_committed).toBe(0);
 
         // Current-month occurrence for pointing: Loyer has 2026-06-05 in June;
         // as_of is the 15th → first ahead this month = none → last of month.
@@ -323,7 +326,7 @@ describe('budget reminder job (feature 3, mécanisme B)', () => {
         await checkBudgetReminders(new Date('2026-06-10T12:00:00Z'));
         expect(await reminderCount()).toBe(1);
         const notif = await query(
-            "SELECT title, message, related_id FROM notifications WHERE type = 'budget_reminder' AND user_id = $1",
+            "SELECT title, message, related_id, url FROM notifications WHERE type = 'budget_reminder' AND user_id = $1",
             [parent.user.id]
         );
         expect(notif.rows[0].title).toContain('Loyer');
@@ -331,6 +334,7 @@ describe('budget reminder job (feature 3, mécanisme B)', () => {
         // Intl.RelativeTimeFormat fr, numeric auto: 2 days → "après-demain".
         expect(notif.rows[0].message).toContain('après-demain');
         expect(notif.rows[0].related_id).toBe(series.id);
+        expect(notif.rows[0].url).toBe('/budget');
         const log = await query('SELECT occurrence_date, reminder_days FROM annual_reminder_log');
         expect(log.rows).toEqual([{ occurrence_date: '2026-06-12', reminder_days: 2 }]);
 
@@ -450,11 +454,11 @@ describe('budget reminder job (feature 3, mécanisme B)', () => {
         expect(await reminderCount()).toBe(1);
         expect((await query('SELECT COUNT(*)::int AS n FROM annual_reminder_log')).rows[0].n).toBe(1);
 
-        // The new purge still cleans up: rows whose occurrence has passed
-        // (vs the DB's CURRENT_DATE) are removed, future ones are never touched.
+        // The new purge still cleans up: rows older than the two-day extreme-zone
+        // safety margin are removed, while the boundary and future rows stay.
         await query(
             `INSERT INTO annual_reminder_log (recurring_expense_id, occurrence_date, reminder_days)
-             VALUES ($1, CURRENT_DATE - interval '2 days', 365) ON CONFLICT DO NOTHING`,
+             VALUES ($1, CURRENT_DATE - interval '3 days', 365) ON CONFLICT DO NOTHING`,
             [series.id]
         );
         await pruneBudgetReminderLog();

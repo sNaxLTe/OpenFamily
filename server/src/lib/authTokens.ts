@@ -42,6 +42,8 @@ export interface VerifiedToken {
 
 interface TokenClaims {
     userId: string;
+    /** Signed for readability and backwards compatibility; never trusted at
+     *  verification — the family identity is read from the database. */
     ownerId?: string;
     tv?: number;
 }
@@ -90,6 +92,13 @@ const verifyApiToken = async (token: string): Promise<VerifiedToken> => {
  * not been signed out since the token was issued. Throws InvalidTokenError for
  * a token that must be refused; database errors propagate as they are, so the
  * caller can answer 503 instead of letting the request through.
+ *
+ * The family identity (ownerId) is derived from the database row, never from
+ * the token claims: a claim can be stale or forged, and only the database
+ * says which family the account belongs to RIGHT NOW. Family mutations
+ * (join, leave, removal, ownership transfer) already revoke every session, so
+ * this changes nothing for legitimate tokens — it is defense in depth that
+ * keeps a stale claim from choosing whose data a request reads.
  */
 export const verifyAccessToken = async (token: string): Promise<VerifiedToken> => {
     if (isApiToken(token)) return verifyApiToken(token);
@@ -104,13 +113,13 @@ export const verifyAccessToken = async (token: string): Promise<VerifiedToken> =
         throw new InvalidTokenError('Invalid token');
     }
 
-    const result = await query('SELECT token_version FROM users WHERE id = $1', [claims.userId]);
-    const row = result.rows[0] as { token_version: number } | undefined;
+    const result = await query('SELECT token_version, family_owner_id FROM users WHERE id = $1', [claims.userId]);
+    const row = result.rows[0] as { token_version: number; family_owner_id: string | null } | undefined;
     if (!row || (claims.tv ?? 0) !== row.token_version) {
         throw new InvalidTokenError('Invalid token');
     }
 
-    return { userId: claims.userId, ownerId: claims.ownerId ?? claims.userId, kind: 'session' };
+    return { userId: claims.userId, ownerId: row.family_owner_id ?? claims.userId, kind: 'session' };
 };
 
 /**

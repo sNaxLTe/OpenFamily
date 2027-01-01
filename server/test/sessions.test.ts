@@ -182,3 +182,68 @@ describe('revokeUserSessions', () => {
         clients.delete(bob.user.id);
     });
 });
+
+describe('owner identity is derived from the database, not from token claims', () => {
+    // Defense in depth, not a fix for an open flaw: every family mutation
+    // already revokes the account's sessions (see the describes above). These
+    // tests pin the verification rule itself — verifyAccessToken reads
+    // family_owner_id from the users row, so even a correctly signed token
+    // whose ownerId claim is stale or forged reads the family the database
+    // says, never the one the claim says.
+
+    /** Signs a token with the account's CURRENT version but chosen claims. */
+    const signWithClaims = async (userId: string, claims: Record<string, unknown>): Promise<string> => {
+        const result = await query('SELECT token_version FROM users WHERE id = $1', [userId]);
+        const row = result.rows[0] as { token_version: number };
+        return jwt.sign({ userId, tv: row.token_version, ...claims }, process.env.JWT_SECRET!, { expiresIn: '1h' });
+    };
+
+    const addFamilyTask = async (ownerToken: string, title: string) => {
+        const created = await request(app).post('/api/tasks')
+            .set('Authorization', `Bearer ${ownerToken}`)
+            .send({ title, due_date: '2026-12-01' });
+        expect(created.status).toBe(200);
+    };
+
+    const taskTitles = async (token: string): Promise<string[]> => {
+        const response = await request(app).get('/api/tasks').set('Authorization', `Bearer ${token}`);
+        expect(response.status).toBe(200);
+        return (response.body.data as Array<{ title: string }>).map((task) => task.title);
+    };
+
+    it('serves the database family even when the ownerId claim names the account itself', async () => {
+        const { owner, member } = await family();
+        await addFamilyTask(owner.token, 'Family task');
+
+        // The claim says « standalone member »; the database says « member of
+        // the owner's family ». The database wins.
+        const forged = await signWithClaims(member.user.id, { ownerId: member.user.id });
+        expect(await taskTitles(forged)).toContain('Family task');
+    });
+
+    it('a stale ownerId claim does not reach the family the account left', async () => {
+        const { owner, member } = await family();
+        await addFamilyTask(owner.token, 'Family task');
+
+        const left = await request(app).delete('/api/invites/leave').set('Authorization', `Bearer ${member.token}`);
+        expect(left.status).toBe(200);
+
+        // A freshly signed token (current version) whose ownerId claim still
+        // names the old family: the row is standalone now, so the old family's
+        // data is out of reach whatever the claim says.
+        const stale = await signWithClaims(member.user.id, { ownerId: owner.user.id });
+        expect(await taskTitles(stale)).not.toContain('Family task');
+    });
+
+    it('a forged ownerId claim does not reach another family either', async () => {
+        const { owner, member } = await family();
+        const stranger = await registerWithPassword('stranger@example.org');
+        await addFamilyTask(stranger.token, 'Stranger task');
+
+        // The claim points at the stranger's family; the database row says the
+        // member belongs to the owner's family (which has no tasks here).
+        const forged = await signWithClaims(member.user.id, { ownerId: stranger.user.id });
+        const titles = await taskTitles(forged);
+        expect(titles).not.toContain('Stranger task');
+    });
+});

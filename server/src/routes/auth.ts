@@ -115,9 +115,11 @@ router.post('/register', async (req, res) => {
         // Without a token the user becomes their own family owner (standalone account).
         const inviteCheck = hasInvite ? await checkInvite(query, inviteToken, normalizedEmail) : null;
         if (inviteCheck && !inviteCheck.ok) {
-            return inviteCheck.reason === 'wrong_email'
-                ? res.status(403).json({ success: false, error: 'Cette invitation est réservée à une autre adresse e-mail' })
-                : res.status(400).json({ success: false, error: 'Invitation invalide ou expirée' });
+            // Stable codes (invite_unknown / invite_expired / invite_consumed /
+            // invite_wrong_email): the client maps them to translated messages.
+            return inviteCheck.reason === 'invite_wrong_email'
+                ? res.status(403).json({ success: false, error: inviteCheck.reason })
+                : res.status(400).json({ success: false, error: inviteCheck.reason });
         }
         const invite = inviteCheck?.ok ? inviteCheck.invite : null;
 
@@ -148,8 +150,17 @@ router.post('/register', async (req, res) => {
 
         res.json({ success: true, data: payload });
     } catch (error) {
+        // Two concurrent sign-ups for the same email: the unique index still
+        // guarantees one account, but the loser gets the same generic 400 as
+        // the pre-check instead of a misleading 500.
+        if ((error as { code?: string; constraint?: string })?.code === '23505'
+            && (error as { constraint?: string })?.constraint === 'users_email_key') {
+            return res.status(400).json({ success: false, error: 'Registration failed' });
+        }
         if (error instanceof InviteNoLongerValidError) {
-            return res.status(400).json({ success: false, error: 'Invitation invalide ou expirée' });
+            // The invite passed the check above but was claimed (or revoked)
+            // before the account was attached: it is consumed by now.
+            return res.status(400).json({ success: false, error: 'invite_consumed' });
         }
         console.error('Register error:', error);
         res.status(500).json({ success: false, error: 'Internal server error' });

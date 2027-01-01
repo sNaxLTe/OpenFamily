@@ -28,7 +28,7 @@ router.post('/subscribe', async (req: AuthRequest, res) => {
         `INSERT INTO push_subscriptions (user_id, endpoint, keys)
          VALUES ($1, $2, $3)
          ON CONFLICT (user_id, endpoint) DO UPDATE SET keys = EXCLUDED.keys`,
-        [req.userId, endpoint, JSON.stringify({ auth: keys.auth, p256dh: keys.p256dh })]
+        [req.actualUserId, endpoint, JSON.stringify({ auth: keys.auth, p256dh: keys.p256dh })]
     );
 
     return res.json({ success: true });
@@ -41,11 +41,11 @@ router.delete('/subscribe', async (req: AuthRequest, res) => {
     if (endpoint) {
         await query(
             'DELETE FROM push_subscriptions WHERE user_id = $1 AND endpoint = $2',
-            [req.userId, endpoint]
+            [req.actualUserId, endpoint]
         );
     } else {
         // Remove all subscriptions for this user (unsubscribe all devices)
-        await query('DELETE FROM push_subscriptions WHERE user_id = $1', [req.userId]);
+        await query('DELETE FROM push_subscriptions WHERE user_id = $1', [req.actualUserId]);
     }
 
     return res.json({ success: true });
@@ -55,7 +55,7 @@ router.delete('/subscribe', async (req: AuthRequest, res) => {
 router.get('/', async (req: AuthRequest, res) => {
     const { rows } = await query(
         'SELECT * FROM notifications WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50',
-        [req.userId]
+        [req.actualUserId]
     );
     return res.json({ success: true, data: rows });
 });
@@ -64,7 +64,7 @@ router.get('/', async (req: AuthRequest, res) => {
 router.get('/unread-count', async (req: AuthRequest, res) => {
     const { rows } = await query(
         'SELECT COUNT(*)::int AS count FROM notifications WHERE user_id = $1 AND is_read = false',
-        [req.userId]
+        [req.actualUserId]
     );
     return res.json({ success: true, data: { count: rows[0]?.count ?? 0 } });
 });
@@ -73,7 +73,7 @@ router.get('/unread-count', async (req: AuthRequest, res) => {
 router.put('/read-all', async (req: AuthRequest, res) => {
     await query(
         'UPDATE notifications SET is_read = true WHERE user_id = $1 AND is_read = false',
-        [req.userId]
+        [req.actualUserId]
     );
     return res.json({ success: true });
 });
@@ -82,7 +82,7 @@ router.put('/read-all', async (req: AuthRequest, res) => {
 router.put('/:id/read', async (req: AuthRequest, res) => {
     await query(
         'UPDATE notifications SET is_read = true WHERE id = $1 AND user_id = $2',
-        [req.params.id, req.userId]
+        [req.params.id, req.actualUserId]
     );
     return res.json({ success: true });
 });

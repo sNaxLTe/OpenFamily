@@ -418,6 +418,9 @@ router.put('/entries/:id', requireParent, async (req: AuthRequest, res) => {
         if (amount !== undefined && parsedAmount === null) {
             return res.status(400).json({ success: false, error: 'Invalid amount format' });
         }
+        if (typeof parsedAmount === 'number' && parsedAmount <= 0) {
+            return res.status(400).json({ success: false, error: 'amount must be a positive number' });
+        }
 
         // Feature 13: the Paperless link is only touched when the field is
         // present in the body — null unlinks, a positive integer links.
@@ -429,10 +432,12 @@ router.put('/entries/:id', requireParent, async (req: AuthRequest, res) => {
         const paperlessId = paperless.id ?? null;
         const paperlessUrl = derivePaperlessUrl(paperlessId);
 
-        // Handle assigned_to: allow explicit null to unassign
+        // Presence-aware like the Paperless link: an omitted field keeps its
+        // current value, while an explicit null or empty string unassigns.
+        const hasAssignedTo = assigned_to !== undefined;
         const assignedToValue = assigned_to === '' || assigned_to === null ? null : assigned_to;
 
-        if (assignedToValue && !(await ensureMemberBelongsToUser(assignedToValue, req.userId!))) {
+        if (hasAssignedTo && assignedToValue && !(await ensureMemberBelongsToUser(assignedToValue, req.userId!))) {
             return res.status(400).json({ success: false, error: 'Member not found' });
         }
 
@@ -443,17 +448,18 @@ router.put('/entries/:id', requireParent, async (req: AuthRequest, res) => {
            description = COALESCE($3, description),
            date = COALESCE($4, date),
            is_expense = COALESCE($5, is_expense),
-           assigned_to = $6,
-           paperless_document_id = CASE WHEN $7 THEN $8::integer ELSE paperless_document_id END,
-           paperless_url = CASE WHEN $7 THEN $9::text ELSE paperless_url END
-       WHERE id = $10 AND user_id = $11 RETURNING *`,
+           assigned_to = CASE WHEN $6 THEN $7 ELSE assigned_to END,
+           paperless_document_id = CASE WHEN $8 THEN $9::integer ELSE paperless_document_id END,
+           paperless_url = CASE WHEN $8 THEN $10::text ELSE paperless_url END
+       WHERE id = $11 AND user_id = $12 RETURNING *`,
             [
                 toNullIfEmpty(category),
                 parsedAmount,
                 toNullIfEmpty(description),
                 toNullIfEmpty(date),
                 is_expense !== undefined ? Boolean(is_expense) : undefined,
-                assignedToValue !== undefined ? assignedToValue : null,
+                hasAssignedTo,
+                hasAssignedTo ? assignedToValue : null,
                 hasPaperless,
                 hasPaperless ? paperlessId : null,
                 hasPaperless ? paperlessUrl : null,
@@ -603,10 +609,18 @@ router.get('/paperless/documents/:id/prefill', requireParent, async (req: AuthRe
 // Get budget limits
 router.get('/limits', async (req: AuthRequest, res) => {
     try {
-        const { month, year } = req.query;
+        const { month, year, scope = 'all' } = req.query;
+        if (scope !== 'all' && scope !== 'monthly' && scope !== 'annual') {
+            return res.status(400).json({ success: false, error: 'scope must be all, monthly or annual' });
+        }
 
         let queryText = 'SELECT * FROM budget_limits WHERE user_id = $1';
         const params: any[] = [req.userId];
+
+        // Additive filter: the default remains the historical unfiltered
+        // behaviour, while clients can request one kind without guessing NULLs.
+        if (scope === 'monthly') queryText += ' AND month IS NOT NULL';
+        if (scope === 'annual') queryText += ' AND month IS NULL';
 
         if (month) {
             params.push(month);
@@ -1294,13 +1308,15 @@ const getMonthRange = (year: number, month: number) => {
 // active OR ended (is_active=false / recurrence_until passed). Each entry adds:
 //   next_occurrence     first occurrence >= as_of, via expandRecurringTransactions
 //                       (null for inactive series — they are "ended" in the UI)
-//   annual_committed    amount × (365 daily / 52 weekly / 12 monthly / 1 yearly) / interval
+//   annual_committed    sum of the year's real expense occurrences, computed
+//                       with the same expandRecurringTransactions source as
+//                       /recurring/schedule (leap years, intervals and end dates
+//                       included; inactive and income series contribute zero)
 //   current_occurrence  the current month's occurrence used for pointing: the
 //                       first one still ahead this month, else the last one of
 //                       the month; carries occurrence_id + is_pointed/pointed_at
 //                       from recurring_expense_logs, so the registry points the
 //                       SAME occurrence as the classic month view.
-const ANNUAL_COMMITTED_FACTORS: Record<string, number> = { daily: 365, weekly: 52, monthly: 12, yearly: 1 };
 
 const listRecurringSeries = async (req: AuthRequest, res: Response) => {
     const requestedAsOf = parseDateOnly(req.query.as_of);
@@ -1344,6 +1360,25 @@ const listRecurringSeries = async (req: AuthRequest, res: Response) => {
     // Far-future cap for the next-occurrence search: 5 years covers any series.
     const farEnd = formatDateOnly(new Date(asOf.getTime() + 5 * 366 * 86400000));
 
+    // One expansion for the whole registry year: this is exactly the source
+    // used by /recurring/schedule and the annual view, not an approximate
+    // 365/52/12 factor that drifts on leap years, intervals and ended series.
+    const committedYear = asOf.getUTCFullYear();
+    const annualOccurrences = expandRecurringTransactions(
+        series.filter((item) => item.is_active),
+        `${committedYear}-01-01`,
+        `${committedYear}-12-31`
+    );
+    const committedBySeries = new Map<string, number>();
+    for (const occurrence of annualOccurrences) {
+        if (!occurrence.is_expense) continue;
+        const seriesId = String(occurrence.series_id ?? occurrence.id);
+        committedBySeries.set(
+            seriesId,
+            (committedBySeries.get(seriesId) ?? 0) + toNumber(occurrence.amount)
+        );
+    }
+
     const data = series.map((s) => {
         const next = s.is_active
             ? (expandRecurringTransactions([s], asOfValue, farEnd)[0] ?? null)
@@ -1356,12 +1391,11 @@ const listRecurringSeries = async (req: AuthRequest, res: Response) => {
             ?? null;
         const currentLog = current ? logs.get(`${s.id}:${current.occurrence_date}`) as any : null;
 
-        const factor = ANNUAL_COMMITTED_FACTORS[s.recurrence_frequency] ?? 12;
         return {
             ...s,
             series_id: s.id,
             next_occurrence: next ? String(next.occurrence_date) : null,
-            annual_committed: Math.round((toNumber(s.amount) * factor) / (s.recurrence_interval || 1) * 100) / 100,
+            annual_committed: Math.round((committedBySeries.get(s.id) ?? 0) * 100) / 100,
             current_occurrence: current
                 ? {
                     occurrence_id: `${s.id}:${current.occurrence_date}`,
@@ -1915,8 +1949,10 @@ const handleForecastProjection = async (req: AuthRequest, res: Response) => {
     const currentRange = getMonthRange(currentYear, currentMonth);
 
     // Opening balance: everything realized through the end of the current
-    // month — one-off entries plus every recurring occurrence up to then
-    // (series that have since ended included), same semantics as statistics.
+    // month — one-off entries plus occurrences of ACTIVE recurring series up
+    // to then. This deliberately matches the monthly/annual statistics: a
+    // manually disabled series is excluded, while recurrence_until is still
+    // respected by the shared expansion for an active series that ends.
     const entriesHist = await query(
         `SELECT
              SUM(amount) FILTER (WHERE is_expense = false) as total_income,

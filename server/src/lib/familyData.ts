@@ -81,6 +81,11 @@ export const FAMILY_USER_COLUMNS: ReadonlyArray<{ column: string; reset: string 
 export const ACCOUNT_REFERENCES: ReadonlyArray<string> = [
     'notifications.user_id',
     'push_subscriptions.user_id',
+    // Budget reminder outbox (annual/0012): user_id is the recipient ACCOUNT of
+    // the reminder, not the family — it stays with that account. The family
+    // scoping of the row comes through recurring_expense_id → annual_reminder_log
+    // → recurring_expenses.user_id, which is re-keyed on a transfer.
+    'annual_reminder_outbox.user_id',
     // Idempotence log of the task reminders (annual/0008): member_id is the
     // recipient ACCOUNT of the push, not the family — it stays with that account.
     'tasks_reminder_log.member_id',

@@ -168,11 +168,17 @@ export async function checkBirthdays(now: Date = new Date()): Promise<void> {
 
             const accounts = await query('SELECT id FROM users WHERE id = $1 OR family_owner_id = $1', [member.user_id]);
             for (const account of accounts.rows as Array<{ id: string }>) {
+                // Deep link to this very birthday: the calendar resolves
+                // /calendar?edit=<occurrence_id> against the expanded lists,
+                // and a birthday's occurrence id is 'birthday-<memberId>-<year>'
+                // (see birthdayAppointments). It opens the read-only birthday
+                // card, exactly like a tap on the day.
+                const editId = `${BIRTHDAY_ID_PREFIX}${member.id}-${year}`;
                 await createLocalizedNotification({
                     userId: account.id,
                     type: 'birthday',
                     relatedId: member.id,
-                    url: '/calendar',
+                    url: `/calendar?edit=${encodeURIComponent(editId)}`,
                     texts: titlesFor(member.name),
                 });
             }

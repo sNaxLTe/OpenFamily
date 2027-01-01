@@ -6,6 +6,7 @@ import { authMiddleware, AuthRequest } from '../middleware/auth';
 import { issueAccessToken, revokeUserSessions } from '../lib/authTokens';
 import { broadcast } from '../lib/broadcaster';
 import { createLocalizedNotification } from '../lib/notifications';
+import { inviteUnusableReason } from '../lib/invites';
 import { moveFamilyData } from '../lib/familyData';
 import { forgetFamilyTimeZones } from '../lib/timeZone';
 import { normalizeEmail } from '../lib/normalize';
@@ -68,20 +69,24 @@ const looksLikeEmail = (value: string): boolean => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}
 
 // ── Public endpoint (no auth) ─────────────────────────────────────────────────
 
-// GET /info/:token - get invite preview info for the Join page
+// GET /info/:token - get invite preview info for the Join page.
+// The row is read without status/expiry filters so the failure carries a
+// stable code (invite_unknown / invite_expired / invite_consumed) the Join
+// page maps to a translated message.
 router.get('/info/:token', async (req, res) => {
     const { rows } = await query(
-        `SELECT fi.id, fi.expires_at, u.name AS owner_name, u.id AS owner_id
+        `SELECT fi.id, fi.expires_at, fi.status,
+                (fi.expires_at > NOW()) AS not_expired,
+                u.name AS owner_name, u.id AS owner_id
          FROM family_invites fi
          JOIN users u ON fi.owner_id = u.id
-         WHERE fi.token = $1
-           AND fi.status = 'pending'
-           AND fi.expires_at > NOW()`,
+         WHERE fi.token = $1`,
         [req.params.token]
     );
 
-    if (rows.length === 0) {
-        return res.status(404).json({ success: false, error: 'Invitation invalide ou expirée' });
+    const unusable = inviteUnusableReason(rows[0] as { status: string; not_expired: boolean } | undefined);
+    if (unusable) {
+        return res.status(404).json({ success: false, error: unusable });
     }
 
     const row = rows[0] as { owner_name: string; expires_at: string };
@@ -193,13 +198,16 @@ router.post('/join', guarded('family.join_failed', async (req, res) => {
     }
 
     const inviteResult = await query(
-        `SELECT id, owner_id, role FROM family_invites
-         WHERE token = $1 AND status = 'pending' AND expires_at > NOW()`,
+        `SELECT id, owner_id, role, status,
+                (expires_at > NOW()) AS not_expired
+         FROM family_invites
+         WHERE token = $1`,
         [token]
     );
 
-    if (inviteResult.rows.length === 0) {
-        return res.status(404).json({ success: false, error: 'Invitation invalide ou expirée' });
+    const unusable = inviteUnusableReason(inviteResult.rows[0] as { status: string; not_expired: boolean } | undefined);
+    if (unusable) {
+        return res.status(404).json({ success: false, error: unusable });
     }
 
     const invite = inviteResult.rows[0] as { id: string; owner_id: string; role: string | null };
@@ -236,7 +244,9 @@ router.post('/join', guarded('family.join_failed', async (req, res) => {
         });
     } catch (error) {
         if (error instanceof FamilyChangedError) {
-            return res.status(409).json({ success: false, error: 'Invitation invalide ou expirée' });
+            // The invite was claimed (or the family changed) between the check
+            // above and the transaction: it cannot be used any more.
+            return res.status(409).json({ success: false, error: 'invite_consumed' });
         }
         throw error;
     }

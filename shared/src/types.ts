@@ -125,6 +125,16 @@ export interface BudgetEntry extends BaseEntity {
     description?: string;
     date: Date;
     is_expense: boolean; // true for expense, false for income
+    // Fork additions (branch feature/annual-budget), all OPTIONAL so existing
+    // readers and writers keep compiling unchanged:
+    /** Family member this entry is assigned to (null when unassigned). */
+    assigned_to?: string | null;
+    /** Id of the all-day calendar event linked to this entry (GET /entries join). */
+    linked_calendar_event_id?: string | null;
+    /** Feature 13: id of the linked Paperless document (null when unlinked). */
+    paperless_document_id?: number | null;
+    /** Feature 13: document web URL, always derived server-side. */
+    paperless_url?: string | null;
 }
 
 // Budget Limit
@@ -132,7 +142,8 @@ export interface BudgetLimit extends BaseEntity {
     user_id: string;
     category: BudgetCategory;
     monthly_limit: number;
-    month: number; // 1-12
+    /** 1-12 for a monthly limit; null for an annual limit (fork migration annual/0002). */
+    month: number | null;
     year: number;
 }
 

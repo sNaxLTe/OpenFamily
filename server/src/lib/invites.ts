@@ -7,31 +7,76 @@ export interface PendingInvite {
     role: 'parent' | 'enfant';
 }
 
+/**
+ * Stable machine-readable codes for a rejected invitation. The client maps
+ * them to translated messages; they must never be reworded or renamed.
+ * - invite_unknown:     no invite exists under this token
+ * - invite_expired:     the invite is still pending but past its expiry
+ * - invite_consumed:    the invite is no longer pending (accepted, revoked…)
+ * - invite_wrong_email: the invite is addressed to a different e-mail
+ */
+export type InviteFailureReason =
+    | 'invite_unknown'
+    | 'invite_expired'
+    | 'invite_consumed'
+    | 'invite_wrong_email';
+
 export type InviteCheck =
     | { ok: true; invite: PendingInvite }
-    | { ok: false; reason: 'invalid' | 'wrong_email' };
+    | { ok: false; reason: InviteFailureReason };
+
+export interface InviteRow {
+    id: string;
+    owner_id: string;
+    invitee_email: string | null;
+    role: string | null;
+    status: string;
+    /**
+     * Computed in SQL as `expires_at > NOW()`: the comparison stays on the
+     * database's clock and session zone, exactly like the historical WHERE
+     * clause (expires_at is a naive TIMESTAMP, read back as a local string).
+     */
+    not_expired: boolean;
+}
+
+/**
+ * Why an invite row cannot be used, without any e-mail context: null when the
+ * row is usable (pending and unexpired). A consumed invite that is also past
+ * its expiry reads as consumed — its status is the more informative fact.
+ */
+export const inviteUnusableReason = (
+    row: Pick<InviteRow, 'status' | 'not_expired'> | undefined,
+): Exclude<InviteFailureReason, 'invite_wrong_email'> | null => {
+    if (!row) return 'invite_unknown';
+    if (row.status !== 'pending') return 'invite_consumed';
+    if (!row.not_expired) return 'invite_expired';
+    return null;
+};
 
 /**
  * Validates an invitation for a new account with the given (normalized) email.
  * The invite decides the family and the role; nothing the client sends does.
+ * The row is read without status/expiry filters so the failure can be named
+ * precisely (unknown, expired, consumed) instead of a generic "invalid".
  */
 export const checkInvite = async (db: QueryFn, token: string, email: string): Promise<InviteCheck> => {
     const result = await db(
-        `SELECT id, owner_id, invitee_email, role FROM family_invites
-         WHERE token = $1 AND status = 'pending' AND expires_at > NOW()`,
+        `SELECT id, owner_id, invitee_email, role, status,
+                (expires_at > NOW()) AS not_expired
+         FROM family_invites WHERE token = $1`,
         [token],
     );
-    const row = result.rows[0] as
-        | { id: string; owner_id: string; invitee_email: string | null; role: string | null }
-        | undefined;
-    if (!row) return { ok: false, reason: 'invalid' };
+    const row = result.rows[0] as InviteRow | undefined;
+
+    const unusable = inviteUnusableReason(row);
+    if (unusable) return { ok: false, reason: unusable };
 
     // An invite addressed to a specific email can only be used by that address.
-    if (row.invitee_email && normalizeEmail(row.invitee_email) !== email) {
-        return { ok: false, reason: 'wrong_email' };
+    if (row!.invitee_email && normalizeEmail(row!.invitee_email) !== email) {
+        return { ok: false, reason: 'invite_wrong_email' };
     }
 
-    return { ok: true, invite: { id: row.id, ownerId: row.owner_id, role: row.role === 'enfant' ? 'enfant' : 'parent' } };
+    return { ok: true, invite: { id: row!.id, ownerId: row!.owner_id, role: row!.role === 'enfant' ? 'enfant' : 'parent' } };
 };
 
 /**

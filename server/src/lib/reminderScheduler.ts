@@ -21,6 +21,8 @@ interface Occurrence {
     language: string;
     /** The family's zone, when it chose one (users.timezone of the owner). */
     timezone?: string | null;
+    /** Present on expanded recurring occurrences ('<id>:<YYYY-MM-DD>'); absent on a master. */
+    occurrence_id?: string;
 }
 
 // appointments.start_time is a naive TIMESTAMP holding the family's wall-clock
@@ -181,15 +183,19 @@ export async function checkReminders(now: Date = new Date()): Promise<void> {
                 if (claimed.rows.length === 0) continue;
 
                 const { title, body } = buildReminderTexts(occurrence, minutes, now);
+                // The bell and the push open the exact occurrence when the
+                // calendar can resolve it (/calendar?edit=<occurrence_id> for a
+                // recurring series), the master appointment otherwise.
+                const url = `/calendar?edit=${encodeURIComponent(occurrence.occurrence_id ?? occurrence.id)}`;
                 await query(
-                    `INSERT INTO notifications (user_id, title, message, type, related_id)
-                     VALUES ($1, $2, $3, 'appointment_reminder', $4)`,
-                    [occurrence.user_id, title, body, occurrence.id]
+                    `INSERT INTO notifications (user_id, title, message, type, related_id, url)
+                     VALUES ($1, $2, $3, 'appointment_reminder', $4, $5)`,
+                    [occurrence.user_id, title, body, occurrence.id, url]
                 );
                 await sendPushToUser(occurrence.user_id, {
                     title,
                     body,
-                    url: '/calendar',
+                    url,
                     tag: `reminder-${occurrence.id}-${String(occurrence.start_time).slice(0, 16)}-${minutes}`,
                 });
                 logger.info('reminder.sent', { appointmentId: occurrence.id, minutesBefore: minutes });

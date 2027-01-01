@@ -1,7 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { getAuthConfig } from '../src/config/authConfig';
-import { app, configure, createInvite, registerWithPassword, resetState, sso, startSuite, stopSuite } from './helpers';
+import { app, configure, createInvite, query, registerWithPassword, resetState, sso, startSuite, stopSuite } from './helpers';
 
 beforeAll(startSuite);
 afterAll(stopSuite);
@@ -93,5 +93,20 @@ describe('password sign-in', () => {
             .send({ email: 'new@example.org', password: 'correct-horse-1', name: 'N', inviteToken: invite });
         expect(invited.status).toBe(200);
         expect(invited.body.data.user.is_owner).toBe(false);
+    });
+});
+
+describe('concurrent registration', () => {
+    it('keeps one account and answers 400, never 500, to the loser', async () => {
+        const body = { email: 'race@example.org', password: 'correct-horse-1', name: 'Race' };
+        const [first, second] = await Promise.all([
+            request(app).post('/api/auth/register').send(body),
+            request(app).post('/api/auth/register').send(body),
+        ]);
+        expect([first.status, second.status].sort()).toEqual([200, 400]);
+        const loser = first.status === 400 ? first : second;
+        expect(loser.body).toEqual({ success: false, error: 'Registration failed' });
+        const users = await query('SELECT COUNT(*)::int AS n FROM users WHERE LOWER(email) = $1', [body.email]);
+        expect(users.rows[0].n).toBe(1);
     });
 });

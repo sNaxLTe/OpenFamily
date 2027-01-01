@@ -247,4 +247,78 @@ export const annualMigrations: readonly Migration[] = [
             `ALTER TABLE shopping_stores ADD CONSTRAINT shopping_stores_icon_check CHECK (icon IN ('📝','🛒','🎒','✅','🏠','🚗','🎁','💊','📚','🧸','🍽️','🔧','🌳','🐶','✈️','💼','❄️','🎬','👨','👩','👦','👧','🪴','🧺','🥐','🍖','🎄','🍼','🧴','🛁','⚽','🎵','💻','🏥','🧹','🍎'))`,
         ],
     },
+    {
+        // Fiabilisation des rappels budget après le claim (fonctionnalité 3,
+        // mécanisme B) : une OUTBOX additive, pour ne plus dépendre d'un simple
+        // warn quand la livraison échoue après le claim.
+        //
+        // - annual_reminder_outbox : l'INTENTION de livraison de la notification
+        //   in-app, une ligne par (claim, compte destinataire). Elle est insérée
+        //   dans LA MÊME transaction que le claim annual_reminder_log : une panne
+        //   avant COMMIT ne laisse ni claim ni intention, et la passe suivante
+        //   reclaim tout. La notification est ensuite insérée avec son état
+        //   (status 'sent' + notification_id) dans une transaction : crash avant
+        //   commit => la ligne reste 'pending' et le retry insère sans doublon ;
+        //   après commit => le retry saute la ligne déjà 'sent'.
+        //   La FK composite vers annual_reminder_log fait cascade la purge par
+        //   occurrence (inchangée) vers l'outbox puis vers le push outbox.
+        //   user_id est le compte DESTINATAIRE (comme notifications.user_id) :
+        //   classifié dans ACCOUNT_REFERENCES (lib/familyData.ts), il ne suit
+        //   pas un transfert de propriété ; le rattachement famille passe par
+        //   recurring_expense_id -> annual_reminder_log -> recurring_expenses.
+        // - annual_reminder_push_outbox : le suivi du push PAR push_subscriptions.id,
+        //   pour qu'un endpoint en succès ne soit pas rappelé lors du retry d'un
+        //   autre endpoint. États pending / sending (lease) / sent / failed,
+        //   attempts, next_attempt_at (backoff exponentiel à jitter déterministe,
+        //   plafonné), last_error. Les verrous 'sending' expirés sont réconciliés
+        //   au boot et en tête de passe. 410/404 => la subscription est supprimée
+        //   (comportement existant) et la ligne part en cascade.
+        //
+        // Limite documentée : les claims annual_reminder_log écrits AVANT cette
+        // migration (ancien code) n'ont pas de ligne d'outbox ; ils ne sont PAS
+        // rejoués aveuglément (risque de doublon) — le claim en conflit fait
+        // sauter l'occurrence, comme aujourd'hui.
+        //
+        // Strictement additif : deux tables nouvelles, aucune table existante
+        // touchée ; le rollback officiel = repointer sur les images 1.9.0, qui
+        // ignorent ces tables (le runner ne fait que warn sur les ids inconnus).
+        id: 'annual/0012-budget-reminder-outbox',
+        statements: [
+            `CREATE TABLE IF NOT EXISTS annual_reminder_outbox (
+                id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                recurring_expense_id UUID NOT NULL,
+                occurrence_date DATE NOT NULL,
+                reminder_days INTEGER NOT NULL,
+                user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                notification_id UUID REFERENCES notifications(id) ON DELETE SET NULL,
+                status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent')),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                sent_at TIMESTAMPTZ,
+                FOREIGN KEY (recurring_expense_id, occurrence_date, reminder_days)
+                    REFERENCES annual_reminder_log (recurring_expense_id, occurrence_date, reminder_days)
+                    ON DELETE CASCADE,
+                UNIQUE (recurring_expense_id, occurrence_date, reminder_days, user_id)
+            )`,
+            `CREATE INDEX IF NOT EXISTS idx_annual_reminder_outbox_pending
+             ON annual_reminder_outbox(created_at) WHERE status = 'pending'`,
+            `CREATE TABLE IF NOT EXISTS annual_reminder_push_outbox (
+                id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+                outbox_id UUID NOT NULL REFERENCES annual_reminder_outbox(id) ON DELETE CASCADE,
+                subscription_id UUID NOT NULL REFERENCES push_subscriptions(id) ON DELETE CASCADE,
+                status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK (status IN ('pending', 'sending', 'sent', 'failed')),
+                attempts INTEGER NOT NULL DEFAULT 0,
+                next_attempt_at TIMESTAMPTZ,
+                lease_expires_at TIMESTAMPTZ,
+                last_error TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                sent_at TIMESTAMPTZ,
+                UNIQUE (outbox_id, subscription_id)
+            )`,
+            `CREATE INDEX IF NOT EXISTS idx_annual_reminder_push_outbox_due
+             ON annual_reminder_push_outbox(status, next_attempt_at)`,
+            `CREATE INDEX IF NOT EXISTS idx_annual_reminder_push_outbox_subscription
+             ON annual_reminder_push_outbox(subscription_id)`,
+        ],
+    },
 ];

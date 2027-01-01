@@ -135,8 +135,11 @@ describe('creating an account', () => {
     it('creates a single account when two first sign-ins race', async () => {
         const [a, b] = await Promise.all([runCallback(), runCallback()]);
         const [ra, rb] = await Promise.all([exchange(a.code!, a.verifier), exchange(b.code!, b.verifier)]);
-        expect(ra.status).toBe(200);
-        expect(rb.status).toBe(200);
+        // Diagnostic pick of the body, without the session token it carries on success.
+        const summary = (r: { body: any }) =>
+            `error=${r.body?.error ?? 'no-error'} created=${r.body?.data?.created ?? '?'} user=${r.body?.data?.user?.id ?? '?'}`;
+        expect(ra.status, `first exchange: ${summary(ra)}`).toBe(200);
+        expect(rb.status, `second exchange: ${summary(rb)}`).toBe(200);
         expect(ra.body.data.user.id).toBe(rb.body.data.user.id);
         expect(await countUsers()).toBe(1);
         expect((await query('SELECT count(*)::int AS n FROM user_identities')).rows[0].n).toBe(1);

@@ -42,7 +42,26 @@ import logger, { redactPath } from './lib/logger';
 loadEnv();
 
 const app = express();
-app.set('trust proxy', 1);
+
+/**
+ * How many reverse proxies in front of the server may be trusted for the
+ * X-Forwarded-* headers. The Docker setup puts the client's nginx in front of
+ * the API — exactly one hop, which stays the default. TRUST_PROXY overrides
+ * it: a hop count ('2' when another proxy sits in front), a comma-separated
+ * list of trusted addresses ('10.0.0.0/8, 192.168.0.0/16'), or 'false' when
+ * the server is exposed directly. Avoid 'true': it trusts headers from every
+ * client, and the rate limiters refuse to run behind a permissive proxy.
+ */
+export const parseTrustProxy = (raw: string | undefined): boolean | number | string => {
+    const value = raw?.trim() ?? '';
+    if (value === '') return 1;
+    if (value === 'true') return true;
+    if (value === 'false') return false;
+    const hops = Number(value);
+    if (Number.isInteger(hops) && hops >= 0) return hops;
+    return value;
+};
+app.set('trust proxy', parseTrustProxy(process.env.TRUST_PROXY));
 const authRateLimitWindowMs = Number.parseInt(process.env.AUTH_RATE_LIMIT_WINDOW_MS || '900000', 10);
 const authRateLimitMax = Number.parseInt(process.env.AUTH_RATE_LIMIT_MAX || '10', 10);
 
@@ -218,6 +237,20 @@ app.use('/api/integrations', outboundRateLimiter);
 app.use('/api/holidays/import', outboundRateLimiter);
 // Only the test call is sent on demand; the others are merged by the dispatcher.
 app.use('/api/webhooks/:id/test', outboundRateLimiter);
+
+// Cache policy of the API. The service worker keeps offline GET answers in a
+// per-family cache partition. The API therefore answers `private, no-cache`:
+// a browser never shares these answers across users, yet the worker may keep
+// them in the signed-in family's partition. Routes with stricter needs
+// (sign-in config, display pages, SSO callback…) override this with `no-store`;
+// the worker explicitly refuses to store — and refuses to serve a legacy cached
+// copy of — those responses (the Cache API itself does NOT enforce no-store).
+// The OpenAPI document below keeps its `public, max-age=300`.
+app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'private, no-cache');
+    next();
+});
+
 app.use('/api/auth/oidc', oidcRoutes);
 // The page behind a display link, and the links' management (parents).
 // The description of the API for other programs (lib/openapi, API.md): public,

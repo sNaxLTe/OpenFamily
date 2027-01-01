@@ -98,4 +98,15 @@ export const forkMigrations: readonly Migration[] = [
             'ALTER TABLE users ADD COLUMN IF NOT EXISTS custom_category_colors TEXT',
         ],
     },
+    {
+        // A notification carries the in-app path it should open, so the bell
+        // can lead to the exact target (one birthday, one occurrence of a
+        // recurring appointment) instead of a generic page. NULL keeps the
+        // exact current behaviour for every existing row and for senders that
+        // do not choose a path: the client falls back to the type-based route.
+        id: 'snax/0007-notifications-url',
+        statements: [
+            'ALTER TABLE notifications ADD COLUMN IF NOT EXISTS url TEXT',
+        ],
+    },
 ];

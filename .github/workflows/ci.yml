@@ -117,6 +117,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --include=dev --no-audit --no-fund
 
+      - name: Build shared
+        run: npm run build:shared
+
       - name: Build demo client
         run: VITE_DEMO=true VITE_DEMO_BASE=/ npm run build:client
 

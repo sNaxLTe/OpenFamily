@@ -2,6 +2,8 @@ import React, { createContext, useContext, useState, useEffect, ReactNode } from
 import { api } from '../lib/api';
 import { applyServerLanguage } from '../lib/language';
 import { applyRegionalPreferences } from '../i18n/format';
+import { syncSwUser } from '../lib/swCache';
+import { removePushSubscription } from '../lib/pushSubscription';
 
 interface User {
     id: string;
@@ -87,7 +89,7 @@ interface AuthContextType {
     completeSsoLogin: (user: User) => void;
     /** Signs this account out of every device, this one included. */
     logoutEverywhere: () => Promise<void>;
-    logout: () => void;
+    logout: () => Promise<void>;
     isAuthenticated: boolean;
     updateCurrency: (currency: string) => Promise<void>;
     updateRegionalPreferences: (prefs: { week_start_day: number | null }) => Promise<void>;
@@ -117,8 +119,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         let mounted = true;
 
         const clearSession = () => {
+            // The token is already rejected/expired here: local unsubscribe
+            // only, while the worker identity check fails closed immediately.
+            void removePushSubscription({ deleteOnServer: false });
             api.logout();
             localStorage.removeItem('user');
+            // The session is over (auth-expired or a rejected restore): no
+            // offline partition may survive it.
+            syncSwUser(null);
             if (mounted) {
                 setUser(null);
             }
@@ -134,6 +142,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             const token = api.getToken();
             // In the static demo there is no real auth: load the seeded user directly.
             if (!token && !IS_DEMO) {
+                // No session anywhere on this device: any partition the worker
+                // still holds belongs to a dead session. (Nothing is sent while
+                // a restore is merely in flight — an offline reload with a
+                // cached user takes the try/catch path below and reclaims its
+                // partition instead of purging it.)
+                void removePushSubscription({ deleteOnServer: false });
+                syncSwUser(null);
                 if (mounted) {
                     setLoading(false);
                 }
@@ -149,6 +164,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 if (response.success && response.data?.user) {
                     setUser(response.data.user);
                     localStorage.setItem('user', JSON.stringify(response.data.user));
+                    // Activate this family's offline partition (purges any other).
+                    syncSwUser(response.data.user);
                     // Once per session load: reconcile UI language with the account.
                     applyServerLanguage(response.data.user.language);
                     applyRegionalPreferences(response.data.user.week_start_day);
@@ -171,6 +188,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
                 if (api.getToken() && cached?.id) {
                     if (mounted) {
                         setUser(cached);
+                        // Offline restore: reclaim this family's partition so the
+                        // cached data stays readable.
+                        syncSwUser(cached);
                     }
                 } else {
                     clearSession();
@@ -191,11 +211,17 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }, []);
 
     const login = async (email: string, password: string) => {
+        // A browser push subscription is not account-scoped. Remove the old
+        // one BEFORE api.login replaces the token, so the server delete (when
+        // possible) still authenticates as the previous account.
+        await removePushSubscription();
         const response = await api.login(email, password);
         if (response.success && response.user) {
             setUser(response.user);
             // Also store in localStorage for persistence
             localStorage.setItem('user', JSON.stringify(response.user));
+            // Activate this family's offline partition (purges any other).
+            syncSwUser(response.user);
             // Once per login: reconcile UI language with the account.
             applyServerLanguage(response.user.language);
             applyRegionalPreferences(response.user.week_start_day);
@@ -203,10 +229,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     };
 
     const register = async (email: string, password: string, name: string, inviteToken?: string, role?: string) => {
+        await removePushSubscription();
         const response = await api.register(email, password, name, inviteToken, role);
         if (response.success && response.user) {
             setUser(response.user);
             localStorage.setItem('user', JSON.stringify(response.user));
+            syncSwUser(response.user);
             applyServerLanguage(response.user.language);
             applyRegionalPreferences(response.user.week_start_day);
         }
@@ -217,6 +245,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         if (response.success && response.user) {
             setUser(response.user);
             localStorage.setItem('user', JSON.stringify(response.user));
+            // The family identity changed: switch partitions (the old family's
+            // offline data is purged).
+            syncSwUser(response.user);
         }
     };
 
@@ -225,6 +256,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         if (response.success && response.user) {
             setUser(response.user);
             localStorage.setItem('user', JSON.stringify(response.user));
+            // Back to a standalone identity: the old family's partition goes away.
+            syncSwUser(response.user);
         }
     };
 
@@ -237,22 +270,37 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     };
 
     const completeSsoLogin = (ssoUser: User) => {
+        // exchangeSso has already replaced the token, so only the local
+        // unsubscribe is safe here. syncSwUser below fails closed at once;
+        // the worker also drops the browser subscription on an account change.
+        void removePushSubscription({ deleteOnServer: false });
         setUser(ssoUser);
         localStorage.setItem('user', JSON.stringify(ssoUser));
+        syncSwUser(ssoUser);
         applyServerLanguage(ssoUser.language);
         applyRegionalPreferences(ssoUser.week_start_day);
     };
 
-    const logoutEverywhere = async () => {
-        await api.logoutEverywhere();
-        logout();
-    };
-
-    const logout = () => {
+    const clearLocalSession = () => {
         api.logout();
         setUser(null);
         applyRegionalPreferences(null);
         localStorage.removeItem('user');
+        // Sign the device out of the offline cache: every partition is purged.
+        // The worker also unsubscribes push and refuses any stale notification.
+        syncSwUser(null);
+    };
+
+    const logoutEverywhere = async () => {
+        // Start the account-scoped server delete while the old token is valid.
+        await removePushSubscription();
+        await api.logoutEverywhere();
+        clearLocalSession();
+    };
+
+    const logout = async () => {
+        await removePushSubscription();
+        clearLocalSession();
     };
 
     const updateCurrency = async (currency: string) => {

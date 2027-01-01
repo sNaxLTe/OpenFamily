@@ -3,6 +3,7 @@
 //  - native (Capacitor): the server URL the user configured on the device.
 import { mockRequest } from '../demo/mockApi';
 import { apiBase } from './serverConfig';
+import { notifyApiCacheStatus, notifyApiResponse } from './swCache';
 
 const IS_DEMO = Boolean(import.meta.env.VITE_DEMO);
 const AUTH_EXPIRED_EVENT = 'openfamily:auth-expired';
@@ -57,13 +58,27 @@ class ApiClient {
             headers['Authorization'] = `Bearer ${sentToken}`;
         }
 
-        const response = await fetch(`${apiBase()}${endpoint}`, {
-            ...options,
-            headers: {
-                ...headers,
-                ...(options.headers as Record<string, string>),
-            },
-        });
+        let response: Response;
+        try {
+            response = await fetch(`${apiBase()}${endpoint}`, {
+                ...options,
+                headers: {
+                    ...headers,
+                    ...(options.headers as Record<string, string>),
+                },
+            });
+        } catch (error) {
+            // No answer at all (no service worker, server unreachable): the
+            // data could not be refreshed. Say so so an offline banner can
+            // react, then let the caller handle the failure as before.
+            notifyApiCacheStatus({ offline: true, cachedAt: null, endpoint });
+            throw error;
+        }
+
+        // The service worker stamps partition answers with X-OpenFamily-Cache
+        // and X-OpenFamily-Cached-At; surface them as a window event
+        // (openfamily:api-cache) that an offline banner can listen to.
+        notifyApiResponse(response, endpoint);
 
         const contentType = response.headers.get('content-type') || '';
         const data = contentType.includes('application/json') ? await response.json() : null;
@@ -104,7 +119,14 @@ class ApiClient {
         const headers: Record<string, string> = {};
         if (this.token) headers['Authorization'] = `Bearer ${this.token}`;
 
-        const response = await fetch(`${apiBase()}${endpoint}`, { headers });
+        let response: Response;
+        try {
+            response = await fetch(`${apiBase()}${endpoint}`, { headers });
+        } catch (error) {
+            notifyApiCacheStatus({ offline: true, cachedAt: null, endpoint });
+            throw error;
+        }
+        notifyApiResponse(response, endpoint);
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         return response.blob();
     }

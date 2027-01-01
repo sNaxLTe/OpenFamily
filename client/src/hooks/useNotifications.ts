@@ -11,6 +11,12 @@ export interface AppNotification {
     is_read: boolean;
     related_id: string | null;
     created_at: string;
+    /**
+     * In-app path this notification opens (persisted since
+     * snax/0007-notifications-url). Null on older rows: the bell then falls
+     * back to the type-based route (lib/notificationRoute).
+     */
+    url: string | null;
 }
 
 export type NotificationPermission = 'default' | 'granted' | 'denied';

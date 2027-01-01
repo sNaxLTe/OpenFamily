@@ -63,7 +63,7 @@ const ServerSetup: React.FC<{ onConfigured: () => void }> = ({ onConfigured }) =
                         />
                         {error && (
                             <div className="rounded-input bg-destructive/10 border border-destructive/20 p-3">
-                                <p className="text-label-sm text-destructive font-medium text-center">{error}</p>
+                                <p className="text-label-sm text-destructive-ink font-medium text-center">{error}</p>
                             </div>
                         )}
                         <Button type="submit" disabled={loading} className="w-full h-12 text-body-sm font-semibold" size="lg">

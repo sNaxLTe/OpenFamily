@@ -73,7 +73,7 @@ interface RewardTransaction {
 const txIcon = (type: RewardTransaction['type']) => {
     switch (type) {
         case 'earn':
-            return <Star className="h-4 w-4 text-amber-500 fill-current" />;
+            return <Star className="h-4 w-4 text-warning-ink fill-current" />;
         case 'redeem':
             return <PiggyBank className="h-4 w-4 text-pink-500" />;
         default:
@@ -382,7 +382,7 @@ const Rewards: React.FC = () => {
                 />
                 <div className="flex items-center justify-between gap-3 pt-2">
                     {editingGoal ? (
-                        <Button type="button" variant="ghost" className="text-danger" onClick={handleDeleteGoal}>
+                        <Button type="button" variant="ghost" className="text-danger-ink" onClick={handleDeleteGoal}>
                             {t('rewards:goalDialog.delete')}
                         </Button>
                     ) : <span />}
@@ -440,7 +440,7 @@ const Rewards: React.FC = () => {
         return (
             <div className="max-w-3xl mx-auto space-y-6">
                 {error ? (
-                    <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                    <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">
                         {error}
                     </div>
                 ) : null}
@@ -456,14 +456,14 @@ const Rewards: React.FC = () => {
                     <CardContent className="p-8 text-center">
                         <PiggyBank className="mx-auto mb-3 h-12 w-12 text-pink-500" />
                         <p key={kidMember.balance} className="animate-slide-up flex items-center justify-center gap-3 font-serif text-6xl tracking-tight">
-                            <Star className="h-10 w-10 text-amber-500 fill-current" />
+                            <Star className="h-10 w-10 text-warning-ink fill-current" />
                             {kidMember.balance}
                         </p>
                         <p className="mt-2 text-body font-medium text-muted-foreground">
                             {t('rewards:worth', { amount: formatCurrency(kidMember.currency_value, currency) })}
                         </p>
                         {kidMember.streak >= 2 && (
-                            <p className="mt-2 flex items-center justify-center gap-1 text-body font-medium text-orange-500">
+                            <p className="mt-2 flex items-center justify-center gap-1 text-body font-medium text-warning-ink">
                                 <Flame className="h-5 w-5" />
                                 {t('rewards:streak', { count: kidMember.streak })}
                             </p>
@@ -493,7 +493,7 @@ const Rewards: React.FC = () => {
                             </p>
                             {reached ? (
                                 <>
-                                    <p className="mt-2 text-body font-semibold text-amber-600">{t('rewards:kid.reached')}</p>
+                                    <p className="mt-2 text-body font-semibold text-warning-ink">{t('rewards:kid.reached')}</p>
                                     <p className="mt-1 text-caption text-muted-foreground">{t('rewards:kid.reachedHint')}</p>
                                 </>
                             ) : (
@@ -528,7 +528,7 @@ const Rewards: React.FC = () => {
                                 <ListChecks className="h-5 w-5 text-primary" />
                                 {t('rewards:kid.tasksTitle')}
                             </h2>
-                            <Link to="/tasks" className="text-caption font-medium text-primary hover:underline">
+                            <Link to="/tasks" className="text-caption font-medium text-primary-ink hover:underline">
                                 {t('rewards:kid.allTasks')}
                             </Link>
                         </div>
@@ -573,7 +573,7 @@ const Rewards: React.FC = () => {
                                         <span className="shrink-0 text-micro text-muted-foreground">
                                             {format(parseISO(tx.created_at), 'dd MMM', { locale: dateLocale() })}
                                         </span>
-                                        <span className={`shrink-0 font-semibold tabular-nums ${tx.points >= 0 ? 'text-success' : 'text-danger'}`}>
+                                        <span className={`shrink-0 font-semibold tabular-nums ${tx.points >= 0 ? 'text-success-ink' : 'text-danger-ink'}`}>
                                             {tx.points >= 0 ? `+${tx.points}` : tx.points}
                                         </span>
                                     </li>
@@ -591,7 +591,7 @@ const Rewards: React.FC = () => {
     return (
         <div className="max-w-6xl mx-auto space-y-6">
             {error ? (
-                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">
                     {error}
                 </div>
             ) : null}
@@ -617,7 +617,7 @@ const Rewards: React.FC = () => {
                 <Card className="border-amber-300 bg-amber-50/50 dark:border-amber-900 dark:bg-amber-950/20">
                     <CardContent className="p-4">
                         <h2 className="mb-3 flex items-center gap-2 text-body font-semibold">
-                            <Hourglass className="h-5 w-5 text-warning" />
+                            <Hourglass className="h-5 w-5 text-warning-ink" />
                             {t('rewards:approvals.title', { count: summary!.pending_tasks.length })}
                         </h2>
                         <ul className="space-y-2">
@@ -635,11 +635,11 @@ const Rewards: React.FC = () => {
                                         {task.points}
                                     </Badge>
                                     <div className="flex items-center gap-2">
-                                        <Button variant="secondary" size="sm" onClick={() => handleApprove(task.id)} className="text-success">
+                                        <Button variant="secondary" size="sm" onClick={() => handleApprove(task.id)} className="text-success-ink">
                                             <Check className="h-4 w-4 mr-1" />
                                             {t('rewards:approvals.approve')}
                                         </Button>
-                                        <Button variant="ghost" size="sm" onClick={() => handleReject(task.id)} className="text-destructive">
+                                        <Button variant="ghost" size="sm" onClick={() => handleReject(task.id)} className="text-destructive-ink">
                                             <X className="h-4 w-4 mr-1" />
                                             {t('rewards:approvals.reject')}
                                         </Button>
@@ -678,7 +678,7 @@ const Rewards: React.FC = () => {
                                             <div>
                                                 <p className="text-body font-semibold">{member.name}</p>
                                                 {member.streak >= 2 && (
-                                                    <p className="flex items-center gap-1 text-caption text-orange-500">
+                                                    <p className="flex items-center gap-1 text-caption text-warning-ink">
                                                         <Flame className="h-4 w-4" />
                                                         {t('rewards:streak', { count: member.streak })}
                                                     </p>
@@ -698,7 +698,7 @@ const Rewards: React.FC = () => {
                                     <div className="mt-4 flex flex-wrap items-end justify-between gap-3">
                                         <div key={member.balance} className="animate-slide-up whitespace-nowrap">
                                             <p className="flex items-center gap-2 font-serif text-4xl tracking-tight">
-                                                <Star className="h-7 w-7 text-amber-500 fill-current" />
+                                                <Star className="h-7 w-7 text-warning-ink fill-current" />
                                                 {member.balance}
                                             </p>
                                             <p className="mt-1 text-caption text-muted-foreground">
@@ -727,7 +727,7 @@ const Rewards: React.FC = () => {
                                                 <button
                                                     type="button"
                                                     onClick={() => openGoalDialog(member)}
-                                                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-input border border-dashed border-border px-3 py-2 text-caption text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+                                                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-input border border-dashed border-border px-3 py-2 text-caption text-muted-foreground transition-colors hover:border-primary hover:text-primary-ink"
                                                 >
                                                     <Target className="h-4 w-4" />
                                                     {t('rewards:goals.add')}
@@ -786,7 +786,7 @@ const Rewards: React.FC = () => {
                                                     <span className="shrink-0 text-micro text-muted-foreground">
                                                         {format(parseISO(tx.created_at), 'dd MMM', { locale: dateLocale() })}
                                                     </span>
-                                                    <span className={`shrink-0 font-semibold tabular-nums ${tx.points >= 0 ? 'text-success' : 'text-danger'}`}>
+                                                    <span className={`shrink-0 font-semibold tabular-nums ${tx.points >= 0 ? 'text-success-ink' : 'text-danger-ink'}`}>
                                                         {tx.points >= 0 ? `+${tx.points}` : tx.points}
                                                     </span>
                                                 </li>

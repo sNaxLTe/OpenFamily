@@ -310,18 +310,18 @@ const Integrations: React.FC = () => {
                                         <div className="flex items-center gap-2 flex-wrap">
                                             <p className="text-body font-semibold text-foreground">{item.name}</p>
                                             {integ.status === 'error' ? (
-                                                <span className="inline-flex items-center gap-1 text-micro text-danger">
+                                                <span className="inline-flex items-center gap-1 text-micro text-danger-ink">
                                                     <AlertCircle className="h-3 w-3" /> {t('integrations:status.error')}
                                                 </span>
                                             ) : (
-                                                <span className="inline-flex items-center gap-1 text-micro text-success">
+                                                <span className="inline-flex items-center gap-1 text-micro text-success-ink">
                                                     <CheckCircle2 className="h-3 w-3" /> {t('integrations:status.connected')}
                                                 </span>
                                             )}
                                         </div>
                                         <p className="text-micro text-muted-foreground truncate">{integ.base_url}</p>
                                         {integ.last_error && (
-                                            <p className="text-micro text-danger mt-0.5 line-clamp-1">{integ.last_error}</p>
+                                            <p className="text-micro text-danger-ink mt-0.5 line-clamp-1">{integ.last_error}</p>
                                         )}
                                         {integ.last_synced_at && (
                                             <p className="text-micro text-muted-foreground mt-0.5 flex items-center gap-1">
@@ -464,8 +464,8 @@ const Integrations: React.FC = () => {
                                     <div className={cn(
                                         'flex items-start gap-2 rounded-input border p-3 text-caption',
                                         testStatus.ok
-                                            ? 'border-success/30 bg-success/10 text-success'
-                                            : 'border-danger/30 bg-danger/10 text-danger'
+                                            ? 'border-success/30 bg-success/10 text-success-ink'
+                                            : 'border-danger/30 bg-danger/10 text-danger-ink'
                                     )}>
                                         {testStatus.ok
                                             ? <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />

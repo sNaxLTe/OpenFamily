@@ -7,14 +7,18 @@ import { api } from '../../lib/api';
 import { friendlyApiError } from '../../lib/friendlyError';
 import { useAuth } from '../../contexts/AuthContext';
 import { useBudgetCategoryColors } from '../../hooks/useBudgetCategoryColors';
-import { buildReportCategoryStack, reportCategoryLabel, type ReportCategoryTotal } from '../../lib/budgetReportCategories';
+import { buildReportCategoryStack, reportCategoryLabel } from '../../lib/budgetReportCategories';
 import { buildReportTooltipModel, type ReportTooltipPayloadEntry } from '../../lib/budgetReportTooltip';
 import { cn, formatCurrency } from '../../lib/utils';
 import { appendExactCategoryParams, type ReportPrefill } from '../../lib/reportPrefill';
+import { usePrefersReducedMotion } from '../../lib/usePrefersReducedMotion';
 import { dateLocale } from '../../i18n/format';
 import ChartCard from '../../components/app/ChartCard';
 import ChartErrorBoundary from '../../components/app/ChartErrorBoundary';
 import { Card, CardContent, Select } from '../../components/ui';
+import type {
+    ReportData, ReportType, ReportRangePreset, ReportSplit,
+} from '@openfamily/shared';
 
 // ─── Feature 10 UI: the "Explorateur" tab of the Budget module ──────────────
 // A read-only ad-hoc report over GET /api/budget/report: range (preset or
@@ -22,9 +26,8 @@ import { Card, CardContent, Select } from '../../components/ui';
 // filters. Results as a ChartCard (bars) or a table, plus a summary. Saved
 // configurations live in localStorage per account — zero migration.
 
-type RangePreset = 'this_year' | 'last_12_months' | 'last_year' | 'custom';
-type ReportType = 'expenses' | 'income' | 'net';
-type Split = 'month' | 'category' | 'member';
+type RangePreset = ReportRangePreset;
+type Split = ReportSplit;
 
 interface ReportConfig {
     preset: RangePreset;
@@ -35,24 +38,6 @@ interface ReportConfig {
     includeRecurring: boolean;
     categories: string[];
     members: string[];
-}
-
-interface ReportRow {
-    key: string | null;
-    label: string | null;
-    total: number;
-    count: number;
-    average: number;
-    recurring_total: number;
-    /** Additive in the fork; absent when paired with an older server. */
-    categories?: ReportCategoryTotal[];
-}
-
-interface ReportData {
-    range: { preset: string; start_date: string; end_date: string };
-    params: { type: ReportType; split: Split; include_recurring: boolean; categories: string[]; members: string[] };
-    summary: { total: number; count: number; average: number; recurring_total: number };
-    rows: ReportRow[];
 }
 
 interface SavedPreset {
@@ -68,10 +53,17 @@ interface FamilyMember {
 
 // Semantic fallback colours for responses from an older server that does not
 // yet include rows[].categories. Current servers use category colours instead.
+// WCAG 1.4.11: every fill keeps >= 3:1 against the card background in BOTH
+// themes (lib/contrastRatio.test.ts). The recurring hues already passed; the
+// old oneOff tints (#fca5a5/#6ee7b7/#93c5fd) were 1.5–1.8:1 on the light card
+// and are replaced by one shared amber — the same "ponctuel" color as the
+// annual chart. Series are told apart by the legend labels, the tooltip names
+// and the table view, never by color alone (WCAG 1.4.1).
+const ONE_OFF_COLOR = '#b45309';
 const TYPE_COLORS: Record<ReportType, { recurring: string; oneOff: string }> = {
-    expenses: { recurring: '#dc2626', oneOff: '#fca5a5' },
-    income: { recurring: '#059669', oneOff: '#6ee7b7' },
-    net: { recurring: '#2563eb', oneOff: '#93c5fd' },
+    expenses: { recurring: '#dc2626', oneOff: ONE_OFF_COLOR },
+    income: { recurring: '#059669', oneOff: ONE_OFF_COLOR },
+    net: { recurring: '#2563eb', oneOff: ONE_OFF_COLOR },
 };
 
 const DEFAULT_CONFIG = (): ReportConfig => ({
@@ -99,7 +91,7 @@ const Switch: React.FC<{ checked: boolean; onChange: () => void; label: string }
             aria-hidden="true"
             className={cn(
                 'absolute left-0 top-1/2 h-7 w-12 -translate-y-1/2 rounded-full p-2 transition-colors',
-                checked ? 'bg-primary' : 'border border-border bg-surface-2'
+                checked ? 'bg-primary-action' : 'border border-border bg-surface-2'
             )}
         />
         <span
@@ -181,6 +173,8 @@ interface ReportExplorerProps {
 const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel, prefill, onPrefillConsumed }) => {
     const { t } = useTranslation(['budget', 'common']);
     const { user } = useAuth();
+    // WCAG 2.3.3: no chart animation when the OS asks for reduced motion.
+    const reducedMotion = usePrefersReducedMotion();
 
     // T3: a drill-down prefill is merged into the config HERE, in the state
     // initializer, so it is in place before the first render and the first
@@ -388,7 +382,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
     const colors = TYPE_COLORS[viewType];
     const totalLabel = t(`budget:explorer.results.tooltipTotal.${viewType}`);
     const rangeSubtitle = data
-        ? t('budget:explorer.rangeResolved', { start: data.range.start_date, end: data.range.end_date })
+        ? t('budget:explorer.range.resolved', { start: data.range.start_date, end: data.range.end_date })
         : '';
 
     const summaryItems = data ? [
@@ -418,6 +412,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
             radius={index === categoryStack.segments.length - 1
                 ? (vertical ? [0, 4, 4, 0] : [4, 4, 0, 0])
                 : undefined}
+            isAnimationActive={!reducedMotion}
         />
     ));
 
@@ -442,6 +437,9 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                             <Select
                                 value={config.preset}
                                 onValueChange={(v) => set({ preset: v as RangePreset })}
+                                // Names the trigger (the <p> above is visual only).
+                                // Requires SelectProps['aria-label'] (shell agent).
+                                aria-label={t('budget:explorer.range.label')}
                                 options={[
                                     { value: 'this_year', label: t('budget:explorer.range.thisYear') },
                                     { value: 'last_12_months', label: t('budget:explorer.range.last12Months') },
@@ -478,6 +476,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                             <Select
                                 value={config.type}
                                 onValueChange={(v) => set({ type: v as ReportType })}
+                                aria-label={t('budget:explorer.type.label')}
                                 options={[
                                     { value: 'expenses', label: t('budget:explorer.type.expenses') },
                                     { value: 'income', label: t('budget:explorer.type.income') },
@@ -491,6 +490,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                             <Select
                                 value={config.split}
                                 onValueChange={(v) => setSplit(v as Split)}
+                                aria-label={t('budget:explorer.split.label')}
                                 options={[
                                     { value: 'month', label: t('budget:explorer.split.month') },
                                     { value: 'category', label: t('budget:explorer.split.category') },
@@ -519,7 +519,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                             className={cn(
                                 'inline-flex min-h-11 items-center rounded-full border px-2.5 py-1 text-xs transition-colors',
                                 config.categories.length === 0
-                                    ? 'border-primary bg-primary-soft text-primary'
+                                    ? 'border-primary bg-primary-soft text-primary-ink'
                                     : 'border-border bg-surface-1 text-muted-foreground hover:text-foreground'
                             )}
                         >
@@ -561,7 +561,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                             className={cn(
                                 'inline-flex min-h-11 items-center rounded-full border px-2.5 py-1 text-xs transition-colors',
                                 config.members.length === 0
-                                    ? 'border-primary bg-primary-soft text-primary'
+                                    ? 'border-primary bg-primary-soft text-primary-ink'
                                     : 'border-border bg-surface-1 text-muted-foreground hover:text-foreground'
                             )}
                         >
@@ -578,7 +578,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                                     className={cn(
                                         'flex min-h-11 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors',
                                         on
-                                            ? 'border-primary bg-primary-soft text-primary'
+                                            ? 'border-primary bg-primary-soft text-primary-ink'
                                             : 'border-border bg-surface-1 text-muted-foreground hover:text-foreground'
                                     )}
                                 >
@@ -595,6 +595,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                         <Select
                             value={selectedPreset}
                             onValueChange={(v) => (v ? applyPreset(v) : setSelectedPreset(''))}
+                            aria-label={t('budget:explorer.presets.label')}
                             options={presetOptions}
                             className="min-w-[10rem] flex-1"
                         />
@@ -610,7 +611,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                                 <button
                                     type="button"
                                     onClick={saveCurrent}
-                                    className="min-h-11 rounded-input bg-primary px-2.5 py-1.5 text-xs font-medium text-white"
+                                    className="min-h-11 rounded-input bg-primary-action px-2.5 py-1.5 text-xs font-medium text-primary-foreground"
                                 >
                                     {t('common:actions.save')}
                                 </button>
@@ -637,7 +638,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                                 type="button"
                                 onClick={deletePreset}
                                 aria-label={t('budget:explorer.presets.delete')}
-                                className="min-h-11 min-w-11 rounded-input p-1.5 text-destructive hover:bg-destructive/10"
+                                className="min-h-11 min-w-11 rounded-input p-1.5 text-destructive-ink hover:bg-destructive/10"
                             >
                                 <Trash2 className="h-4 w-4" />
                             </button>
@@ -666,9 +667,10 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                     <button
                         type="button"
                         onClick={() => setShowTable((v) => !v)}
-                        className="flex shrink-0 items-center gap-1 whitespace-nowrap text-sm font-medium text-primary transition-transform active:scale-95"
+                        // min-h-11: 44 px touch target; -my-2 keeps the header density.
+                        className="-my-2 flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap text-sm font-medium text-primary-ink transition-transform active:scale-95"
                     >
-                        {showTable ? <BarChart3 className="h-4 w-4" /> : <Table2 className="h-4 w-4" />}
+                        {showTable ? <BarChart3 className="h-4 w-4" aria-hidden="true" /> : <Table2 className="h-4 w-4" aria-hidden="true" />}
                         {showTable ? t('budget:explorer.results.chart') : t('budget:explorer.results.table')}
                     </button>
                 }
@@ -677,7 +679,7 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                 {loading ? (
                     <p className="py-8 text-center text-sm text-muted-foreground">{t('common:states.loading')}</p>
                 ) : error ? (
-                    <p className="py-8 text-center text-sm text-danger">{error}</p>
+                    <p className="py-8 text-center text-sm text-danger-ink">{error}</p>
                 ) : !hasRows ? (
                     <p className="py-8 text-center text-sm text-muted-foreground">{t('budget:explorer.results.empty')}</p>
                 ) : showTable ? (
@@ -710,39 +712,46 @@ const ReportExplorer: React.FC<ReportExplorerProps> = ({ currency, categoryLabel
                 ) : config.split === 'month' ? (
                     // key remounts the chart on split change: recharts cannot
                     // switch a mounted BarChart between layouts safely.
-                    <ResponsiveContainer key={`chart-${config.split}`} width="100%" height={260}>
-                        <BarChart data={chartData} stackOffset="sign">
-                            <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                            <YAxis tick={{ fontSize: 11 }} width={40} />
-                            <Tooltip content={<ReportTooltip currency={currency} totalLabel={totalLabel} />} />
-                            <Legend wrapperStyle={{ fontSize: 12 }} formatter={renderLegendText} />
-                            {hasCategoryBreakdown ? renderCategoryBars(false) : [
-                                <Bar key="recurring" dataKey="recurring" name={t('budget:explorer.results.recurring')} stackId="total" fill={colors.recurring} radius={[0, 0, 0, 0]} />,
-                                <Bar key="oneOff" dataKey="oneOff" name={t('budget:explorer.results.oneOff')} stackId="total" fill={colors.oneOff} radius={[4, 4, 0, 0]} />,
-                            ]}
-                        </BarChart>
-                    </ResponsiveContainer>
+                    // PRESERVED: the key stays on ResponsiveContainer.
+                    // role="img" + aria-label: the table toggle above is the
+                    // full text alternative for every value.
+                    <div role="img" aria-label={t('budget:explorer.results.chartAriaLabel')}>
+                        <ResponsiveContainer key={`chart-${config.split}`} width="100%" height={260}>
+                            <BarChart data={chartData} stackOffset="sign">
+                                <XAxis dataKey="name" tick={{ fontSize: 11 }} interval="preserveStartEnd" minTickGap={24} />
+                                <YAxis tick={{ fontSize: 11 }} width={40} />
+                                <Tooltip content={<ReportTooltip currency={currency} totalLabel={totalLabel} />} />
+                                <Legend wrapperStyle={{ fontSize: 12 }} formatter={renderLegendText} />
+                                {hasCategoryBreakdown ? renderCategoryBars(false) : [
+                                    <Bar key="recurring" dataKey="recurring" name={t('budget:explorer.results.recurring')} stackId="total" fill={colors.recurring} radius={[0, 0, 0, 0]} isAnimationActive={!reducedMotion} />,
+                                    <Bar key="oneOff" dataKey="oneOff" name={t('budget:explorer.results.oneOff')} stackId="total" fill={colors.oneOff} radius={[4, 4, 0, 0]} isAnimationActive={!reducedMotion} />,
+                                ]}
+                            </BarChart>
+                        </ResponsiveContainer>
+                    </div>
                 ) : (
-                    <ResponsiveContainer key={`chart-${config.split}`} width="100%" height={Math.max(240, chartData.length * 34)}>
-                        <BarChart data={chartData} layout="vertical" stackOffset="sign" margin={{ left: 8, right: 16 }}>
-                            <XAxis type="number" tick={{ fontSize: 11 }} />
-                            <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 11 }} />
-                            <Tooltip content={<ReportTooltip currency={currency} totalLabel={totalLabel} />} />
-                            {viewSplit !== 'category' && hasCategoryBreakdown && <Legend wrapperStyle={{ fontSize: 12 }} formatter={renderLegendText} />}
-                            {viewSplit === 'category' ? (
-                                <Bar dataKey="total" name={totalLabel} radius={[0, 4, 4, 0]}>
-                                    {chartData.map((_, i) => (
-                                        <Cell
-                                            key={`${String(data!.rows[i].key)}-${i}`}
-                                            fill={categoryColor(String(data!.rows[i].key ?? ''))}
-                                        />
-                                    ))}
-                                </Bar>
-                            ) : hasCategoryBreakdown ? renderCategoryBars(true) : (
-                                <Bar dataKey="total" name={totalLabel} fill={colors.oneOff} radius={[0, 4, 4, 0]} />
-                            )}
-                        </BarChart>
-                    </ResponsiveContainer>
+                    <div role="img" aria-label={t('budget:explorer.results.chartAriaLabel')}>
+                        <ResponsiveContainer key={`chart-${config.split}`} width="100%" height={Math.max(240, chartData.length * 34)}>
+                            <BarChart data={chartData} layout="vertical" stackOffset="sign" margin={{ left: 8, right: 16 }}>
+                                <XAxis type="number" tick={{ fontSize: 11 }} />
+                                <YAxis type="category" dataKey="name" width={110} tick={{ fontSize: 11 }} />
+                                <Tooltip content={<ReportTooltip currency={currency} totalLabel={totalLabel} />} />
+                                {viewSplit !== 'category' && hasCategoryBreakdown && <Legend wrapperStyle={{ fontSize: 12 }} formatter={renderLegendText} />}
+                                {viewSplit === 'category' ? (
+                                    <Bar dataKey="total" name={totalLabel} radius={[0, 4, 4, 0]} isAnimationActive={!reducedMotion}>
+                                        {chartData.map((_, i) => (
+                                            <Cell
+                                                key={`${String(data!.rows[i].key)}-${i}`}
+                                                fill={categoryColor(String(data!.rows[i].key ?? ''))}
+                                            />
+                                        ))}
+                                    </Bar>
+                                ) : hasCategoryBreakdown ? renderCategoryBars(true) : (
+                                    <Bar dataKey="total" name={totalLabel} fill={colors.oneOff} radius={[0, 4, 4, 0]} isAnimationActive={!reducedMotion} />
+                                )}
+                            </BarChart>
+                        </ResponsiveContainer>
+                    </div>
                 )}
                 </ChartErrorBoundary>
             </ChartCard>

@@ -112,7 +112,7 @@ const TimeZoneCard: React.FC = () => {
                                 {t('timeZone.save')}
                             </Button>
                         </form>
-                        {error && <p className="mt-2 text-micro text-danger">{error}</p>}
+                        {error && <p className="mt-2 text-micro text-danger-ink">{error}</p>}
 
                         <div className="mt-3 flex flex-wrap gap-2">
                             {device && device !== state.family_timezone && (

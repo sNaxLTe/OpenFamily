@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { api } from '../lib/api';
@@ -78,6 +78,7 @@ interface MealProposal {
 
 const MealPlanning: React.FC = () => {
     const { t } = useTranslation(['meals', 'recipes', 'common', 'ai']);
+    const recipeLabelId = useId();
     const mealTypeLabel = (v: string) => t(`meals:mealTypes.${v}`, { defaultValue: v });
     const recipeCategoryLabel = (v: string) => t(`recipes:categories.${v}`, { defaultValue: v });
     const [currentWeek, setCurrentWeek] = useState(new Date());
@@ -663,7 +664,7 @@ const MealPlanning: React.FC = () => {
     return (
         <div className="space-y-6">
             {error ? (
-                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">
                     {error}
                 </div>
             ) : null}
@@ -678,6 +679,7 @@ const MealPlanning: React.FC = () => {
                         variant="secondary"
                         size="sm"
                         onClick={() => setCurrentWeek(subWeeks(currentWeek, 1))}
+                        aria-label={t('meals:prevWeek')}
                     >
                         <ChevronLeft className="w-4 h-4" />
                     </Button>
@@ -688,6 +690,7 @@ const MealPlanning: React.FC = () => {
                         variant="secondary"
                         size="sm"
                         onClick={() => setCurrentWeek(addWeeks(currentWeek, 1))}
+                        aria-label={t('meals:nextWeek')}
                     >
                         <ChevronRight className="w-4 h-4" />
                     </Button>
@@ -742,52 +745,44 @@ const MealPlanning: React.FC = () => {
                                         return (
                                             <div
                                                 key={mealType}
-                                                role="button"
-                                                tabIndex={0}
-                                                className={`flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-lg border bg-gradient-to-br px-3 py-1.5 ${getMealTypeColor(mealType)}`}
-                                                onClick={() => (meal ? handleEdit(meal) : handleAddMeal(day, mealType))}
-                                                onKeyDown={(e) => {
-                                                    if (e.key === 'Enter') meal ? handleEdit(meal) : handleAddMeal(day, mealType);
-                                                }}
+                                                className={`flex min-h-[44px] items-center justify-between gap-3 rounded-lg border bg-gradient-to-br px-3 py-1.5 ${getMealTypeColor(mealType)}`}
                                             >
-                                                <span className="w-24 flex-shrink-0 text-micro font-medium text-muted-foreground">
-                                                    {mealTypeLabel(mealType)}
-                                                </span>
-                                                {meal ? (
-                                                    <>
-                                                        {viewedRecipe && (
-                                                            <button
-                                                                type="button"
-                                                                title={`${t('recipes:card.view')} — ${viewedRecipe.name}`}
-                                                                aria-label={`${t('recipes:card.view')} — ${viewedRecipe.name}`}
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    openRecipeDetail(viewedRecipe.id);
-                                                                }}
-                                                                onKeyDown={(e) => e.stopPropagation()}
-                                                                className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-input hover:bg-card/70"
-                                                            >
-                                                                <Eye className="h-4 w-4" />
-                                                            </button>
-                                                        )}
-                                                        <span className="min-w-0 flex-1 break-words text-center text-body-sm font-medium">
-                                                            {meal.recipe?.name || meal.custom_meal}
-                                                        </span>
-                                                        <button
-                                                            type="button"
-                                                            title={t('common:actions.delete')}
-                                                            aria-label={t('common:actions.delete')}
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                handleDelete(meal.id);
-                                                            }}
-                                                            className="-m-3 p-3 flex flex-shrink-0 items-center justify-center rounded hover:bg-card/70"
-                                                        >
-                                                            <Trash2 className="h-3.5 w-3.5 text-red-500" />
-                                                        </button>
-                                                    </>
-                                                ) : (
-                                                    <Plus className="mx-auto h-4 w-4 opacity-40" />
+                                                {/* Primary action (edit/add) is a real <button>; the view/delete
+                                                    controls are its siblings, not nested inside it (axe
+                                                    nested-interactive). Actions and handlers are unchanged. */}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => (meal ? handleEdit(meal) : handleAddMeal(day, mealType))}
+                                                    className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-input text-left"
+                                                >
+                                                    <span className="w-24 flex-shrink-0 text-micro font-medium text-muted-foreground">
+                                                        {mealTypeLabel(mealType)}
+                                                    </span>
+                                                    <span className="min-w-0 flex-1 break-words text-center text-body-sm font-medium">
+                                                        {meal ? (meal.recipe?.name || meal.custom_meal) : <Plus className="mx-auto h-4 w-4 opacity-40" />}
+                                                    </span>
+                                                </button>
+                                                {meal && viewedRecipe && (
+                                                    <button
+                                                        type="button"
+                                                        title={`${t('recipes:card.view')} — ${viewedRecipe.name}`}
+                                                        aria-label={`${t('recipes:card.view')} — ${viewedRecipe.name}`}
+                                                        onClick={() => openRecipeDetail(viewedRecipe.id)}
+                                                        className="flex h-11 w-11 flex-shrink-0 cursor-pointer items-center justify-center rounded-input hover:bg-card/70"
+                                                    >
+                                                        <Eye className="h-4 w-4" />
+                                                    </button>
+                                                )}
+                                                {meal && (
+                                                    <button
+                                                        type="button"
+                                                        title={t('common:actions.delete')}
+                                                        aria-label={`${t('common:actions.delete')} — ${meal.recipe?.name || meal.custom_meal || mealTypeLabel(mealType)}`}
+                                                        onClick={() => handleDelete(meal.id)}
+                                                        className="flex h-11 w-11 flex-shrink-0 cursor-pointer items-center justify-center rounded-input hover:bg-card/70"
+                                                    >
+                                                        <Trash2 className="h-4 w-4 text-red-500" />
+                                                    </button>
                                                 )}
                                             </div>
                                         );
@@ -916,19 +911,21 @@ const MealPlanning: React.FC = () => {
             >
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <div>
-                        <label className="block text-label font-medium text-foreground mb-1.5">
-                            {t('meals:form.mealType')}
+                        <label className="block">
+                            <span className="block text-label font-medium text-foreground mb-1.5">
+                                {t('meals:form.mealType')}
+                            </span>
+                            <Select
+                                value={formData.meal_type}
+                                onValueChange={(value) => setFormData({ ...formData, meal_type: value })}
+                                options={MEAL_TYPES.map((type) => ({ value: type, label: mealTypeLabel(type) }))}
+                            />
                         </label>
-                        <Select
-                            value={formData.meal_type}
-                            onValueChange={(value) => setFormData({ ...formData, meal_type: value })}
-                            options={MEAL_TYPES.map((type) => ({ value: type, label: mealTypeLabel(type) }))}
-                        />
                     </div>
-                    <div>
-                        <label className="block text-label font-medium text-foreground mb-1.5">
+                    <div role="group" aria-labelledby={recipeLabelId}>
+                        <span id={recipeLabelId} className="block text-label font-medium text-foreground mb-1.5 break-normal">
                             {t('meals:form.recipe')}
-                        </label>
+                        </span>
                         {recipes.length > 8 && (
                             <Input
                                 type="search"
@@ -1043,7 +1040,7 @@ const MealPlanning: React.FC = () => {
                                         <span className="text-body-sm text-foreground">
                                             {line.label}
                                             {line.count > 1 && (
-                                                <span className="ml-1.5 font-semibold text-primary">×{line.count}</span>
+                                                <span className="ml-1.5 font-semibold text-primary-ink">×{line.count}</span>
                                             )}
                                         </span>
                                         <span className="block text-micro text-muted-foreground">
@@ -1104,7 +1101,7 @@ const MealPlanning: React.FC = () => {
                                         onClick={() => toggleGeneratorType(mealType)}
                                         className={`inline-flex min-h-11 items-center gap-1.5 rounded-pill border px-3 text-caption font-medium transition-colors ${
                                             selected
-                                                ? 'border-primary bg-primary-soft text-primary'
+                                                ? 'border-primary bg-primary-soft text-primary-ink'
                                                 : 'border-border bg-card text-foreground hover:bg-surface-2'
                                         }`}
                                     >
@@ -1159,7 +1156,7 @@ const MealPlanning: React.FC = () => {
                     </fieldset>
 
                     {generatorError && (
-                        <div role="alert" className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                        <div role="alert" className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">
                             {generatorError}
                         </div>
                     )}
@@ -1212,7 +1209,7 @@ const MealPlanning: React.FC = () => {
                         <span className="text-caption">{t('ai:meals.loading')}</span>
                     </div>
                 ) : aiError ? (
-                    <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                    <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">
                         {aiError}
                     </div>
                 ) : aiProposals.length === 0 ? (
@@ -1281,7 +1278,7 @@ const MealPlanning: React.FC = () => {
                         <span className="text-caption">{t('meals:tandoor.loading')}</span>
                     </div>
                 ) : tandoorError ? (
-                    <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                    <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">
                         {tandoorError}
                     </div>
                 ) : tandoorEntries.length === 0 ? (

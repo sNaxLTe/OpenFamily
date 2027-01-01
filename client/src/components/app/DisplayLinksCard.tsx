@@ -115,7 +115,7 @@ const DisplayLinksCard: React.FC = () => {
                                                 type="button"
                                                 variant="ghost"
                                                 size="sm"
-                                                className="shrink-0 text-danger"
+                                                className="shrink-0 text-danger-ink"
                                                 onClick={() => void revoke(link)}
                                             >
                                                 <Trash2 className="mr-2 h-4 w-4" />
@@ -169,7 +169,7 @@ const DisplayLinksCard: React.FC = () => {
                                 {t('displayLinks.create')}
                             </Button>
                         </form>
-                        {error && <p className="mt-2 text-micro text-danger">{error}</p>}
+                        {error && <p className="mt-2 text-micro text-danger-ink">{error}</p>}
 
                         <p className="mt-4 text-micro text-muted-foreground">{t('displayLinks.warning')}</p>
                         <p className="mt-1 text-micro text-muted-foreground">

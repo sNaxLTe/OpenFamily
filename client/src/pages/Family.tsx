@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { useAuth } from '../contexts/AuthContext';
@@ -48,6 +48,8 @@ interface MyJoinRequest {
 
 const Family: React.FC = () => {
     const { t } = useTranslation(['family', 'common']);
+    const inviteEmailId = useId();
+    const inviteRoleLabelId = useId();
     const ROLES = [
         { value: 'Parent', label: t('family:roles.Parent') },
         { value: 'Enfant', label: t('family:roles.Enfant') },
@@ -407,7 +409,7 @@ const Family: React.FC = () => {
     return (
         <div className="space-y-6">
             {error ? (
-                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">
                     {error}
                 </div>
             ) : null}
@@ -536,7 +538,7 @@ const Family: React.FC = () => {
                                         <Edit2 className="h-4 w-4 mr-1" />
                                         {t('common:actions.edit')}
                                     </Button>
-                                    <Button variant="ghost" size="sm" onClick={() => handleDelete(member.id)}>
+                                    <Button variant="ghost" size="sm" onClick={() => handleDelete(member.id)} aria-label={`${t('common:actions.delete')} — ${member.name}`}>
                                         <Trash2 className="h-4 w-4 text-red-500" />
                                     </Button>
                                 </div>
@@ -587,6 +589,7 @@ const Family: React.FC = () => {
                                                         value={account.role === 'enfant' ? 'enfant' : 'parent'}
                                                         onValueChange={(value) => handleChangeMemberRole(account.id, value as 'parent' | 'enfant')}
                                                         options={ACCOUNT_ROLES}
+                                                        aria-label={t('family:shared.roleTitle')}
                                                     />
                                                 </div>
                                             ) : (
@@ -602,7 +605,7 @@ const Family: React.FC = () => {
                                                     onClick={() => handleTransferOwnership(account)}
                                                     title={t('family:shared.transferTitle')}
                                                 >
-                                                    <Crown className="w-4 h-4 text-amber-500" />
+                                                    <Crown className="w-4 h-4 text-amber-600" />
                                                 </Button>
                                             )}
                                             {isOwner && !account.is_owner && (
@@ -740,20 +743,24 @@ const Family: React.FC = () => {
 
                                 <div className="flex flex-wrap items-end gap-2">
                                     <div className="w-full sm:w-44">
-                                        <label className="block text-label font-medium text-foreground mb-1.5">
-                                            {t('family:invite.roleLabel')}
+                                        <label className="block">
+                                            <span id={inviteRoleLabelId} className="block text-label font-medium text-foreground mb-1.5">
+                                                {t('family:invite.roleLabel')}
+                                            </span>
+                                            <Select
+                                                value={inviteRole}
+                                                onValueChange={(value) => setInviteRole(value as 'parent' | 'enfant')}
+                                                options={ACCOUNT_ROLES}
+                                                aria-labelledby={inviteRoleLabelId}
+                                            />
                                         </label>
-                                        <Select
-                                            value={inviteRole}
-                                            onValueChange={(value) => setInviteRole(value as 'parent' | 'enfant')}
-                                            options={ACCOUNT_ROLES}
-                                        />
                                     </div>
                                     <div className="min-w-[min(100%,15rem)] flex-1">
-                                        <label className="block text-label font-medium text-foreground mb-1.5">
+                                        <label htmlFor={inviteEmailId} className="block text-label font-medium text-foreground mb-1.5">
                                             {t('family:invite.emailLabel')}
                                         </label>
                                         <Input
+                                            id={inviteEmailId}
                                             type="email"
                                             value={inviteEmail}
                                             onChange={(e) => setInviteEmail(e.target.value)}
@@ -779,7 +786,7 @@ const Family: React.FC = () => {
                                     </p>
                                 )}
                                 {inviteNotice?.kind === 'link' && (
-                                    <p className="text-body-sm text-amber-600">{t('family:invite.sendFailed')}</p>
+                                    <p className="text-body-sm text-amber-800 dark:text-amber-300">{t('family:invite.sendFailed')}</p>
                                 )}
 
                                 {inviteLink && (
@@ -792,7 +799,7 @@ const Family: React.FC = () => {
                                             />
                                             <button
                                                 onClick={handleCopyInvite}
-                                                className="shrink-0 p-1 rounded hover:bg-nexus-blue/10 transition-colors"
+                                                className="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded hover:bg-nexus-blue/10 transition-colors"
                                                 title={t('family:invite.copyTitle')}
                                             >
                                                 {copied
@@ -840,20 +847,24 @@ const Family: React.FC = () => {
                     />
                     <div className="grid grid-cols-2 gap-4">
                         <div>
-                            <label className="block text-label font-medium text-foreground mb-1.5">{t('family:form.role')}</label>
-                            <Select
-                                value={formData.role}
-                                onValueChange={(value) => setFormData({ ...formData, role: value })}
-                                options={ROLES}
-                            />
+                            <label className="block">
+                                <span className="block text-label font-medium text-foreground mb-1.5">{t('family:form.role')}</span>
+                                <Select
+                                    value={formData.role}
+                                    onValueChange={(value) => setFormData({ ...formData, role: value })}
+                                    options={ROLES}
+                                />
+                            </label>
                         </div>
                         <div>
-                            <label className="block text-label font-medium text-foreground mb-1.5">{t('family:form.color')}</label>
-                            <Select
-                                value={formData.color}
-                                onValueChange={(value) => setFormData({ ...formData, color: value })}
-                                options={colorOptions}
-                            />
+                            <label className="block">
+                                <span className="block text-label font-medium text-foreground mb-1.5">{t('family:form.color')}</span>
+                                <Select
+                                    value={formData.color}
+                                    onValueChange={(value) => setFormData({ ...formData, color: value })}
+                                    options={colorOptions}
+                                />
+                            </label>
                         </div>
                     </div>
                     <Input
@@ -865,17 +876,19 @@ const Family: React.FC = () => {
                     {/* Owner only: link this profile to one of the family's shared accounts */}
                     {editingMember && isOwner && sharedAccounts.length > 0 && (
                         <div>
-                            <label className="block text-label font-medium text-foreground mb-1.5">
-                                {t('family:link.label')}
+                            <label className="block">
+                                <span className="block text-label font-medium text-foreground mb-1.5">
+                                    {t('family:link.label')}
+                                </span>
+                                <Select
+                                    value={formData.linked_user_id}
+                                    onValueChange={(value) => setFormData({ ...formData, linked_user_id: value })}
+                                    options={[
+                                        { value: '', label: t('family:link.none') },
+                                        ...sharedAccounts.map((a) => ({ value: a.id, label: `${a.name} (${a.email})` })),
+                                    ]}
+                                />
                             </label>
-                            <Select
-                                value={formData.linked_user_id}
-                                onValueChange={(value) => setFormData({ ...formData, linked_user_id: value })}
-                                options={[
-                                    { value: '', label: t('family:link.none') },
-                                    ...sharedAccounts.map((a) => ({ value: a.id, label: `${a.name} (${a.email})` })),
-                                ]}
-                            />
                             <p className="text-body-sm text-muted-foreground mt-1">{t('family:link.hint')}</p>
                         </div>
                     )}

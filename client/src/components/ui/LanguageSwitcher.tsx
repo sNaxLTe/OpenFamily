@@ -29,7 +29,7 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ className })
                 className
             )}
             role="group"
-            aria-label={t('common:language')}
+            aria-label={t('language.label')}
         >
             {SUPPORTED_LANGUAGES.map((lng) => (
                 <button
@@ -38,9 +38,11 @@ export const LanguageSwitcher: React.FC<LanguageSwitcherProps> = ({ className })
                     onClick={() => handleChange(lng)}
                     aria-pressed={current === lng}
                     className={cn(
-                        'whitespace-nowrap rounded-[6px] px-2.5 py-1 text-micro font-semibold uppercase tracking-wide transition-colors',
+                        // 44px minimum target (was ~24px tall); horizontal padding
+                        // and the group spacing are unchanged, the label stays centered.
+                        'inline-flex min-h-11 min-w-11 items-center justify-center whitespace-nowrap rounded-[6px] px-2.5 text-micro font-semibold uppercase tracking-wide transition-colors',
                         current === lng
-                            ? 'bg-primary text-primary-foreground'
+                            ? 'bg-primary-action text-primary-foreground'
                             : 'text-muted-foreground hover:text-foreground'
                     )}
                 >

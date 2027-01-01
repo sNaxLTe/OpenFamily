@@ -374,7 +374,7 @@ const Posts: React.FC = () => {
                 />
 
                 {error && (
-                    <p className="mt-3 text-caption text-danger">
+                    <p className="mt-3 text-caption text-danger-ink">
                         {error}
                     </p>
                 )}
@@ -398,7 +398,7 @@ const Posts: React.FC = () => {
                         onClick={() =>
                             fileInput.current?.click()
                         }
-                        className="inline-flex min-h-[40px] items-center rounded-input border border-border bg-surface-2 px-4 text-caption font-medium hover:bg-surface-3 disabled:opacity-50"
+                        className="inline-flex min-h-11 items-center rounded-input border border-border bg-surface-2 px-4 text-caption font-medium hover:bg-card disabled:opacity-50"
                     >
                         <ImagePlus className="mr-2 h-4 w-4" />
                         {t('posts.addPhoto')}
@@ -411,7 +411,7 @@ const Posts: React.FC = () => {
                             type="button"
                             disabled={saving}
                             onClick={resetComposer}
-                            className="min-h-[40px] rounded-input px-4 text-caption font-medium text-muted-foreground hover:bg-surface-2"
+                            className="min-h-11 rounded-input px-4 text-caption font-medium text-muted-foreground hover:bg-surface-2"
                         >
                             {t('posts.cancel')}
                         </button>
@@ -426,7 +426,7 @@ const Posts: React.FC = () => {
                                 !linkUrl.trim())
                         }
                         onClick={() => void save()}
-                        className="inline-flex min-h-[40px] items-center rounded-input bg-primary px-4 text-caption font-semibold text-primary-foreground disabled:opacity-50"
+                        className="inline-flex min-h-11 items-center rounded-input bg-primary-action px-4 text-caption font-semibold text-primary-foreground disabled:opacity-50"
                     >
                         <Send className="mr-2 h-4 w-4" />
                         {editingId
@@ -467,7 +467,7 @@ const Posts: React.FC = () => {
                                         className="h-10 w-10 shrink-0 rounded-full object-cover"
                                     />
                                 ) : (
-                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft font-semibold text-primary">
+                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary-soft font-semibold text-primary-ink">
                                         {post.author_name.charAt(
                                             0
                                         ) || '?'}
@@ -517,7 +517,7 @@ const Posts: React.FC = () => {
                                                             post
                                                         )
                                                     }
-                                                    className="rounded-input p-2 text-danger/70 hover:bg-danger/10"
+                                                    className="rounded-input p-2 text-danger hover:bg-danger/10"
                                                     aria-label={t(
                                                         'posts.delete'
                                                     )}
@@ -549,7 +549,7 @@ const Posts: React.FC = () => {
                                             href={post.link_url}
                                             target="_blank"
                                             rel="noreferrer"
-                                            className="mt-4 flex min-w-0 items-center gap-2 rounded-input border border-border bg-surface-2 px-3 py-2 text-caption text-primary hover:underline"
+                                            className="mt-4 flex min-w-0 items-center gap-2 rounded-input border border-border bg-surface-2 px-3 py-2 text-caption text-primary-ink hover:underline"
                                         >
                                             <ExternalLink className="h-4 w-4 shrink-0" />
                                             <span className="truncate">
@@ -595,8 +595,8 @@ const Posts: React.FC = () => {
                                             }
                                             className={`inline-flex items-center gap-1.5 rounded-input px-3 py-1.5 text-caption font-medium ${
                                                 post.is_seen
-                                                    ? 'text-success'
-                                                    : 'bg-primary-soft text-primary hover:bg-primary/15'
+                                                    ? 'text-success-ink'
+                                                    : 'bg-primary-soft text-primary-ink hover:bg-primary/15'
                                             }`}
                                         >
                                             {post.is_seen ? (

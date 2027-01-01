@@ -17,10 +17,10 @@ export const Badge: React.FC<BadgeProps> = ({
 }) => {
     const variantClasses = {
         default: 'bg-surface-2 text-foreground border-border',
-        primary: 'bg-primary-soft text-primary border-primary/20',
-        success: 'bg-success/10 text-success border-success/20',
-        warning: 'bg-warning/10 text-warning border-warning/20',
-        danger: 'bg-danger/10 text-danger border-danger/20',
+        primary: 'bg-primary-soft text-primary-ink border-primary/20',
+        success: 'bg-success/10 text-success-ink border-success/20',
+        warning: 'bg-warning/10 text-warning-ink border-warning/20',
+        danger: 'bg-danger/10 text-danger-ink border-danger/20',
         secondary: 'bg-muted text-muted-foreground border-border',
     };
 

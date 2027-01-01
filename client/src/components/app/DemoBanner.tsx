@@ -9,7 +9,7 @@ export const DemoBanner: React.FC = () => {
     const { t } = useTranslation('common');
     if (!IS_DEMO) return null;
     return (
-        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-border bg-primary-soft px-4 py-2 text-center text-micro text-primary">
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 border-b border-border bg-primary-soft px-4 py-2 text-center text-micro text-primary-ink">
             <span className="inline-flex items-center gap-1.5 font-medium">
                 <Info className="h-3.5 w-3.5" />
                 {t('demo.notice')}

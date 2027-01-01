@@ -203,8 +203,8 @@ const Pantry: React.FC = () => {
         const days = daysLeft(item);
         if (days === null || !item.expires_on) return null;
         const date = format(new Date(`${item.expires_on.slice(0, 10)}T00:00:00`), 'd MMM yyyy', { locale: dateLocale() });
-        if (days < 0) return { text: t('pantry:expiry.past', { date }), tone: 'bg-danger/10 text-danger' };
-        if (days === 0) return { text: t('pantry:expiry.today'), tone: 'bg-danger/10 text-danger' };
+        if (days < 0) return { text: t('pantry:expiry.past', { date }), tone: 'bg-danger/10 text-danger-ink' };
+        if (days === 0) return { text: t('pantry:expiry.today'), tone: 'bg-danger/10 text-danger-ink' };
         if (days <= SOON_DAYS) return { text: t('pantry:expiry.soon', { count: days }), tone: 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300' };
         return { text: t('pantry:expiry.date', { date }), tone: 'bg-surface-2 text-muted-foreground' };
     };
@@ -245,12 +245,15 @@ const Pantry: React.FC = () => {
                 />
             </div>
             <div className={wide ? 'md:col-span-6 xl:col-span-1' : undefined}>
-                <label className="mb-1.5 block text-caption font-medium text-foreground">{t('pantry:form.location')}</label>
-                <Select
-                    value={state.location}
-                    onValueChange={(value) => change({ ...state, location: value as PantryLocation })}
-                    options={locationOptions}
-                />
+                <label className="block">
+                    <span id={`${idPrefix}-location-label`} className="mb-1.5 block text-caption font-medium text-foreground">{t('pantry:form.location')}</span>
+                    <Select
+                        value={state.location}
+                        onValueChange={(value) => change({ ...state, location: value as PantryLocation })}
+                        options={locationOptions}
+                        aria-labelledby={`${idPrefix}-location-label`}
+                    />
+                </label>
             </div>
             <div className={wide ? 'md:col-span-6 xl:col-span-1' : undefined}>
                 <DatePicker
@@ -266,7 +269,7 @@ const Pantry: React.FC = () => {
     return (
         <div className="mx-auto max-w-4xl space-y-6 xl:max-w-7xl">
             {error ? (
-                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">{error}</div>
+                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">{error}</div>
             ) : null}
 
             <div className="flex items-center gap-3">

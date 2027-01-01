@@ -108,7 +108,7 @@ const BarcodeScanner: React.FC<BarcodeScannerProps> = ({ open, onClose, onDetect
         >
             <div className="space-y-4">
                 {failed ? (
-                    <p className="rounded-input border border-danger/30 bg-danger/10 px-3 py-2 text-body-sm text-danger">
+                    <p className="rounded-input border border-danger/30 bg-danger/10 px-3 py-2 text-body-sm text-danger-ink">
                         {t('pantry:scan.unavailable')}
                     </p>
                 ) : (

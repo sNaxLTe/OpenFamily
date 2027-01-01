@@ -7,13 +7,16 @@ import { ACCENTS, useTheme, type Accent, type Corners, type TextSize } from '../
 type ThemeChoice = 'light' | 'dark' | 'system';
 type Option<T extends string> = { value: T; label: string; icon: typeof Sun };
 
-// The colour shown in each swatch: the accent as the light theme draws it.
+// The colour shown in each swatch: the accent's ACTION colour as the light
+// theme draws it on controls (--primary-action in design/tokens.css), so the
+// swatch matches the buttons the accent actually paints. The white check icon
+// keeps >= 4.5:1 on every one of these (see design/tokens.test.ts).
 const SWATCH: Record<Accent, string> = {
-    coral: '#dc4a60',
+    coral: '#d8364e',
     blue: '#2563eb',
-    green: '#1f8a5b',
+    green: '#1c7a4e',
     violet: '#7c4dc4',
-    orange: '#cc621e',
+    orange: '#b4551a',
     slate: '#475569',
 };
 

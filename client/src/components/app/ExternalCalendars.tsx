@@ -83,7 +83,7 @@ const MemberChoice: React.FC<{ members: Member[]; value: string[]; onChange: (id
                     aria-pressed={on}
                     onClick={() => onChange(on ? value.filter((id) => id !== m.id) : [...value, m.id])}
                     className={`inline-flex min-h-8 items-center gap-1.5 rounded-pill border px-3 py-1 text-caption transition-colors ${
-                        on ? 'border-primary bg-primary-soft text-primary' : 'border-border bg-card text-foreground hover:border-primary/50'
+                        on ? 'border-primary bg-primary-soft text-primary-ink' : 'border-border bg-card text-foreground hover:border-primary/50'
                     }`}
                 >
                     <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: m.color }} />
@@ -254,7 +254,7 @@ export const ExternalCalendars: React.FC<ExternalCalendarsProps> = ({ members, c
                                         {sub.url_host} · {t('calendar:external.eventCount', { count: sub.event_count })}
                                     </p>
                                     {sub.last_error ? (
-                                        <p className="mt-0.5 flex items-start gap-1 text-micro text-danger">
+                                        <p className="mt-0.5 flex items-start gap-1 text-micro text-danger-ink">
                                             <AlertCircle className="mt-px h-3 w-3 flex-shrink-0" />
                                             {KNOWN_ERRORS.includes(sub.last_error)
                                                 ? t(`calendar:external.errors.${sub.last_error}`)
@@ -293,7 +293,7 @@ export const ExternalCalendars: React.FC<ExternalCalendarsProps> = ({ members, c
                                             disabled={busyId === sub.id}
                                             title={t('calendar:external.remove')}
                                             aria-label={t('calendar:external.remove')}
-                                            className="flex h-8 w-8 items-center justify-center rounded-input text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+                                            className="flex h-8 w-8 items-center justify-center rounded-input text-muted-foreground hover:bg-destructive/10 hover:text-destructive-ink disabled:opacity-50"
                                         >
                                             <Trash2 className="h-3.5 w-3.5" />
                                         </button>
@@ -305,7 +305,7 @@ export const ExternalCalendars: React.FC<ExternalCalendarsProps> = ({ members, c
                 ) : (
                     <p className="text-caption text-muted-foreground">{t('calendar:external.none')}</p>
                 )}
-                {listError && <p className="text-caption text-danger">{listError}</p>}
+                {listError && <p className="text-caption text-danger-ink">{listError}</p>}
 
                 {canManage && !formOpen && (
                     <Button type="button" variant="secondary" size="sm" onClick={openAdd}>
@@ -356,7 +356,7 @@ export const ExternalCalendars: React.FC<ExternalCalendarsProps> = ({ members, c
                                 <MemberChoice members={members} value={memberIds} onChange={setMemberIds} />
                             </div>
                         )}
-                        {formError && <p className="text-caption text-danger">{formError}</p>}
+                        {formError && <p className="text-caption text-danger-ink">{formError}</p>}
                         <div className="flex justify-end gap-2">
                             <Button type="button" variant="ghost" size="sm" onClick={() => setFormOpen(false)}>
                                 {t('common:actions.cancel')}
@@ -393,7 +393,7 @@ export const ExternalCalendars: React.FC<ExternalCalendarsProps> = ({ members, c
                         {t('calendar:external.importButton')}
                     </Button>
                     {importMessage && (
-                        <p className={`text-caption ${importMessage.ok ? 'text-success' : 'text-danger'}`}>{importMessage.text}</p>
+                        <p className={`text-caption ${importMessage.ok ? 'text-success-ink' : 'text-danger-ink'}`}>{importMessage.text}</p>
                     )}
                 </section>
             )}

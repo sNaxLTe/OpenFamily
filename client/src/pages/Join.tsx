@@ -7,6 +7,7 @@ import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { useAuth } from '../contexts/AuthContext';
 import { api } from '../lib/api';
+import { inviteErrorMessage } from '../lib/friendlyError';
 import { intlLocale } from '../i18n/format';
 
 interface InviteInfo {
@@ -51,7 +52,10 @@ const Join: React.FC = () => {
                     setError(t('auth:invite.invalid'));
                 }
             })
-            .catch(() => setError(t('auth:invite.cannotVerify')))
+            // A rejected invite carries a stable code (invite_unknown,
+            // invite_expired, invite_consumed): say which one, in the user's
+            // language, instead of a generic "cannot verify".
+            .catch((err: unknown) => setError(inviteErrorMessage(err, t) ?? t('auth:invite.cannotVerify')))
             .finally(() => setLoading(false));
     }, [inviteToken, t]);
 
@@ -74,9 +78,11 @@ const Join: React.FC = () => {
         try {
             await joinFamily(inviteToken);
             setJoined(true);
-            setTimeout(() => navigate('/'), 2000);
+            // replace: the consumed invite link stays out of the history, so
+            // Back cannot reopen this page on a now-useless token.
+            setTimeout(() => navigate('/', { replace: true }), 2000);
         } catch (err: unknown) {
-            setError(err instanceof Error ? err.message : t('auth:invite.joinError'));
+            setError(inviteErrorMessage(err, t) ?? (err instanceof Error ? err.message : t('auth:invite.joinError')));
         } finally {
             setJoining(false);
         }
@@ -110,8 +116,8 @@ const Join: React.FC = () => {
 
                     {!loading && error && !joined && (
                         <div className="flex items-start gap-3 p-4 rounded-nexus bg-destructive/10 border border-destructive/20">
-                            <AlertCircle className="w-5 h-5 text-destructive shrink-0 mt-0.5" />
-                            <p className="text-sm text-destructive">{error}</p>
+                            <AlertCircle className="w-5 h-5 text-destructive-ink shrink-0 mt-0.5" />
+                            <p className="text-sm text-destructive-ink">{error}</p>
                         </div>
                     )}
 
@@ -126,7 +132,7 @@ const Join: React.FC = () => {
                                 placeholder={t('auth:invite.pastePlaceholder')}
                             />
                             {pasteError && (
-                                <p className="text-sm text-destructive text-center">{pasteError}</p>
+                                <p className="text-sm text-destructive-ink text-center">{pasteError}</p>
                             )}
                             <div className="flex gap-3">
                                 <Button

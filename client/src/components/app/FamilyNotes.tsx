@@ -210,7 +210,7 @@ const FamilyNotes: React.FC<FamilyNotesProps> = ({ notes, variant = 'full', onCh
                     <button
                         type="button"
                         onClick={openDialog}
-                        className="flex aspect-square flex-col items-center justify-center gap-2 rounded-[4px] border-2 border-dashed border-border-strong p-4 text-muted-foreground transition-colors hover:border-primary hover:text-primary"
+                        className="flex aspect-square flex-col items-center justify-center gap-2 rounded-[4px] border-2 border-dashed border-border-strong p-4 text-muted-foreground transition-colors hover:border-primary hover:text-primary-ink"
                     >
                         <Plus className="h-6 w-6" />
                         <span className="text-caption font-medium">{t('notes:add')}</span>
@@ -282,7 +282,7 @@ const FamilyNotes: React.FC<FamilyNotesProps> = ({ notes, variant = 'full', onCh
                                         className={cn(
                                             'inline-flex min-h-11 items-center rounded-full border px-3.5 py-1.5 text-caption transition-colors',
                                             expiresIn === opt
-                                                ? 'border-primary bg-primary-soft font-medium text-primary'
+                                                ? 'border-primary bg-primary-soft font-medium text-primary-ink'
                                                 : 'border-border text-muted-foreground hover:border-border-strong hover:text-foreground'
                                         )}
                                     >

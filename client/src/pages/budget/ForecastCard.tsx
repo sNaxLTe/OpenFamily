@@ -10,6 +10,8 @@ import { formatCurrency } from '../../lib/utils';
 import { dateLocale } from '../../i18n/format';
 import ChartCard from '../../components/app/ChartCard';
 import ChartErrorBoundary from '../../components/app/ChartErrorBoundary';
+import { usePrefersReducedMotion } from '../../lib/usePrefersReducedMotion';
+import type { ForecastData, MonthlyStat } from '@openfamily/shared';
 
 // Projection card (feature 11) of the annual Budget view: consumes
 // GET /api/budget/forecast?months=N&variable_months=M&as_of=YYYY-MM-DD.
@@ -25,41 +27,28 @@ import ChartErrorBoundary from '../../components/app/ChartErrorBoundary';
 // (recurring + estimated one-off, lighter). Dashed line on the right axis:
 // the projected cumulative balance, anchored on the opening balance at the
 // end of the reference month. The summary below always covers the full horizon.
-
-interface ForecastMonth {
-    month: string; // 'YYYY-MM'
-    recurring_expenses: number;
-    recurring_income: number;
-    estimated_variable: number;
-    estimated_variable_income: number;
-    projected_expenses: number;
-    projected_income: number;
-    monthly_balance: number;
-    cumulative_balance: number;
-}
-
-interface ForecastData {
-    generated_at: string;
-    as_of: string; // 'YYYY-MM-DD', the client's local today sent as as_of
-    horizon: number;
-    variable_months: number;
-    opening_balance: number;
-    months: ForecastMonth[];
-}
-
-interface MonthlyStat {
-    month: number;
-    totalExpenses: number;
-    totalIncome: number;
-    recurringExpenses?: number;
-    balance: number;
-}
+//
+// The wire types (ForecastData, ForecastMonth, MonthlyStat) are the shared
+// DTOs of @openfamily/shared (shared/src/budgetAnnual.ts), typed from the
+// server handlers — no local duplicates.
 
 const toNumber = (v: unknown): number => {
     if (typeof v === 'number') return v;
     if (typeof v === 'string') { const n = parseFloat(v); return isFinite(n) ? n : 0; }
     return 0;
 };
+
+// Chart series colors, corrected for WCAG 1.4.11 (>= 3:1 against the card
+// background in BOTH themes — verified in lib/contrastRatio.test.ts):
+// #10b981 (2.43:1 light) and #f59e0b (2.06:1 light) were replaced;
+// #ef4444 already passed (3.61/4.71) and is kept.
+const CHART_INCOME = '#059669';
+const CHART_RECURRING = '#ef4444';
+const CHART_ONE_OFF = '#b45309';
+
+// Recharts colors legend text with the series color by default (2.43:1 for
+// the old green — unreadable). Keep the swatch semantic, use foreground text.
+const renderLegendText = (value: unknown) => <span className="text-foreground">{String(value)}</span>;
 
 // SVG presentation attributes do not resolve CSS var() in Safari, so theme
 // colors used inside charts are resolved to a concrete rgb() at render time
@@ -87,6 +76,8 @@ const parseFreeInt = (raw: string): number | null => {
 
 const ForecastCard: React.FC<Props> = ({ year, currency, monthly }) => {
     const { t } = useTranslation(['budget', 'common']);
+    // WCAG 2.3.3: no chart animation when the OS asks for reduced motion.
+    const reducedMotion = usePrefersReducedMotion();
     const [months, setMonths] = useState(6);
     const [monthsText, setMonthsText] = useState('6');
     const [variableMonths, setVariableMonths] = useState(6);
@@ -278,8 +269,37 @@ const ForecastCard: React.FC<Props> = ({ year, currency, monthly }) => {
             ) : (
                 <>
                     <ChartErrorBoundary>
+                    {/* role="img" + aria-label: the SVG is announced as one
+                        image; the sr-only table below carries every value. */}
+                    <div
+                        role="img"
+                        aria-label={t('budget:annual.forecast.chartAriaLabel', {
+                            asOfMonth: asOfMonthLabel,
+                            months: rows.length,
+                        })}
+                    >
                     <ResponsiveContainer width="100%" height={280}>
                         <ComposedChart data={rows}>
+                            {/* Projected series keep the full-opacity compliant
+                                fill of their realized counterpart PLUS a white
+                                diagonal hatch: projected vs realized is carried
+                                by texture, not by color/opacity alone (WCAG
+                                1.4.1). The old opacity={0.45} composited down
+                                to 1.4–2.6:1 — far under 3:1 (contrastRatio.test.ts). */}
+                            <defs>
+                                <pattern id="forecast-hatch-income" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                                    <rect width="6" height="6" fill={CHART_INCOME} />
+                                    <line x1="0" y1="0" x2="0" y2="6" stroke="#ffffff" strokeWidth="2" />
+                                </pattern>
+                                <pattern id="forecast-hatch-recurring" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                                    <rect width="6" height="6" fill={CHART_RECURRING} />
+                                    <line x1="0" y1="0" x2="0" y2="6" stroke="#ffffff" strokeWidth="2" />
+                                </pattern>
+                                <pattern id="forecast-hatch-variable" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                                    <rect width="6" height="6" fill={CHART_ONE_OFF} />
+                                    <line x1="0" y1="0" x2="0" y2="6" stroke="#ffffff" strokeWidth="2" />
+                                </pattern>
+                            </defs>
                             <CartesianGrid strokeDasharray="3 3" stroke={borderStroke} />
                             {/* Sliding window up to horizon+1 labels: minTickGap hides the
                                 ones that would overlap at 390 px, keep first/last visible. */}
@@ -290,15 +310,15 @@ const ForecastCard: React.FC<Props> = ({ year, currency, monthly }) => {
                                 formatter={(v: number, name: string) => [cur(toNumber(v)), name]}
                             />
                             {/* Condensed legend: small icons + 11 px labels, wraps on 2 lines max */}
-                            <Legend iconSize={10} wrapperStyle={{ fontSize: 11, paddingTop: 6 }} />
+                            <Legend iconSize={10} wrapperStyle={{ fontSize: 11, paddingTop: 6 }} formatter={renderLegendText} />
                             {/* Realized anchor (same colors/categories as the annual chart) */}
-                            <Bar yAxisId="left" dataKey="income" name={t('budget:annual.chartIncome')} fill="#10b981" radius={[4, 4, 0, 0]} />
-                            <Bar yAxisId="left" dataKey="recurring" name={t('budget:annual.chartRecurring')} stackId="exp" fill="#ef4444" />
-                            <Bar yAxisId="left" dataKey="oneOff" name={t('budget:annual.chartOneOff')} stackId="exp" fill="#f59e0b" radius={[4, 4, 0, 0]} />
-                            {/* Projected: same categories, lighter */}
-                            <Bar yAxisId="left" dataKey="pIncome" name={t('budget:annual.forecast.chartProjectedIncome')} fill="#10b981" opacity={0.45} radius={[4, 4, 0, 0]} />
-                            <Bar yAxisId="left" dataKey="pRecurring" name={t('budget:annual.forecast.chartProjectedRecurring')} stackId="pexp" fill="#ef4444" opacity={0.45} />
-                            <Bar yAxisId="left" dataKey="pVariable" name={t('budget:annual.forecast.chartProjectedVariable')} stackId="pexp" fill="#f59e0b" opacity={0.45} radius={[4, 4, 0, 0]} />
+                            <Bar yAxisId="left" dataKey="income" name={t('budget:annual.chartIncome')} fill={CHART_INCOME} radius={[4, 4, 0, 0]} isAnimationActive={!reducedMotion} />
+                            <Bar yAxisId="left" dataKey="recurring" name={t('budget:annual.chartRecurring')} stackId="exp" fill={CHART_RECURRING} isAnimationActive={!reducedMotion} />
+                            <Bar yAxisId="left" dataKey="oneOff" name={t('budget:annual.chartOneOff')} stackId="exp" fill={CHART_ONE_OFF} radius={[4, 4, 0, 0]} isAnimationActive={!reducedMotion} />
+                            {/* Projected: same compliant colors + hatch texture (see defs) */}
+                            <Bar yAxisId="left" dataKey="pIncome" name={t('budget:annual.forecast.chartProjectedIncome')} fill="url(#forecast-hatch-income)" radius={[4, 4, 0, 0]} isAnimationActive={!reducedMotion} />
+                            <Bar yAxisId="left" dataKey="pRecurring" name={t('budget:annual.forecast.chartProjectedRecurring')} stackId="pexp" fill="url(#forecast-hatch-recurring)" isAnimationActive={!reducedMotion} />
+                            <Bar yAxisId="left" dataKey="pVariable" name={t('budget:annual.forecast.chartProjectedVariable')} stackId="pexp" fill="url(#forecast-hatch-variable)" radius={[4, 4, 0, 0]} isAnimationActive={!reducedMotion} />
                             {/* Cumulative balance, dashed, right axis */}
                             <Line
                                 yAxisId="right"
@@ -310,27 +330,63 @@ const ForecastCard: React.FC<Props> = ({ year, currency, monthly }) => {
                                 strokeDasharray="6 4"
                                 dot={false}
                                 connectNulls
+                                isAnimationActive={!reducedMotion}
                             />
                         </ComposedChart>
                     </ResponsiveContainer>
+                    </div>
                     </ChartErrorBoundary>
+
+                    {/* Screen-reader alternative: every plotted value as a table. */}
+                    <table className="sr-only">
+                        <caption>{t('budget:annual.forecast.title')}</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">{t('budget:charts.monthColumn')}</th>
+                                <th scope="col">{t('budget:annual.chartIncome')}</th>
+                                <th scope="col">{t('budget:annual.chartRecurring')}</th>
+                                <th scope="col">{t('budget:annual.chartOneOff')}</th>
+                                <th scope="col">{t('budget:annual.forecast.chartProjectedIncome')}</th>
+                                <th scope="col">{t('budget:annual.forecast.chartProjectedRecurring')}</th>
+                                <th scope="col">{t('budget:annual.forecast.chartProjectedVariable')}</th>
+                                <th scope="col">{t('budget:annual.forecast.chartCumulative')}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {rows.map((row) => (
+                                <tr key={row.month}>
+                                    <th scope="row">{row.month}</th>
+                                    <td>{cur(row.income)}</td>
+                                    <td>{cur(row.recurring)}</td>
+                                    <td>{cur(row.oneOff)}</td>
+                                    <td>{cur(row.pIncome)}</td>
+                                    <td>{cur(row.pRecurring)}</td>
+                                    <td>{cur(row.pVariable)}</td>
+                                    <td>{row.cumulative === null ? '—' : cur(row.cumulative)}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
 
                     {/* Summary over the full horizon */}
                     {summary && (
                         <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
                             <div className="rounded-card border border-border bg-surface-1 p-3">
                                 <p className="text-xs text-muted-foreground">{t('budget:annual.forecast.summaryProjected')}</p>
-                                <p className={`mt-0.5 text-base font-bold ${summary.projected >= 0 ? 'text-success' : 'text-danger'}`}>
+                                {/* text-base bold = normal text (4.5:1): the success token
+                                    is 3.94:1 on card, so light theme uses a darker local
+                                    green (contrastRatio.test.ts); dark keeps the token. */}
+                                <p className={`mt-0.5 text-base font-bold ${summary.projected >= 0 ? 'text-[#3d7049] dark:text-success' : 'text-danger-ink'}`}>
                                     {cur(summary.projected)}
                                 </p>
                             </div>
                             <div className="rounded-card border border-border bg-surface-1 p-3">
                                 <p className="text-xs text-muted-foreground">{t('budget:annual.forecast.summaryCommitted')}</p>
-                                <p className="mt-0.5 text-base font-bold text-danger">-{cur(summary.committed)}</p>
+                                <p className="mt-0.5 text-base font-bold text-danger-ink">-{cur(summary.committed)}</p>
                             </div>
                             <div className="rounded-card border border-border bg-surface-1 p-3">
                                 <p className="text-xs text-muted-foreground">{t('budget:annual.forecast.summaryDelta')}</p>
-                                <p className={`mt-0.5 flex items-center gap-1 text-base font-bold ${summary.delta >= 0 ? 'text-success' : 'text-danger'}`}>
+                                <p className={`mt-0.5 flex items-center gap-1 text-base font-bold ${summary.delta >= 0 ? 'text-[#3d7049] dark:text-success' : 'text-danger-ink'}`}>
                                     {summary.delta >= 0
                                         ? <TrendingUp className="h-4 w-4" />
                                         : <TrendingDown className="h-4 w-4" />}

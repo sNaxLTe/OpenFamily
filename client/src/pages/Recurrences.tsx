@@ -305,7 +305,7 @@ const Recurrences: React.FC = () => {
                             'flex items-center justify-center rounded-[5px] border-2',
                             view === 'month' ? 'h-3.5 w-3.5' : 'h-6 w-6',
                             completed
-                                ? 'border-primary bg-primary text-primary-foreground'
+                                ? 'border-primary bg-primary-action text-primary-foreground'
                                 : 'border-muted-foreground/60 bg-card',
                             cell.future && !completed && 'border-dashed',
                         )}
@@ -372,7 +372,7 @@ const Recurrences: React.FC = () => {
             </div>
 
             {error && (
-                <div role="alert" className="flex flex-col gap-3 rounded-card border border-destructive/30 bg-destructive/10 px-4 py-3 text-caption text-destructive sm:flex-row sm:items-center sm:justify-between">
+                <div role="alert" className="flex flex-col gap-3 rounded-card border border-destructive/30 bg-destructive/10 px-4 py-3 text-caption text-destructive-ink sm:flex-row sm:items-center sm:justify-between">
                     <span>{error}</span>
                     <Button variant="secondary" className="min-h-11" onClick={() => void load()}>
                         {t('recurrences:retry')}
@@ -460,10 +460,10 @@ const Recurrences: React.FC = () => {
                                                 isToday ? 'bg-primary-soft/60' : 'bg-card',
                                             )}
                                         >
-                                            <time dateTime={date} className={cn('block whitespace-nowrap text-caption tabular-nums', isToday ? 'font-semibold text-primary' : 'text-foreground')}>
+                                            <time dateTime={date} className={cn('block whitespace-nowrap text-caption tabular-nums', isToday ? 'font-semibold text-primary-ink' : 'text-foreground')}>
                                                 {formatDay(date)}
                                             </time>
-                                            {isToday && <span className="mt-0.5 block text-micro font-semibold text-primary">{t('common:actions.today')}</span>}
+                                            {isToday && <span className="mt-0.5 block text-micro font-semibold text-primary-ink">{t('common:actions.today')}</span>}
                                         </th>
                                         {recurringTasks.map((task) => renderCell(task, date))}
                                     </tr>

@@ -166,7 +166,7 @@ const ApiTokensCard: React.FC = () => {
                                                 type="button"
                                                 variant="ghost"
                                                 size="sm"
-                                                className="shrink-0 text-danger"
+                                                className="shrink-0 text-danger-ink"
                                                 onClick={() => void revoke(token)}
                                             >
                                                 <Trash2 className="mr-2 h-4 w-4" />
@@ -190,6 +190,7 @@ const ApiTokensCard: React.FC = () => {
                             </div>
                             <Select
                                 className="w-44"
+                                aria-label={t('apiTokens.scopeLabel')}
                                 value={scope}
                                 onValueChange={(value) => setScope(value === 'write' ? 'write' : 'read')}
                                 options={scopeOptions}
@@ -198,7 +199,7 @@ const ApiTokensCard: React.FC = () => {
                                 {t('apiTokens.create')}
                             </Button>
                         </form>
-                        {error && <p className="mt-2 text-micro text-danger">{error}</p>}
+                        {error && <p className="mt-2 text-micro text-danger-ink">{error}</p>}
 
                         <p className="mt-4 text-micro text-muted-foreground">{t('apiTokens.warning')}</p>
                         <p className="mt-1 text-micro text-muted-foreground">

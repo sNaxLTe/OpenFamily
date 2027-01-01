@@ -93,14 +93,14 @@ export const ReminderPicker: React.FC<ReminderPickerProps> = ({ value, onChange,
             {value.length > 0 ? (
                 <ul className="mb-2 flex flex-wrap gap-1.5">
                     {value.map((minutes) => (
-                        <li key={minutes} className="inline-flex items-center gap-1 rounded-pill bg-primary-soft py-0.5 pl-3 pr-1 text-caption text-primary">
+                        <li key={minutes} className="inline-flex items-center gap-1 rounded-pill bg-primary-soft py-0.5 pl-3 pr-2 text-caption text-primary-ink">
                             {label(minutes)}
                             <button
                                 type="button"
                                 onClick={() => onChange(value.filter((m) => m !== minutes))}
                                 aria-label={t('calendar:reminders.remove', { reminder: label(minutes) })}
                                 title={t('calendar:reminders.remove', { reminder: label(minutes) })}
-                                className="flex -m-2 h-7 w-7 p-2 items-center justify-center rounded-full hover:bg-primary/10"
+                                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-full hover:bg-primary/10"
                             >
                                 <X className="h-3.5 w-3.5" />
                             </button>
@@ -139,14 +139,14 @@ export const ReminderPicker: React.FC<ReminderPickerProps> = ({ value, onChange,
                         <span className="text-caption text-muted-foreground">{t('calendar:reminders.beforeSuffix')}</span>
                     </div>
                     <div className="flex gap-2">
-                        <button type="button" onClick={addCustom} className="rounded-input bg-primary -m-2 px-3 p-2 py-1.5 text-caption font-medium text-white hover:opacity-90">
+                        <button type="button" onClick={addCustom} className="rounded-input bg-primary-action inline-flex min-h-11 items-center justify-center px-3 text-caption font-medium text-primary-foreground hover:bg-primary-hover">
                             {t('calendar:reminders.addThis')}
                         </button>
-                        <button type="button" onClick={() => { setCustomOpen(false); setCustomError(''); }} className="rounded-input -m-2 px-3 p-2 py-1.5 text-caption text-muted-foreground hover:bg-surface-2">
+                        <button type="button" onClick={() => { setCustomOpen(false); setCustomError(''); }} className="rounded-input inline-flex min-h-11 items-center justify-center px-3 text-caption text-muted-foreground hover:bg-surface-2">
                             {t('common:actions.cancel')}
                         </button>
                     </div>
-                    {customError && <p className="text-micro text-danger">{customError}</p>}
+                    {customError && <p className="text-micro text-danger-ink">{customError}</p>}
                 </div>
             ) : (
                 <Select

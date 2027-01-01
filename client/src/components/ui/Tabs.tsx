@@ -30,7 +30,7 @@ export const Tabs: React.FC<TabsProps> = ({ tabs, defaultValue, className }) => 
                         className={cn(
                             'inline-flex flex-1 items-center justify-center whitespace-nowrap rounded-pill px-3 py-2 text-caption font-medium text-muted-foreground sm:px-4',
                             'transition-colors duration-fast ease-soft',
-                            'data-[state=active]:bg-card data-[state=active]:text-primary data-[state=active]:shadow-surface'
+                            'data-[state=active]:bg-card data-[state=active]:text-primary-ink data-[state=active]:shadow-surface'
                         )}
                     >
                         {tab.label}

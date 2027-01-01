@@ -37,7 +37,10 @@ const TINTS: Record<string, string> = {
 };
 const DEFAULT_TINT = 'bg-primary-soft text-primary';
 
-// The same switch as the kiosk settings: a pill that slides.
+// The same switch as the kiosk settings: a pill that slides. The button box
+// is a real 44x48 px target (WCAG 2.5.8); the negative margins keep the exact
+// row geometry of the old 28 px pill (12 px margin box) and the pill itself is
+// drawn by the inner span, so the look does not change.
 const Switch: React.FC<{ checked: boolean; onChange?: () => void; label: string; disabled?: boolean; hint?: string }> = ({
     checked, onChange, label, disabled, hint,
 }) => (
@@ -50,15 +53,22 @@ const Switch: React.FC<{ checked: boolean; onChange?: () => void; label: string;
         disabled={disabled}
         onClick={onChange}
         className={cn(
-            'relative -m-2 h-7 w-12 shrink-0 rounded-full p-2 transition-colors',
-            checked ? 'bg-primary' : 'border border-border bg-surface-2',
+            'relative -mx-2 -my-4 flex h-11 w-12 shrink-0 items-center justify-center',
             disabled && 'cursor-not-allowed opacity-50'
         )}
     >
-        <span className={cn(
-            'absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all',
-            checked ? 'left-6' : 'left-1'
-        )} />
+        <span
+            aria-hidden="true"
+            className={cn(
+                'relative block h-7 w-12 rounded-full transition-colors',
+                checked ? 'bg-primary-action' : 'border border-border bg-surface-2'
+            )}
+        >
+            <span className={cn(
+                'absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all',
+                checked ? 'left-6' : 'left-1'
+            )} />
+        </span>
     </button>
 );
 
@@ -108,7 +118,10 @@ const BottomBarCard: React.FC = () => {
                         <PanelBottom className="h-5 w-5" />
                     </div>
                     <div className="min-w-0 flex-1">
-                        <h3 className="text-caption font-semibold text-foreground">{t('bottomBar.title')}</h3>
+                        {/* h2, not h3: the page's only heading below the layout's
+                            h1 — a h3 here skipped a level (axe heading-order).
+                            Same classes, so no visual change. */}
+                        <h2 className="text-caption font-semibold text-foreground">{t('bottomBar.title')}</h2>
                         <p className="mt-1 text-micro text-muted-foreground">{t('bottomBar.subtitle')}</p>
 
                         <ul className="mt-4 divide-y divide-border">
@@ -117,8 +130,11 @@ const BottomBarCard: React.FC = () => {
                                 const on = selected.has(item.href);
                                 const disabled = on ? !canRemove : !canAdd;
                                 const hint = on ? (canRemove ? undefined : t('bottomBar.cannotRemove')) : (canAdd ? undefined : t('bottomBar.cannotAdd'));
+                                // min-h-11: rows are at least as tall as the 44px switch
+                                // target, so adjacent switch hit boxes can no longer
+                                // overlap (~3px before).
                                 return (
-                                    <li key={item.href} className="flex items-center gap-3 py-2.5">
+                                    <li key={item.href} className="flex min-h-11 items-center gap-3 py-2.5">
                                         <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
                                         <span className="min-w-0 flex-1 truncate text-caption text-foreground">
                                             {t(item.labelKey)}
@@ -133,7 +149,7 @@ const BottomBarCard: React.FC = () => {
                                     </li>
                                 );
                             })}
-                            <li className="flex items-center gap-3 py-2.5">
+                            <li className="flex min-h-11 items-center gap-3 py-2.5">
                                 <MORE_TAB.icon className="h-4 w-4 shrink-0 text-muted-foreground" />
                                 <span className="min-w-0 flex-1 truncate text-caption text-foreground">
                                     {t(MORE_TAB.labelKey)}
@@ -173,7 +189,7 @@ const More: React.FC = () => {
                 {user?.avatar_url ? (
                     <img src={user.avatar_url} alt="" className="h-12 w-12 shrink-0 rounded-full object-cover" />
                 ) : (
-                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary-soft text-body font-semibold text-primary">
+                    <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-primary-soft text-body font-semibold text-primary-ink">
                         {user?.name?.charAt(0) || 'U'}
                     </div>
                 )}
@@ -213,7 +229,7 @@ const More: React.FC = () => {
                     {actualTheme === 'dark' ? <Sun className="mr-2 h-4 w-4" /> : <Moon className="mr-2 h-4 w-4" />}
                     {actualTheme === 'dark' ? t('more.lightTheme') : t('more.darkTheme')}
                 </Button>
-                <Button variant="ghost" onClick={logout} className="text-destructive hover:bg-destructive/10 hover:text-destructive">
+                <Button variant="ghost" onClick={logout} className="text-destructive-ink hover:bg-destructive/10 hover:text-destructive-ink">
                     <LogOut className="mr-2 h-4 w-4" />
                     {t('user.logout')}
                 </Button>

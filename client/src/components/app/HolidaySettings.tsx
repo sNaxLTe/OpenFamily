@@ -198,8 +198,8 @@ const HolidaySettings: React.FC<HolidaySettingsProps> = ({
             className="sm:max-w-2xl"
         >
             <div className="space-y-5">
-                {notice && <p role="status" className="rounded-input bg-success/10 px-3 py-2 text-caption text-success">{notice}</p>}
-                {error && <p role="alert" className="rounded-input bg-danger/10 px-3 py-2 text-caption text-danger">{error}</p>}
+                {notice && <p role="status" className="rounded-input bg-success/10 px-3 py-2 text-caption text-success-ink">{notice}</p>}
+                {error && <p role="alert" className="rounded-input bg-danger/10 px-3 py-2 text-caption text-danger-ink">{error}</p>}
 
                 <section className="space-y-2">
                     <label htmlFor="holiday-zone" className="block text-label font-medium text-foreground">

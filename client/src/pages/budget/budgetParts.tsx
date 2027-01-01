@@ -1,8 +1,7 @@
-import React, { useEffect, useRef } from 'react';
-import { Calendar, Check, Edit2, Trash2, X } from 'lucide-react';
+import React, { useId } from 'react';
+import { Calendar, Check, Edit2, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useCategories } from '../../hooks/useCategories';
-import { useHistoryAwareOverlay } from '../../lib/useHistoryAwareOverlay';
 import { formatCurrency } from '../../lib/utils';
 import { intlLocale } from '../../i18n/format';
 
@@ -40,69 +39,13 @@ export interface RecurringTransaction {
 
 // Form building blocks shared by the Budget page and its annual view, so both
 // render exactly the same sheets, fields and category pickers.
-
-export const Sheet: React.FC<{
-    open: boolean; onClose: () => void; title: string; children: React.ReactNode;
-    /** Default true: outside tap + back/swipe-back close the sheet. false on editing sheets (unsaved input): outside tap ignored, back consumed silently; X and Escape still close. */
-    dismissible?: boolean;
-    /** When set, focus lands on this element instead of the title at opening (e.g. the amount field of the quick-entry sheet). */
-    focusRef?: React.RefObject<HTMLElement | null>;
-}> = ({
-    open, onClose, title, children, dismissible = true, focusRef
-}) => {
-    const { t } = useTranslation('common');
-    const titleRef = useRef<HTMLHeadingElement>(null);
-
-    // History-aware: browser back / iOS swipe-back closes the sheet instead
-    // of leaving the app (standalone PWA). Covers every sheet of the Budget
-    // module, since they all render through this component. dismissible=false
-    // consumes the back silently instead (editing sheets).
-    useHistoryAwareOverlay(open, onClose, { closeOnPop: dismissible });
-
-    // Accessibility: Escape closes the sheet, and focus lands on the title
-    // when it opens (screen readers announce the dialog through its label).
-    // onClose changes identity on every parent render: keep it in a ref and
-    // depend only on `open`, so focus() runs ONCE at opening — otherwise it
-    // would re-fire on every keystroke and steal the input's focus.
-    const onCloseRef = useRef(onClose);
-    useEffect(() => { onCloseRef.current = onClose; });
-    useEffect(() => {
-        if (!open) return;
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') onCloseRef.current();
-        };
-        window.addEventListener('keydown', onKey);
-        if (focusRef?.current) focusRef.current.focus();
-        else titleRef.current?.focus();
-        return () => window.removeEventListener('keydown', onKey);
-    }, [open]);
-
-    if (!open) return null;
-    return (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end" onClick={dismissible ? onClose : undefined}>
-            <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
-            <div
-                role="dialog"
-                aria-modal="true"
-                aria-label={title}
-                className="relative bg-background rounded-t-2xl shadow-2xl max-h-[90vh] overflow-y-auto"
-                onClick={(e) => e.stopPropagation()}
-            >
-                <div className="flex items-center justify-between p-4 border-b border-border">
-                    <h2 ref={titleRef} tabIndex={-1} className="text-lg font-semibold outline-none">{title}</h2>
-                    <button
-                        onClick={onClose}
-                        aria-label={t('common:actions.close')}
-                        className="p-3 rounded-full hover:bg-surface-2 transition-colors"
-                    >
-                        <X className="w-5 h-5" />
-                    </button>
-                </div>
-                <div className="p-4">{children}</div>
-            </div>
-        </div>
-    );
-};
+//
+// The bottom sheet is the common Radix-based component (focus trap, scroll
+// lock, focus restoration, history-aware back, overlay presence for the Layout
+// shell). Re-exported here so the Budget module keeps its single import point;
+// the props are unchanged: open / onClose / title / children / dismissible /
+// focusRef.
+export { Sheet } from '../../components/ui/Sheet';
 
 export const Field: React.FC<{
     label: string;
@@ -117,28 +60,36 @@ export const Field: React.FC<{
     /** Forwarded to the <input> (e.g. focus the amount at sheet opening). */
     inputRef?: React.Ref<HTMLInputElement>;
     inputMode?: 'decimal' | 'numeric' | 'text';
-}> = ({ label, type = 'text', value, onChange, placeholder, required, min, max, step, inputRef, inputMode }) => (
-    <div>
-        <label className="block text-sm font-medium text-foreground mb-1">{label}</label>
-        <input
-            ref={inputRef}
-            type={type}
-            inputMode={inputMode}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={placeholder}
-            required={required}
-            min={min}
-            max={max}
-            step={step}
-            className="w-full px-3 py-2.5 rounded-xl border border-border bg-surface-1 text-foreground text-base
-                       focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition"
-        />
-    </div>
-);
+}> = ({ label, type = 'text', value, onChange, placeholder, required, min, max, step, inputRef, inputMode }) => {
+    // useId associates the label with the input (htmlFor/id) without changing
+    // the component's API — no id prop to thread through every caller.
+    const inputId = useId();
+    return (
+        <div>
+            <label htmlFor={inputId} className="block text-sm font-medium text-foreground mb-1">{label}</label>
+            <input
+                id={inputId}
+                ref={inputRef}
+                type={type}
+                inputMode={inputMode}
+                value={value}
+                onChange={(e) => onChange(e.target.value)}
+                placeholder={placeholder}
+                required={required}
+                min={min}
+                max={max}
+                step={step}
+                className="w-full px-3 py-2.5 rounded-xl border border-border bg-surface-1 text-foreground text-base
+                           focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition"
+            />
+        </div>
+    );
+};
 
 export const CategorySelect: React.FC<{ value: string; onChange: (v: string) => void }> = ({ value, onChange }) => {
     const { t } = useTranslation('budget');
+    // Same association as Field: label htmlFor + select id, API unchanged.
+    const selectId = useId();
     // Family-customizable list (Settings → Categories). If the current value is no
     // longer in the list (legacy row, renamed category), keep it selectable so the
     // form doesn't silently change the entry's category.
@@ -148,8 +99,9 @@ export const CategorySelect: React.FC<{ value: string; onChange: (v: string) => 
         : [value, ...familyCategories.budget];
     return (
         <div>
-            <label className="block text-sm font-medium text-foreground mb-1">{t('budget:fields.category')}</label>
+            <label htmlFor={selectId} className="block text-sm font-medium text-foreground mb-1">{t('budget:fields.category')}</label>
             <select
+                id={selectId}
                 value={value}
                 onChange={(e) => onChange(e.target.value)}
                 className="w-full px-3 py-2.5 rounded-xl border border-border bg-surface-1 text-foreground text-base
@@ -186,21 +138,35 @@ export const RecurringCard: React.FC<{
 }> = ({ r, currency, canEdit, categoryLabel, categoryColor, onTogglePoint, onEdit, onDelete, nextOccurrence, ended, endDate }) => {
     const { t } = useTranslation('budget');
     return (
+        /* Pointed/ended rows keep their distinction WITHOUT row opacity:
+           opacity-60/50 composited every text inside below WCAG AA
+           (measured 2.44:1). The state is carried by the line-through +
+           muted label/amount, the filled checkbox and the missing
+           border/shadow — never by colour alone. */
         <div
             className={`flex items-start gap-3 rounded-card p-4 transition-all
-                ${r.is_pointed ? 'bg-surface-1 opacity-60' : 'bg-surface-1 border border-border shadow-sm'}
-                ${ended ? 'opacity-50 saturate-50' : ''}`}
+                ${r.is_pointed ? 'bg-surface-1' : 'bg-surface-1 border border-border shadow-sm'}
+                ${ended ? 'saturate-50' : ''}`}
         >
             <button
+                type="button"
                 onClick={() => onTogglePoint(r)}
                 disabled={!canEdit || !r.occurrence_date}
-                className={`mt-0.5 flex-shrink-0 -m-2 w-7 h-7 p-2 rounded-full border-2 flex items-center justify-center
-                    transition-all active:scale-90 disabled:opacity-50
-                    ${r.is_pointed ? 'bg-success/100 border-success' : 'border-border hover:border-success/50'}`}
+                // Real 44x44 px hit box: the drawn circle moved to the inner
+                // span and the negative margins (-m-4, top -6px) keep the
+                // circle and the whole card layout at their exact previous
+                // position (the old w-7 h-7 -m-2 button only LOOKED like it
+                // had a large target — negative margins are not clickable).
+                className="group -m-4 -mt-1.5 flex min-h-11 min-w-11 flex-shrink-0 items-center justify-center rounded-full transition-all active:scale-90 disabled:opacity-50"
                 title={r.is_pointed ? t('budget:recurring.markOff') : t('budget:recurring.markOn')}
                 aria-label={r.is_pointed ? t('budget:recurring.markOff') : t('budget:recurring.markOn')}
             >
-                {r.is_pointed && <Check className="w-4 h-4 text-white" strokeWidth={3} />}
+                <span
+                    className={`flex h-7 w-7 items-center justify-center rounded-full border-2 transition-all
+                        ${r.is_pointed ? 'bg-success/100 border-success' : 'border-border group-hover:border-success/50'}`}
+                >
+                    {r.is_pointed && <Check className="w-4 h-4 text-white" strokeWidth={3} />}
+                </span>
             </button>
 
             {/* Two lines at every width: what and how much, then
@@ -216,8 +182,8 @@ export const RecurringCard: React.FC<{
                         r.is_pointed || ended
                             ? 'text-muted-foreground'
                             : r.is_expense
-                                ? 'text-danger'
-                                : 'text-success'
+                                ? 'text-danger-ink'
+                                : 'text-success-ink'
                     }`}>
                         {r.is_expense ? '-' : '+'}{formatCurrency(r.amount, currency)}
                     </span>
@@ -287,7 +253,7 @@ export const RecurringCard: React.FC<{
                                 aria-label={t('common:actions.delete')}
                                 className="flex min-h-11 min-w-11 items-center justify-center rounded-lg hover:bg-danger/10 transition-colors"
                             >
-                                <Trash2 className="w-3.5 h-3.5 text-danger/60" />
+                                <Trash2 className="w-3.5 h-3.5 text-danger" />
                             </button>
                         </div>
                     )}

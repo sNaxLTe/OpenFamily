@@ -30,63 +30,17 @@ import { useTranslation } from 'react-i18next';
 import { dateLocale } from '../i18n/format';
 import { deleteWithUndo } from '../lib/undoDelete';
 import { reportCategoryLabel } from '../lib/budgetReportCategories';
+import { usePrefersReducedMotion } from '../lib/usePrefersReducedMotion';
+import { nextTabIndex } from '../lib/tabListNavigation';
+import type {
+    BudgetEntryWire as BudgetEntry,
+    BudgetLimitWire as BudgetLimit,
+    BudgetStatisticsWire as BudgetStatistics,
+    ForecastMonthMode as Forecast,
+    MonthlyStat,
+} from '@openfamily/shared';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-
-interface BudgetEntry {
-    id: string;
-    category: string;
-    amount: number;
-    description?: string;
-    date: string;
-    is_expense: boolean;
-    assigned_to?: string | null;
-    linked_calendar_event_id?: string | null;
-    // Feature 13: optional link to a Paperless document (URL derived server-side).
-    paperless_document_id?: number | null;
-    paperless_url?: string | null;
-}
-
-interface Forecast {
-    openingBalance: number;
-    oneTimeIncome: number;
-    oneTimeExpenses: number;
-    dueRecurringIncome: number;
-    dueRecurringExpenses: number;
-    upcomingRecurringIncome: number;
-    upcomingRecurringExpenses: number;
-    currentBalance: number;
-    forecastBalance: number;
-}
-
-interface CategoryStat {
-    category: string;
-    category_total: number;
-}
-
-interface BudgetStatistics {
-    totalExpenses: number;
-    totalIncome: number;
-    balance: number;
-    byCategory: CategoryStat[];
-}
-
-interface MonthlyStat {
-    month: number;
-    totalExpenses: number;
-    totalIncome: number;
-    recurringExpenses?: number;
-    recurringIncome?: number;
-    balance: number;
-}
-
-interface BudgetLimit {
-    id: string;
-    category: string;
-    monthly_limit: number;
-    month: number;
-    year: number;
-}
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -105,6 +59,28 @@ const safeSetItem = (key: string, value: string): void => {
     try { localStorage.setItem(key, value); } catch { /* non-fatal */ }
 };
 
+// Chart series colors corrected for WCAG 1.4.11 (>= 3:1 against the card
+// background in BOTH themes — verified in lib/contrastRatio.test.ts):
+// #10b981 (2.43:1 light) -> #059669 ; #ef4444 already passed (3.61/4.71).
+const CHART_INCOME = '#059669';
+const CHART_EXPENSES = '#ef4444';
+
+// Recharts colors legend text with the series color by default (unreadable:
+// 2.43:1 for the old green). Keep the swatch semantic, use foreground text.
+const renderLegendText = (value: unknown) => <span className="text-foreground">{String(value)}</span>;
+
+// Read-only banner (child account). The id lets disabled controls point at the
+// explanation via aria-describedby. Text/icon use a darker local amber in the
+// light theme: the warning token is 2.30:1 on its own /10 tint (contrastRatio.test.ts).
+const ReadOnlyBanner: React.FC<{ id: string; text: string }> = ({ id, text }) => (
+    <div className="rounded-card bg-warning/10 border border-warning/30 p-3 flex items-center gap-2">
+        <Lock className="w-4 h-4 flex-shrink-0 text-[#7a5c14] dark:text-warning" aria-hidden="true" />
+        <p id={id} className="text-sm text-[#7a5c14] dark:text-warning">
+            {text}
+        </p>
+    </div>
+);
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 const Budget: React.FC = () => {
@@ -114,6 +90,8 @@ const Budget: React.FC = () => {
         v, categoryLabel, t('budget:annual.uncategorized'),
     );
     const { showToast } = useToast();
+    // WCAG 2.3.3: no chart animation when the OS asks for reduced motion.
+    const reducedMotion = usePrefersReducedMotion();
     const { user } = useAuth();
     const navigate = useNavigate();
     const currency = user?.currency || 'EUR';
@@ -132,6 +110,25 @@ const Budget: React.FC = () => {
     const switchMode = (next: BudgetMode) => {
         setMode(next);
         safeSetItem('openfamily.budgetMode', next);
+    };
+
+    // APG Tabs pattern for the mode tablist (the app's components/ui/Tabs.tsx
+    // cannot be reused here: its fixed pill classes and uncontrolled value
+    // would change the pills and the localStorage wiring). Roving tabindex:
+    // only the selected tab is tabbable. ArrowLeft/ArrowRight (wrap-around) and
+    // Home/End select AND focus the target tab — automatic activation, the same
+    // default as Radix Tabs; click activation is unchanged (onClick below).
+    // Enter/Space keep working natively on the focused button. The persistence
+    // (openfamily.budgetMode) goes through switchMode, untouched.
+    const MODE_TABS: BudgetMode[] = ['budget', 'recurring', 'kakeibo', 'explorer'];
+    const tabRefs = useRef<Partial<Record<BudgetMode, HTMLButtonElement | null>>>({});
+    const onTabListKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+        const next = nextTabIndex(MODE_TABS.indexOf(mode), MODE_TABS.length, event.key);
+        if (next === null) return; // not a navigation key: let the event through
+        event.preventDefault();
+        const nextMode = MODE_TABS[next];
+        switchMode(nextMode);
+        tabRefs.current[nextMode]?.focus();
     };
 
     // T3: drill-down prefill handed to the Report Explorer. Set when a month of
@@ -591,6 +588,7 @@ const Budget: React.FC = () => {
                     description: transactionForm.description,
                     date: transactionForm.date,
                     is_expense: transactionForm.is_expense,
+                    assigned_to: editingEntry?.assigned_to ?? null,
                     add_to_calendar: transactionAddToCalendar,
                     // Feature 13: the server derives paperless_url itself.
                     paperless_document_id: transactionForm.paperless_document_id,
@@ -733,8 +731,10 @@ const Budget: React.FC = () => {
     const seriesEnded = (s: RecurringTransaction) =>
         !s.is_active || Boolean(s.recurrence_until && s.recurrence_until < todayStr);
     const activeSeriesCount = series.filter((s) => !seriesEnded(s)).length;
+    // The server computes each value from the same real occurrence expansion
+    // as the annual schedule. Inactive and income series contribute zero;
+    // a series ending during the year keeps its occurrences up to that date.
     const committedTotal = series
-        .filter((s) => !seriesEnded(s))
         .reduce((sum, s) => sum + (s.annual_committed ?? 0), 0);
     const seriesCategories = Array.from(new Set(series.map((s) => s.category))).sort();
     const visibleSeries = series
@@ -760,7 +760,7 @@ const Budget: React.FC = () => {
     if (loadError) {
         return (
             <div className="mx-auto max-w-2xl pb-24 xl:max-w-6xl">
-                <div className="m-4 rounded-xl bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger" role="alert">
+                <div className="m-4 rounded-xl bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-[#b03a44] dark:text-danger" role="alert">
                     {t('budget:errors.load')}
                 </div>
             </div>
@@ -770,6 +770,14 @@ const Budget: React.FC = () => {
     // E2: one hero = balance + forecast merged (pure helper, unit-tested).
     const hero = buildHero(forecast);
 
+    // Monthly evolution chart rows, shared by the SVG bars and their
+    // screen-reader table alternative (same mapping, single source).
+    const monthlyChartRows = monthly.map((m) => ({
+        month: format(new Date(currentYear, m.month - 1), 'MMM', { locale: dateLocale() }),
+        expenses: m.totalExpenses,
+        income: m.totalIncome,
+    }));
+
     return (
         // One column on a phone. On a wide screen the sections are set in two
         // columns and the page takes the room it is given, instead of a narrow
@@ -778,11 +786,15 @@ const Budget: React.FC = () => {
 
             {/* E1 tab bar: Budget / Récurrents / Kakeibo / Explorateur (4 tabs) */}
             <div className="sticky top-0 z-10 border-b border-border bg-background/80 py-2 backdrop-blur-md">
-                <div className="flex flex-wrap gap-1 rounded-input border border-border bg-surface-2 p-1" role="tablist" aria-label={t('budget:tabs.label')}>
+                <div className="flex flex-wrap gap-1 rounded-input border border-border bg-surface-2 p-1" role="tablist" aria-label={t('budget:tabs.label')} onKeyDown={onTabListKeyDown}>
                     <button
                         type="button"
                         role="tab"
+                        id="budget-tab-budget"
+                        aria-controls="budget-panel-budget"
                         aria-selected={mode === 'budget'}
+                        tabIndex={mode === 'budget' ? 0 : -1}
+                        ref={(el) => { tabRefs.current.budget = el; }}
                         onClick={() => switchMode('budget')}
                         className={`flex-1 min-h-11 whitespace-nowrap rounded-input px-3 py-1.5 text-sm font-medium transition ${
                             mode === 'budget' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
@@ -793,7 +805,11 @@ const Budget: React.FC = () => {
                     <button
                         type="button"
                         role="tab"
+                        id="budget-tab-recurring"
+                        aria-controls="budget-panel-recurring"
                         aria-selected={mode === 'recurring'}
+                        tabIndex={mode === 'recurring' ? 0 : -1}
+                        ref={(el) => { tabRefs.current.recurring = el; }}
                         onClick={() => switchMode('recurring')}
                         className={`flex-1 min-h-11 whitespace-nowrap rounded-input px-3 py-1.5 text-sm font-medium transition ${
                             mode === 'recurring' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
@@ -804,7 +820,11 @@ const Budget: React.FC = () => {
                     <button
                         type="button"
                         role="tab"
+                        id="budget-tab-kakeibo"
+                        aria-controls="budget-panel-kakeibo"
                         aria-selected={mode === 'kakeibo'}
+                        tabIndex={mode === 'kakeibo' ? 0 : -1}
+                        ref={(el) => { tabRefs.current.kakeibo = el; }}
                         onClick={() => switchMode('kakeibo')}
                         className={`flex-1 min-h-11 whitespace-nowrap rounded-input px-3 py-1.5 text-sm font-medium transition ${
                             mode === 'kakeibo' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
@@ -815,7 +835,11 @@ const Budget: React.FC = () => {
                     <button
                         type="button"
                         role="tab"
+                        id="budget-tab-explorer"
+                        aria-controls="budget-panel-explorer"
                         aria-selected={mode === 'explorer'}
+                        tabIndex={mode === 'explorer' ? 0 : -1}
+                        ref={(el) => { tabRefs.current.explorer = el; }}
                         onClick={() => switchMode('explorer')}
                         className={`flex-1 min-h-11 whitespace-nowrap rounded-input px-3 py-1.5 text-sm font-medium transition ${
                             mode === 'explorer' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
@@ -838,7 +862,8 @@ const Budget: React.FC = () => {
                     <button
                         type="button"
                         onClick={() => switchView('month')}
-                        className={`flex-1 whitespace-nowrap rounded-input px-3 py-1.5 text-sm font-medium transition ${
+                        aria-pressed={view === 'month'}
+                        className={`flex-1 min-h-11 whitespace-nowrap rounded-input px-3 py-1.5 text-sm font-medium transition ${
                             view === 'month' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                         }`}
                     >
@@ -847,7 +872,8 @@ const Budget: React.FC = () => {
                     <button
                         type="button"
                         onClick={() => switchView('year')}
-                        className={`flex-1 whitespace-nowrap rounded-input px-3 py-1.5 text-sm font-medium transition ${
+                        aria-pressed={view === 'year'}
+                        className={`flex-1 min-h-11 whitespace-nowrap rounded-input px-3 py-1.5 text-sm font-medium transition ${
                             view === 'year' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                         }`}
                     >
@@ -859,9 +885,10 @@ const Budget: React.FC = () => {
                 <button
                     onClick={() => (view === 'month' ? navigateMonth(-1) : navigateYear(-1))}
                     aria-label={t('budget:prevMonth')}
-                    className="-m-2 p-2 rounded-full hover:bg-surface-2 active:scale-95 transition-all"
+                    // min-h-11/min-w-11: real 44 px target; -m-2 keeps the row density.
+                    className="-m-2 flex min-h-11 min-w-11 items-center justify-center rounded-full hover:bg-surface-2 active:scale-95 transition-all"
                 >
-                    <ChevronLeft className="w-5 h-5" />
+                    <ChevronLeft className="w-5 h-5" aria-hidden="true" />
                 </button>
                 <span className="text-lg font-semibold capitalize tabular-nums">
                     {view === 'month'
@@ -871,14 +898,22 @@ const Budget: React.FC = () => {
                 <button
                     onClick={() => (view === 'month' ? navigateMonth(1) : navigateYear(1))}
                     aria-label={t('budget:nextMonth')}
-                    className="-m-2 p-2 rounded-full hover:bg-surface-2 active:scale-95 transition-all"
+                    className="-m-2 flex min-h-11 min-w-11 items-center justify-center rounded-full hover:bg-surface-2 active:scale-95 transition-all"
                 >
-                    <ChevronRight className="w-5 h-5" />
+                    <ChevronRight className="w-5 h-5" aria-hidden="true" />
                 </button>
             </div>
             </>
             )}
 
+            {/* APG tabpanels: one per mode tab, wired by aria-controls /
+                aria-labelledby. Panels stay mounted and use the hidden
+                attribute; every inner condition below is kept byte-identical,
+                so mount/unmount behaviour (report fetch, series loading,
+                display:none month container) is exactly as before. Shared
+                controls that serve two tabs (the Mois/Année toggle + month
+                navigation, and the add button) stay outside the panels. */}
+            <div role="tabpanel" id="budget-panel-explorer" aria-labelledby="budget-tab-explorer" hidden={mode !== 'explorer'}>
             {/* Report explorer (feature 10): read-only, its own range controls */}
             {mode === 'explorer' && (
                 <div className="pt-4">
@@ -890,12 +925,20 @@ const Budget: React.FC = () => {
                     />
                 </div>
             )}
+            </div>
 
+            <div role="tabpanel" id="budget-panel-recurring" aria-labelledby="budget-tab-recurring" hidden={mode !== 'recurring'}>
             {/* Recurring series registry (post-version n°2): one card per series —
                 active and ended — with next occurrence and pointing of the
                 current-month occurrence. Read-only for children, like the rest. */}
             {mode === 'recurring' && (
                 <div className="pt-4 space-y-3">
+                    {/* Same read-only banner as the month view (task: reuse on
+                        the Récurrents tab). Distinct id: the month container
+                        stays mounted (display:none), so ids must not collide. */}
+                    {!canEdit && (
+                        <ReadOnlyBanner id="budget-readonly-recurring" text={t('budget:readOnly')} />
+                    )}
                     <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs bg-surface-2 text-muted-foreground px-2 py-1 rounded-full tabular-nums">
                             {t('budget:recurring.registry.activeCount', { number: activeSeriesCount })}
@@ -952,7 +995,7 @@ const Budget: React.FC = () => {
                                 <button
                                     type="button"
                                     onClick={openNewTransaction}
-                                    className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-white active:scale-95 transition-transform"
+                                    className="mt-1 inline-flex items-center gap-1.5 rounded-xl bg-primary-action px-4 py-2.5 text-sm font-medium text-primary-foreground active:scale-95 transition-transform"
                                 >
                                     <Plus className="w-4 h-4" />
                                     {t('common:actions.add')}
@@ -995,7 +1038,9 @@ const Budget: React.FC = () => {
                     )}
                 </div>
             )}
+            </div>
 
+            <div role="tabpanel" id="budget-panel-kakeibo" aria-labelledby="budget-tab-kakeibo" hidden={mode !== 'kakeibo'}>
             {mode === 'kakeibo' && view === 'year' && (
                 <div className="pt-3 xl:mx-auto xl:max-w-3xl">
                     <KakeiboAnnualView
@@ -1019,18 +1064,11 @@ const Budget: React.FC = () => {
                     />
                 </div>
             )}
+            </div>
 
-            {/* Annual view of the classic tab (feature 1 + 2 + 4) */}
-            {showAnnual && (
-                <AnnualBudgetView
-                    year={currentYear}
-                    currency={currency}
-                    canEdit={canEdit}
-                    categoryLabel={categoryLabel}
-                    onDrillDown={handleExplorerDrillDown}
-                />
-            )}
-
+            {/* Shared add button (serves the Budget month view and the
+                Récurrents tab): kept OUTSIDE the tabpanels because it belongs
+                to two tabs; its condition is byte-identical to before. */}
             {((mode === 'budget' && !showAnnual) || mode === 'recurring') && canEdit && (
                 // G1: px-4 retiré — le <main> du Layout padde déjà (FAB pleine largeur = 358px comme « Nouvelle tâche »)
                 <div className="pt-4">
@@ -1050,28 +1088,38 @@ const Budget: React.FC = () => {
                 </div>
             )}
 
+            <div role="tabpanel" id="budget-panel-budget" aria-labelledby="budget-tab-budget" hidden={mode !== 'budget'}>
+            {/* Annual view of the classic tab (feature 1 + 2 + 4) */}
+            {showAnnual && (
+                <AnnualBudgetView
+                    year={currentYear}
+                    currency={currency}
+                    canEdit={canEdit}
+                    categoryLabel={categoryLabel}
+                    onDrillDown={handleExplorerDrillDown}
+                />
+            )}
+
 
             <div className="pt-4 [&>*]:mb-3 [&>*]:break-inside-avoid xl:columns-2 xl:gap-6" style={{ display: mode === 'budget' && !showAnnual ? undefined : 'none' }}>
 
-                {/* Bannière lecture seule (enfant) */}
+                {/* Bannière lecture seule (enfant) — l'id sert de cible
+                    aria-describedby aux contrôles désactivés. */}
                 {!canEdit && (
-                    <div className="rounded-card bg-warning/10 border border-warning/30 p-3 flex items-center gap-2">
-                        <Lock className="w-4 h-4 text-warning flex-shrink-0" />
-                        <p className="text-sm text-warning">
-                            {t('budget:readOnly')}
-                        </p>
-                    </div>
+                    <ReadOnlyBanner id="budget-readonly-note" text={t('budget:readOnly')} />
                 )}
 
                 {/* Alertes de plafond */}
                 {limitAlerts.length > 0 && (
                     <div className="rounded-card bg-danger/10 border border-danger/20 p-3 space-y-1.5">
                         <div className="flex items-center gap-2">
-                            <AlertTriangle className="w-4 h-4 text-danger flex-shrink-0" />
-                            <p className="text-sm font-medium text-danger">{t('budget:alerts.title')}</p>
+                            <AlertTriangle className="w-4 h-4 text-danger flex-shrink-0" aria-hidden="true" />
+                            {/* On the danger/10 tint the danger token is 4.03:1 (< 4.5):
+                                light theme uses a darker local red (contrastRatio.test.ts). */}
+                            <p className="text-sm font-medium text-[#b03a44] dark:text-danger">{t('budget:alerts.title')}</p>
                         </div>
                         {limitAlerts.map((l) => (
-                            <p key={l.id} className="text-xs text-danger/80 pl-6 tabular-nums">
+                            <p key={l.id} className="text-xs text-[#b03a44] dark:text-danger pl-6 tabular-nums">
                                 {categoryLabel(l.category)} : {formatCurrency(l.spent, currency)} / {formatCurrency(l.monthly_limit, currency)}
                                 {l.spent >= l.monthly_limit ? t('budget:alerts.over') : t('budget:alerts.warn')}
                             </p>
@@ -1086,7 +1134,7 @@ const Budget: React.FC = () => {
                         <Wallet className={`w-4 h-4 ${hero.balancePositive ? 'text-success' : 'text-danger'}`} />
                         <span className="text-sm font-medium text-muted-foreground">{t('budget:balance.current')}</span>
                     </div>
-                    <p className={`text-4xl font-bold tracking-tight tabular-nums ${hero.balancePositive ? 'text-success' : 'text-danger'}`}>
+                    <p className={`text-4xl font-bold tracking-tight tabular-nums ${hero.balancePositive ? 'text-success-ink' : 'text-danger-ink'}`}>
                         {formatCurrency(hero.balance, currency)}
                     </p>
                     <p className="text-xs text-muted-foreground mt-1 tabular-nums">
@@ -1096,9 +1144,12 @@ const Budget: React.FC = () => {
                     </p>
                     {hero.forecast !== null && (
                         <div className={`mt-3 flex items-center gap-2 rounded-input border px-3 py-2 ${hero.forecastPositive ? 'border-info/20 bg-info/5' : 'border-peach/20 bg-peach/5'}`}>
-                            <Eye className={`w-4 h-4 shrink-0 ${hero.forecastPositive ? 'text-info' : 'text-peach'}`} />
+                            {/* text-lg bold = normal text (4.5:1): the peach token is
+                                2.48:1 on its /5 tint — darker local peach in light theme
+                                (contrastRatio.test.ts); dark keeps the token. */}
+                            <Eye className={`w-4 h-4 shrink-0 ${hero.forecastPositive ? 'text-info' : 'text-[#9c5520] dark:text-peach'}`} aria-hidden="true" />
                             <span className="text-xs font-medium text-muted-foreground">{t('budget:forecast.title')}</span>
-                            <span className={`ml-auto text-lg font-bold tabular-nums ${hero.forecastPositive ? 'text-info' : 'text-peach'}`}>
+                            <span className={`ml-auto text-lg font-bold tabular-nums ${hero.forecastPositive ? 'text-info' : 'text-[#9c5520] dark:text-peach'}`}>
                                 {formatCurrency(hero.forecast, currency)}
                             </span>
                         </div>
@@ -1123,24 +1174,68 @@ const Budget: React.FC = () => {
                         subtitle={format(new Date(currentYear, currentMonth - 1), 'MMMM yyyy', { locale: dateLocale() })}
                     >
                         {stats && stats.byCategory.length > 0 ? (
-                            <ResponsiveContainer width="100%" height={240}>
-                                <PieChart>
-                                    <Pie
-                                        data={stats.byCategory}
-                                        dataKey="category_total"
-                                        nameKey="category"
-                                        cx="50%"
-                                        cy="50%"
-                                        outerRadius={80}
-                                        label={(e: any) => categoryLabel(e.category)}
-                                    >
+                            <>
+                                {/* role="img" + aria-label: the SVG is announced as one
+                                    image; the sr-only table below carries every value. */}
+                                <div
+                                    role="img"
+                                    aria-label={t('budget:charts.pieAriaLabel', {
+                                        month: format(new Date(currentYear, currentMonth - 1), 'MMMM yyyy', { locale: dateLocale() }),
+                                        categories: stats.byCategory.length,
+                                    })}
+                                >
+                                    {/* The Recharts sectors carry a hardcoded role="img"
+                                        without any accessible name (axe svg-img-alt): the
+                                        whole SVG is hidden from the AT tree — the container
+                                        label above and the sr-only table below carry the
+                                        alternative (pointer tooltips are unaffected).
+                                        rootTabIndex=-1 removes the pie root's default tab
+                                        stop (rootTabIndex defaults to 0) so the hidden
+                                        subtree contains no tabbable element, which axe
+                                        aria-hidden-focus would otherwise flag. Verified
+                                        with axe-core 4.14 on the exact DOM. */}
+                                    <div aria-hidden="true">
+                                        <ResponsiveContainer width="100%" height={240}>
+                                            <PieChart>
+                                                <Pie
+                                                    data={stats.byCategory}
+                                                    dataKey="category_total"
+                                                    nameKey="category"
+                                                    cx="50%"
+                                                    cy="50%"
+                                                    outerRadius={80}
+                                                    label={(e: any) => categoryLabel(e.category)}
+                                                    rootTabIndex={-1}
+                                                    isAnimationActive={!reducedMotion}
+                                                >
+                                                    {stats.byCategory.map((stat) => (
+                                                        <Cell key={stat.category} fill={categoryColor(stat.category)} />
+                                                    ))}
+                                                </Pie>
+                                                <Tooltip formatter={(v: number) => formatCurrency(v, currency)} />
+                                            </PieChart>
+                                        </ResponsiveContainer>
+                                    </div>
+                                </div>
+                                {/* Screen-reader alternative: every slice as a table row. */}
+                                <table className="sr-only">
+                                    <caption>{t('budget:charts.expensesByCategory')}</caption>
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">{t('budget:fields.category')}</th>
+                                            <th scope="col">{t('budget:charts.amountColumn')}</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
                                         {stats.byCategory.map((stat) => (
-                                            <Cell key={stat.category} fill={categoryColor(stat.category)} />
+                                            <tr key={stat.category}>
+                                                <th scope="row">{categoryLabel(stat.category)}</th>
+                                                <td>{formatCurrency(toNumber(stat.category_total), currency)}</td>
+                                            </tr>
                                         ))}
-                                    </Pie>
-                                    <Tooltip formatter={(v: number) => formatCurrency(v, currency)} />
-                                </PieChart>
-                            </ResponsiveContainer>
+                                    </tbody>
+                                </table>
+                            </>
                         ) : (
                             <p className="text-sm text-muted-foreground text-center py-8">{t('budget:charts.noExpenses')}</p>
                         )}
@@ -1148,20 +1243,41 @@ const Budget: React.FC = () => {
 
                     {/* Évolution mensuelle */}
                     <ChartCard title={t('budget:charts.yearEvolution')} subtitle={`${currentYear}`}>
-                        <ResponsiveContainer width="100%" height={240}>
-                            <BarChart data={monthly.map((m) => ({
-                                month: format(new Date(currentYear, m.month - 1), 'MMM', { locale: dateLocale() }),
-                                expenses: m.totalExpenses,
-                                income: m.totalIncome,
-                            }))}>
-                                <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                                <YAxis tick={{ fontSize: 11 }} width={40} />
-                                <Tooltip formatter={(v: number) => formatCurrency(v, currency)} />
-                                <Legend wrapperStyle={{ fontSize: 12 }} />
-                                <Bar dataKey="income" name={t('budget:charts.income')} fill="#10b981" radius={[4, 4, 0, 0]} />
-                                <Bar dataKey="expenses" name={t('budget:charts.expenses')} fill="#ef4444" radius={[4, 4, 0, 0]} />
-                            </BarChart>
-                        </ResponsiveContainer>
+                        <div
+                            role="img"
+                            aria-label={t('budget:charts.barAriaLabel', { year: currentYear })}
+                        >
+                            <ResponsiveContainer width="100%" height={240}>
+                                <BarChart data={monthlyChartRows}>
+                                    <XAxis dataKey="month" tick={{ fontSize: 11 }} interval="preserveStartEnd" minTickGap={24} />
+                                    <YAxis tick={{ fontSize: 11 }} width={40} />
+                                    <Tooltip formatter={(v: number) => formatCurrency(v, currency)} />
+                                    <Legend wrapperStyle={{ fontSize: 12 }} formatter={renderLegendText} />
+                                    <Bar dataKey="income" name={t('budget:charts.income')} fill={CHART_INCOME} radius={[4, 4, 0, 0]} isAnimationActive={!reducedMotion} />
+                                    <Bar dataKey="expenses" name={t('budget:charts.expenses')} fill={CHART_EXPENSES} radius={[4, 4, 0, 0]} isAnimationActive={!reducedMotion} />
+                                </BarChart>
+                            </ResponsiveContainer>
+                        </div>
+                        {/* Screen-reader alternative: every month as a table row. */}
+                        <table className="sr-only">
+                            <caption>{t('budget:charts.yearEvolution')}</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">{t('budget:charts.monthColumn')}</th>
+                                    <th scope="col">{t('budget:charts.income')}</th>
+                                    <th scope="col">{t('budget:charts.expenses')}</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {monthlyChartRows.map((row) => (
+                                    <tr key={row.month}>
+                                        <th scope="row">{row.month}</th>
+                                        <td>{formatCurrency(row.income, currency)}</td>
+                                        <td>{formatCurrency(row.expenses, currency)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
                     </ChartCard>
 
                     {/* Plafonds par catégorie */}
@@ -1171,9 +1287,10 @@ const Budget: React.FC = () => {
                         action={canEdit ? (
                             <button
                                 onClick={() => openLimitSheet()}
-                                className="flex shrink-0 items-center gap-1 whitespace-nowrap text-sm font-medium text-primary transition-transform active:scale-95"
+                                // min-h-11: 44 px touch target; -my-2 keeps the header density.
+                                className="-my-2 flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap text-sm font-medium text-primary-ink transition-transform active:scale-95"
                             >
-                                <Plus className="h-4 w-4 shrink-0" /> {t('budget:limits.define')}
+                                <Plus className="h-4 w-4 shrink-0" aria-hidden="true" /> {t('budget:limits.define')}
                             </button>
                         ) : undefined}
                     >
@@ -1194,16 +1311,23 @@ const Budget: React.FC = () => {
                                             onClick={() => canEdit && openLimitSheet(l.category)}
                                             className="w-full text-left"
                                             disabled={!canEdit}
+                                            // Disabled for a child: point at the visible
+                                            // read-only explanation instead of a bare dead control.
+                                            aria-describedby={!canEdit ? 'budget-readonly-note' : undefined}
                                         >
                                             <div className="flex items-center justify-between text-sm mb-1">
                                                 <span className="font-medium">{categoryLabel(l.category)}</span>
-                                                <span className={`tabular-nums ${over ? 'text-danger font-semibold' : warn ? 'text-warning' : 'text-muted-foreground'}`}>
+                                                {/* warn: the warning token is 2.50:1 on card —
+                                                    darker local amber in light theme. */}
+                                                <span className={`tabular-nums ${over ? 'text-danger-ink font-semibold' : warn ? 'text-[#7a5c14] dark:text-warning' : 'text-muted-foreground'}`}>
                                                     {formatCurrency(spent, currency)} / {formatCurrency(l.monthly_limit, currency)}
                                                 </span>
                                             </div>
                                             <div className="h-2 rounded-full bg-surface-2 overflow-hidden">
+                                                {/* Graphical object (3:1 vs track): the warning
+                                                    token was 2.16:1 — local amber #b45309 (4.17:1). */}
                                                 <div
-                                                    className={`h-full rounded-full transition-all ${over ? 'bg-danger/100' : warn ? 'bg-warning/100' : 'bg-success/100'}`}
+                                                    className={`h-full rounded-full transition-all ${over ? 'bg-danger/100' : warn ? 'bg-[#b45309]' : 'bg-success/100'}`}
                                                     style={{ width: `${ratio * 100}%` }}
                                                 />
                                             </div>
@@ -1218,10 +1342,11 @@ const Budget: React.FC = () => {
                 <section>
                     <div className="flex items-center justify-between mb-2 mt-4">
                         <div className="flex items-center gap-2">
-                            <TrendingDown className="w-4 h-4 text-danger" />
+                            <TrendingDown className="w-4 h-4 text-danger" aria-hidden="true" />
                             <h2 className="font-semibold text-base">{t('budget:sections.expenses')}</h2>
                             {expenses.length > 0 && (
-                                <span className="text-xs bg-danger/10 text-danger px-2 py-0.5 rounded-full font-medium tabular-nums">
+                                // text-xs on the danger/10 tint: token was 4.03:1 — darker local red.
+                                <span className="text-xs bg-danger/10 text-[#b03a44] dark:text-danger px-2 py-0.5 rounded-full font-medium tabular-nums">
                                     -{formatCurrency(expenses.reduce((s, e) => s + e.amount, 0), currency)}
                                 </span>
                             )}
@@ -1252,10 +1377,11 @@ const Budget: React.FC = () => {
                 <section>
                     <div className="flex items-center justify-between mb-2 mt-4">
                         <div className="flex items-center gap-2">
-                            <TrendingUp className="w-4 h-4 text-success" />
+                            <TrendingUp className="w-4 h-4 text-success" aria-hidden="true" />
                             <h2 className="font-semibold text-base">{t('budget:sections.income')}</h2>
                             {incomes.length > 0 && (
-                                <span className="text-xs bg-success/10 text-success px-2 py-0.5 rounded-full font-medium tabular-nums">
+                                // text-xs on the success/10 tint: token was 3.53:1 — darker local green.
+                                <span className="text-xs bg-success/10 text-[#3d7049] dark:text-success px-2 py-0.5 rounded-full font-medium tabular-nums">
                                     +{formatCurrency(incomes.reduce((s, e) => s + e.amount, 0), currency)}
                                 </span>
                             )}
@@ -1283,6 +1409,7 @@ const Budget: React.FC = () => {
                 </section>
 
             </div>
+            </div>
 
             {/* Unified Budget entry sheet */}
             <Sheet
@@ -1298,7 +1425,7 @@ const Budget: React.FC = () => {
             >
                 <form onSubmit={handleSaveTransaction} className="space-y-4">
                     {formError && (
-                        <div className="rounded-xl bg-danger/10 border border-danger/20 px-3 py-2 text-sm text-danger">
+                        <div className="rounded-xl bg-danger/10 border border-danger/20 px-3 py-2 text-sm text-[#b03a44] dark:text-danger">
                             {formError}
                         </div>
                     )}
@@ -1339,16 +1466,21 @@ const Budget: React.FC = () => {
                     />
 
                     <div>
-                        <label className="block text-sm font-medium text-foreground mb-1">
+                        {/* Group label for the expense/income toggle: a <label> with no
+                            control is an orphan label — use a labelled group instead. */}
+                        <span id="tx-type-label" className="block text-sm font-medium text-foreground mb-1">
                             {t('budget:fields.type')}
-                        </label>
-                        <div className="flex rounded-xl overflow-hidden border border-border">
+                        </span>
+                        <div className="flex rounded-xl overflow-hidden border border-border" role="group" aria-labelledby="tx-type-label">
                             <button
                                 type="button"
                                 onClick={() => setTransactionForm((f) => ({ ...f, is_expense: true }))}
-                                className={`flex-1 py-2.5 text-sm font-medium transition-colors ${
+                                aria-pressed={transactionForm.is_expense}
+                                className={`flex-1 min-h-11 py-2.5 text-sm font-medium transition-colors ${
                                     transactionForm.is_expense
-                                        ? 'bg-danger/100 text-white'
+                                        // white on the danger token: 4.81:1 light (ok) but
+                                        // 2.9:1 on the dark token — dark text in dark theme.
+                                        ? 'bg-danger/100 text-white dark:text-[#18181a]'
                                         : 'bg-surface-1 text-muted-foreground'
                                 }`}
                             >
@@ -1357,9 +1489,13 @@ const Budget: React.FC = () => {
                             <button
                                 type="button"
                                 onClick={() => setTransactionForm((f) => ({ ...f, is_expense: false }))}
-                                className={`flex-1 py-2.5 text-sm font-medium transition-colors ${
+                                aria-pressed={!transactionForm.is_expense}
+                                className={`flex-1 min-h-11 py-2.5 text-sm font-medium transition-colors ${
                                     !transactionForm.is_expense
-                                        ? 'bg-success/100 text-white'
+                                        // white on the success token was 4.11:1 (< 4.5):
+                                        // darker local green in light, dark text on the
+                                        // light dark-theme token (contrastRatio.test.ts).
+                                        ? 'bg-[#3d7049] text-white dark:bg-success dark:text-[#18181a]'
                                         : 'bg-surface-1 text-muted-foreground'
                                 }`}
                             >
@@ -1378,7 +1514,7 @@ const Budget: React.FC = () => {
                         </button>
                         <button
                             type="submit"
-                            className="flex-1 min-h-11 py-3 rounded-xl bg-primary text-white font-medium active:scale-95 transition-transform"
+                            className="flex-1 min-h-11 py-3 rounded-xl bg-primary-action text-primary-foreground font-medium active:scale-95 transition-transform"
                         >
                             {editingRecurring || editingEntry
                                 ? t('common:actions.save')
@@ -1405,7 +1541,7 @@ const Budget: React.FC = () => {
                         <button
                             type="button"
                             onClick={() => setSheetPaperless(true)}
-                            className="flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-primary active:scale-95 transition-transform"
+                            className="flex min-h-11 items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-primary-ink active:scale-95 transition-transform"
                         >
                             <FileText className="h-4 w-4" />
                             {t('budget:paperless.fromPaperless')}
@@ -1424,9 +1560,9 @@ const Budget: React.FC = () => {
                                         setTransactionForm((f) => ({ ...f, paperless_document_id: null }));
                                         setPaperlessTitle('');
                                     }}
-                                    className="rounded-full -m-3.5 p-3.5 hover:bg-danger/10"
+                                    className="-m-3.5 flex min-h-11 min-w-11 items-center justify-center rounded-full hover:bg-danger/10"
                                 >
-                                    <X className="h-3 w-3 text-muted-foreground" />
+                                    <X className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
                                 </button>
                             </span>
                         )}
@@ -1434,10 +1570,11 @@ const Budget: React.FC = () => {
                 )}
 
                 <div>
-                    <label className="block text-sm font-medium text-foreground mb-1">
+                    <label htmlFor="tx-repeat" className="block text-sm font-medium text-foreground mb-1">
                         {t('budget:fields.repeat')}
                     </label>
                     <select
+                        id="tx-repeat"
                         value={transactionForm.recurrence_frequency}
                         onChange={(e) => setTransactionForm((f) => ({
                             ...f,
@@ -1463,11 +1600,12 @@ const Budget: React.FC = () => {
                 {transactionForm.recurrence_frequency !== 'none' && (
                     <>
                         <div>
-                            <label className="block text-sm font-medium text-foreground mb-1">
+                            <label htmlFor="tx-interval" className="block text-sm font-medium text-foreground mb-1">
                                 {t('budget:fields.every')}
                             </label>
                             <div className="flex items-center gap-3">
                                 <input
+                                    id="tx-interval"
                                     type="number"
                                     value={transactionForm.recurrence_interval}
                                     onChange={(e) => setTransactionForm((f) => ({
@@ -1531,7 +1669,7 @@ const Budget: React.FC = () => {
                                 <button
                                     type="button"
                                     onClick={() => { setSheetTransaction(false); navigate('/calendar'); }}
-                                    className="text-primary underline"
+                                    className="text-primary-ink underline"
                                 >
                                     {t('budget:reminders.calendarLink')}
                                 </button>
@@ -1573,7 +1711,7 @@ const Budget: React.FC = () => {
             >
                 <form onSubmit={handleSaveLimit} className="space-y-4">
                     {formError && (
-                        <div className="rounded-xl bg-danger/10 border border-danger/20 px-3 py-2 text-sm text-danger">
+                        <div className="rounded-xl bg-danger/10 border border-danger/20 px-3 py-2 text-sm text-[#b03a44] dark:text-danger">
                             {formError}
                         </div>
                     )}
@@ -1598,13 +1736,13 @@ const Budget: React.FC = () => {
                         <button
                             type="button"
                             onClick={() => setSheetLimit(false)}
-                            className="flex-1 py-3 rounded-xl border border-border text-foreground font-medium active:scale-95 transition-transform"
+                            className="flex-1 min-h-11 py-3 rounded-xl border border-border text-foreground font-medium active:scale-95 transition-transform"
                         >
                             {t('common:actions.cancel')}
                         </button>
                         <button
                             type="submit"
-                            className="flex-1 py-3 rounded-xl bg-primary text-white font-medium active:scale-95 transition-transform"
+                            className="flex-1 min-h-11 py-3 rounded-xl bg-primary-action text-primary-foreground font-medium active:scale-95 transition-transform"
                         >
                             {t('common:actions.save')}
                         </button>
@@ -1647,7 +1785,12 @@ const EntryRow: React.FC<{
                     <span className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">{dateStr}</span>
                 </div>
             </div>
-            <span className={`text-base font-bold flex-shrink-0 tabular-nums ${entry.is_expense ? 'text-danger' : 'text-success'}`}>
+            {/* text-base bold = normal text (4.5:1). Income: the success token is 3.94:1
+                on card — darker local green in light theme. Expense: the danger
+                token is only 4.31:1 on the page background (bg-surface-1 generates
+                no CSS rule, so the row shows --background) — the danger-ink token
+                passes in both themes (contrastRatio.test.ts). */}
+            <span className={`text-base font-bold flex-shrink-0 tabular-nums ${entry.is_expense ? 'text-danger-ink' : 'text-[#3d7049] dark:text-success'}`}>
                 {entry.is_expense ? '-' : '+'}{formatCurrency(entry.amount, currency)}
             </span>
             {/* Feature 13: 📄 badge on Paperless-linked entries — opens the
@@ -1659,30 +1802,31 @@ const EntryRow: React.FC<{
                     rel="noopener noreferrer"
                     title={t('budget:paperless.openDocument')}
                     aria-label={t('budget:paperless.openDocument')}
-                    // Tap zone widened to ~46 px by a pseudo-element so the
-                    // badge itself does not grow visually (44 px target).
-                    className="relative flex-shrink-0 rounded-full bg-primary/10 p-1.5 text-primary transition-colors after:absolute after:-inset-2.5 after:content-[''] hover:bg-primary/20"
+                    // Real 44 px target (min-h-11/min-w-11); -m-2.5 keeps the
+                    // row density instead of growing the badge visually.
+                    className="-m-2.5 flex min-h-11 min-w-11 flex-shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary transition-colors hover:bg-primary/20"
                 >
-                    <FileText className="w-3.5 h-3.5" />
+                    <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                 </a>
             )}
             {/* F3: edit/delete franchement espacés (donnée financière) ;
-                -m-3 p-3 = zone de tap ~62px, aria-labels distincts conservés */}
+                min-h-11/min-w-11 = vraie cible 44 px, -m-3 garde la densité */}
             {canEdit && (
                 <div className="flex items-center gap-3 flex-shrink-0 border-l border-border pl-3 ml-1">
                     <button
                         onClick={() => onEdit(entry)}
                         aria-label={t('common:actions.edit')}
-                        className="-m-3 p-3 rounded-lg hover:bg-surface-2 transition-colors"
+                        className="-m-3 flex min-h-11 min-w-11 items-center justify-center rounded-lg hover:bg-surface-2 transition-colors"
                     >
-                        <Edit2 className="w-3.5 h-3.5 text-muted-foreground" />
+                        <Edit2 className="w-3.5 h-3.5 text-muted-foreground" aria-hidden="true" />
                     </button>
                     <button
                         onClick={() => onDelete(entry.id)}
                         aria-label={t('common:actions.delete')}
-                        className="-m-3 p-3 rounded-lg hover:bg-danger/10 transition-colors"
+                        className="-m-3 flex min-h-11 min-w-11 items-center justify-center rounded-lg hover:bg-danger/10 transition-colors"
                     >
-                        <Trash2 className="w-3.5 h-3.5 text-danger/60" />
+                        {/* text-danger/60 composited to 2.44:1 — full token (4.61:1). */}
+                        <Trash2 className="w-3.5 h-3.5 text-danger" aria-hidden="true" />
                     </button>
                 </div>
             )}

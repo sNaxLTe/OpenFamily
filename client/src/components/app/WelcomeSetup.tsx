@@ -273,7 +273,7 @@ const WelcomeSetup: React.FC = () => {
                                     );
                                 })}
                             </ul>
-                            {error && <p className="rounded-input border border-danger/30 bg-danger/10 px-3 py-2 text-caption text-danger">{error}</p>}
+                            {error && <p className="rounded-input border border-danger/30 bg-danger/10 px-3 py-2 text-caption text-danger-ink">{error}</p>}
                         </div>
                     )}
 
@@ -281,7 +281,7 @@ const WelcomeSetup: React.FC = () => {
                         <div className="space-y-5">
                             <div>
                                 <h2 id="setup-title" className="flex items-center gap-2 font-serif text-h1 text-foreground">
-                                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-foreground"><Check className="h-5 w-5" /></span>
+                                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary-action text-primary-foreground"><Check className="h-5 w-5" /></span>
                                     {t('setup:done.title')}
                                 </h2>
                                 <p className="mt-2 text-body text-muted-foreground">{t('setup:done.text')}</p>

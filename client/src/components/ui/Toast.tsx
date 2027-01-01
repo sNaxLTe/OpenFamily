@@ -62,7 +62,7 @@ export const AppToastProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                             {toast.actionLabel && toast.onAction ? (
                                 <ToastPrimitive.Action
                                     altText={toast.actionLabel}
-                                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-input px-3 text-caption font-medium text-primary hover:bg-primary-soft"
+                                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-input px-3 text-caption font-medium text-primary-ink hover:bg-primary-soft"
                                     onClick={toast.onAction}
                                 >
                                     {toast.actionLabel}

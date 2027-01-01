@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../contexts/AuthContext';
 import { api, AuthServerConfig } from '../lib/api';
+import { inviteErrorMessage } from '../lib/friendlyError';
 import { isNative } from '../lib/serverConfig';
 import { onPageRestored, ssoSupported, startSso } from '../lib/sso';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
@@ -15,6 +17,7 @@ import { useTheme } from '../contexts/ThemeContext';
 const Login: React.FC = () => {
     const { t } = useTranslation(['auth', 'common', 'nav']);
     const { login, register } = useAuth();
+    const navigate = useNavigate();
     const { actualTheme, setTheme } = useTheme();
     // Whether this server lets anyone sign up. Asked at runtime, so the ready-made
     // images and the Android app follow the server's setting; the build-time flag
@@ -142,9 +145,15 @@ const Login: React.FC = () => {
                 // The account role is decided server-side: invited members get the role
                 // chosen by the inviter; standalone accounts own their family (parent).
                 await register(email, password, name, inviteToken ?? undefined);
+                // An invited registration consumed the invite: leave the
+                // /join?invite=… URL behind (replace) so the Join page cannot
+                // try to consume the same token a second time.
+                if (inviteToken) navigate('/', { replace: true });
             }
         } catch (err: unknown) {
-            setError(err instanceof Error ? err.message : t('common:states.error'));
+            // Stable invite codes (invite_unknown / invite_expired /
+            // invite_consumed / invite_wrong_email) get a translated message.
+            setError(inviteErrorMessage(err, t) ?? (err instanceof Error ? err.message : t('common:states.error')));
         } finally {
             setLoading(false);
         }
@@ -179,7 +188,7 @@ const Login: React.FC = () => {
                     {inviteToken && !isLogin && !forgotMode && (
                         <div className="flex items-center gap-3 p-3 rounded-input bg-primary-soft border border-border">
                             <Users className="w-5 h-5 text-primary shrink-0" />
-                            <p className="text-label-sm text-primary font-medium">
+                            <p className="text-label-sm text-primary-ink font-medium">
                                 {t('auth:invite.banner')}
                             </p>
                         </div>
@@ -190,7 +199,7 @@ const Login: React.FC = () => {
                             {forgotSent ? (
                                 <>
                                     <div className="p-3 rounded-input bg-primary-soft border border-border">
-                                        <p className="text-label-sm text-primary font-medium text-center">
+                                        <p className="text-label-sm text-primary-ink font-medium text-center">
                                             {t('auth:forgot.sent')}
                                         </p>
                                     </div>
@@ -214,7 +223,7 @@ const Login: React.FC = () => {
                                     />
                                     {error && (
                                         <div className="p-3 rounded-nexus bg-destructive/10 border border-destructive/20">
-                                            <p className="text-label-sm text-destructive font-medium text-center">{error}</p>
+                                            <p className="text-label-sm text-destructive-ink font-medium text-center">{error}</p>
                                         </div>
                                     )}
                                     <Button type="submit" disabled={loading} className="w-full h-12 text-body-sm font-semibold" size="lg">
@@ -237,7 +246,7 @@ const Login: React.FC = () => {
                         )}
                         {error && (
                             <div className="p-3 rounded-nexus bg-destructive/10 border border-destructive/20">
-                                <p className="text-label-sm text-destructive font-medium text-center">{error}</p>
+                                <p className="text-label-sm text-destructive-ink font-medium text-center">{error}</p>
                             </div>
                         )}
                     </div>
@@ -291,7 +300,7 @@ const Login: React.FC = () => {
 
                         {error && (
                             <div className="p-3 rounded-nexus bg-destructive/10 border border-destructive/20 animate-accordion-down">
-                                <p className="text-label-sm text-destructive font-medium text-center">{error}</p>
+                                <p className="text-label-sm text-destructive-ink font-medium text-center">{error}</p>
                             </div>
                         )}
 

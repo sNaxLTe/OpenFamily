@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useHistoryAwareOverlay } from '../lib/useHistoryAwareOverlay';
+import { useOverlayReturnFocus } from '../components/ui/Sheet';
+import { tabbableElements } from '../lib/tabbable';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { useAuth } from '../contexts/AuthContext';
 import { useTheme } from '../contexts/ThemeContext';
@@ -245,7 +247,7 @@ const SettingsSwitch: React.FC<{ checked: boolean; onChange: () => void; label: 
         <span
             className={cn(
                 'relative h-7 w-12 rounded-full',
-                checked ? 'bg-primary' : 'border border-border bg-surface-2'
+                checked ? 'bg-primary-action' : 'border border-border bg-surface-2'
             )}
             aria-hidden="true"
         >
@@ -313,6 +315,33 @@ const Kiosk: React.FC = () => {
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
     }, [settingsOpen]);
+    // Modal semantics for the settings overlay: it covers the whole display
+    // behind a backdrop, so it IS a modal (role="dialog" + aria-modal on the
+    // panel below). The focus plumbing reuses the shared helpers instead of
+    // duplicating them: useOverlayReturnFocus (Sheet.tsx) captures the opener
+    // at opening and hands focus back on close; tabbableElements (lib/tabbable)
+    // lists the panel's real Tab stops for the trap. B1 above is untouched.
+    const settingsButtonRef = useRef<HTMLButtonElement>(null);
+    const settingsPanelRef = useRef<HTMLDivElement>(null);
+    const { onCloseAutoFocus } = useOverlayReturnFocus(settingsOpen);
+    // Entering focus, once at opening: the panel itself (APG — the dialog
+    // starts with static content, the title is announced via aria-labelledby).
+    useEffect(() => {
+        if (!settingsOpen) return;
+        settingsPanelRef.current?.focus();
+    }, [settingsOpen]);
+    // Focus restoration on EVERY close path (X, Escape, B1 callback): the
+    // shared hook returns focus to what was focused before opening (the
+    // trigger in practice); fall back to the trigger button if that element
+    // is gone or focus was lost to <body> when the panel unmounted.
+    const settingsWasOpenRef = useRef(false);
+    useEffect(() => {
+        if (settingsWasOpenRef.current && !settingsOpen) {
+            onCloseAutoFocus(new Event('kiosk-settings-closed'));
+            if (document.activeElement === document.body) settingsButtonRef.current?.focus();
+        }
+        settingsWasOpenRef.current = settingsOpen;
+    }, [settingsOpen, onCloseAutoFocus]);
     const [weather, setWeather] = useState<WeatherState | null>(null);
     const [photos, setPhotos] = useState<{ id: number; url: string }[]>([]);
     const photosRef = useRef(photos);
@@ -798,12 +827,12 @@ const Kiosk: React.FC = () => {
                             <span className="h-5 w-5 shrink-0 rounded-full border-2 border-muted-foreground/50" />
                             <span className="min-w-0 flex-1 break-words text-[1.05rem] font-medium leading-snug">{task.title}</span>
                             {isOverdue(task) && (
-                                <span className="shrink-0 rounded-pill bg-danger/15 px-2 py-0.5 text-micro font-semibold text-danger">
+                                <span className="shrink-0 rounded-pill bg-danger/15 px-2 py-0.5 text-micro font-semibold text-danger-ink">
                                     {t('kiosk:overdue')}
                                 </span>
                             )}
                             {(task.points ?? 0) > 0 && (
-                                <span className="shrink-0 tabular-nums text-caption text-amber-500">⭐ {task.points}</span>
+                                <span className="shrink-0 tabular-nums text-caption text-warning-ink">⭐ {task.points}</span>
                             )}
                         </span>
                         {(task.assigned_to_members || []).length > 0 && (
@@ -824,7 +853,7 @@ const Kiosk: React.FC = () => {
             );
 
             const doneTaskRows = doneTasks.map((d) => (
-                <li key={`done-${d.id}`} className="flex items-center gap-3 rounded-input bg-success/10 px-3 py-2.5 text-success">
+                <li key={`done-${d.id}`} className="flex items-center gap-3 rounded-input bg-success/10 px-3 py-2.5 text-success-ink">
                     <Check className="h-5 w-5 shrink-0" />
                     <span className="min-w-0 flex-1 truncate line-through">{d.title}</span>
                     <button
@@ -942,7 +971,7 @@ const Kiosk: React.FC = () => {
                                 {doneTaskRows.length > 0 && <ul className="space-y-1">{doneTaskRows}</ul>}
                                 {taskGroups.overdue.length > 0 && (
                                     <div>
-                                        <h3 className="mb-2 text-caption font-semibold uppercase tracking-wide text-danger">
+                                        <h3 className="mb-2 text-caption font-semibold uppercase tracking-wide text-danger-ink">
                                             {t('kiosk:overdue')}
                                         </h3>
                                         <ul className="space-y-1">{taskGroups.overdue.map(taskRow)}</ul>
@@ -996,7 +1025,7 @@ const Kiosk: React.FC = () => {
                         ) : (
                             <ul className="space-y-1">
                                 {doneShopping.map((d) => (
-                                    <li key={`done-${d.id}`} className="flex items-center gap-3 rounded-input bg-success/10 px-3 py-2.5 text-success">
+                                    <li key={`done-${d.id}`} className="flex items-center gap-3 rounded-input bg-success/10 px-3 py-2.5 text-success-ink">
                                         <Check className="h-5 w-5 shrink-0" />
                                         <span className="min-w-0 flex-1 truncate line-through">{d.name}</span>
                                         <button
@@ -1035,7 +1064,7 @@ const Kiosk: React.FC = () => {
                             <StickyNote className="h-7 w-7 text-primary" /> {t('notes:title')}
                         </h2>
                         {dismissedNotes.map((d) => (
-                            <div key={`done-${d.id}`} className="mb-3 flex items-center gap-3 rounded-input bg-success/10 px-3 py-2.5 text-success">
+                            <div key={`done-${d.id}`} className="mb-3 flex items-center gap-3 rounded-input bg-success/10 px-3 py-2.5 text-success-ink">
                                 <Check className="h-5 w-5 shrink-0" />
                                 <span className="min-w-0 flex-1 truncate line-through">{d.content}</span>
                                 <button
@@ -1113,6 +1142,7 @@ const Kiosk: React.FC = () => {
                     <img src={`${import.meta.env.BASE_URL}OpenFamily.png`} alt="OpenFamily" className="hidden h-10 w-10 object-contain sm:block" />
                     <button
                         type="button"
+                        ref={settingsButtonRef}
                         onClick={() => setSettingsOpen(true)}
                         aria-label={t('kiosk:displaySettings.open')}
                         className={topButtonClass}
@@ -1138,7 +1168,7 @@ const Kiosk: React.FC = () => {
             </header>
 
             {holidayState.error ? (
-                <p role="alert" className="mx-6 mt-4 rounded-input border border-danger/30 bg-card px-4 py-3 text-caption text-danger lg:mx-10">
+                <p role="alert" className="mx-6 mt-4 rounded-input border border-danger/30 bg-card px-4 py-3 text-caption text-danger-ink lg:mx-10">
                     {t('holidays:error')}
                 </p>
             ) : null}
@@ -1147,6 +1177,10 @@ const Kiosk: React.FC = () => {
                 'grid grid-cols-1 gap-4 px-6 pb-6 pt-4 lg:px-10',
                 restKeys.length > 0 ? 'lg:grid-cols-[3fr_2fr] lg:gap-5' : ''
             )}>
+                {/* This chrome-less page has no Layout h1. Keep its own
+                    level-one heading inside the main landmark (axe region);
+                    sr-only preserves the visual clock/section hierarchy. */}
+                <h1 className="sr-only">{t('kiosk:settings.title')}</h1>
                 {wideKey && sectionViews[wideKey]}
                 {restKeys.length > 0 && (
                     <div className="flex flex-col gap-4 lg:gap-5">
@@ -1166,7 +1200,7 @@ const Kiosk: React.FC = () => {
                         className={cn(
                             'text-right tabular-nums',
                             freshness.state === 'stale'
-                                ? cn('text-body font-semibold', photoActive ? 'text-amber-300' : 'text-amber-600')
+                                ? cn('text-body font-semibold', photoActive ? 'text-amber-300' : 'text-warning-ink')
                                 : cn('text-caption', photoActive ? 'text-white/70' : 'text-muted-foreground')
                         )}
                     >
@@ -1185,9 +1219,38 @@ const Kiosk: React.FC = () => {
             {settingsOpen && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
                     <div className="absolute inset-0 bg-black/60" />
-                    <div className="relative max-h-full w-full max-w-md overflow-y-auto rounded-card border border-border bg-card p-6 shadow-lg">
+                    <div
+                        ref={settingsPanelRef}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="kiosk-settings-title"
+                        tabIndex={-1}
+                        className="relative max-h-full w-full max-w-md overflow-y-auto rounded-card border border-border bg-card p-6 shadow-lg"
+                        onKeyDown={(e) => {
+                            // Tab trap (APG modal dialog): Tab wraps around the panel's real Tab
+                            // stops (lib/tabbable — inert/disabled/tabindex<0 excluded, radio groups
+                            // count once), so focus never leaves the dialog while it is open.
+                            if (e.key !== 'Tab') return;
+                            const panel = settingsPanelRef.current;
+                            if (!panel) return;
+                            const stops = tabbableElements(panel);
+                            if (stops.length === 0) { e.preventDefault(); panel.focus(); return; }
+                            const first = stops[0];
+                            const last = stops[stops.length - 1];
+                            const active = document.activeElement as HTMLElement | null;
+                            if (e.shiftKey) {
+                                if (active === first || active === panel || !panel.contains(active)) {
+                                    e.preventDefault();
+                                    last.focus();
+                                }
+                            } else if (active === last || !panel.contains(active)) {
+                                e.preventDefault();
+                                first.focus();
+                            }
+                        }}
+                    >
                         <div className="mb-5 flex items-center justify-between gap-3">
-                            <h2 className="font-serif text-h2">{t('kiosk:displaySettings.title')}</h2>
+                            <h2 id="kiosk-settings-title" className="font-serif text-h2">{t('kiosk:displaySettings.title')}</h2>
                             <button
                                 type="button"
                                 onClick={() => setSettingsOpen(false)}
@@ -1268,7 +1331,7 @@ const Kiosk: React.FC = () => {
                                                             className={cn(
                                                                 'min-h-11 flex-1 whitespace-nowrap rounded px-3 py-1.5 text-caption font-medium',
                                                                 kioskCfg.scopes[key] === sc
-                                                                    ? 'bg-primary-soft text-primary'
+                                                                    ? 'bg-primary-soft text-primary-ink'
                                                                     : 'text-muted-foreground active:bg-surface-2'
                                                             )}
                                                         >
@@ -1317,7 +1380,7 @@ const Kiosk: React.FC = () => {
                                                     <span
                                                         className={cn(
                                                             'relative h-7 w-12 shrink-0 rounded-full',
-                                                            on ? 'bg-primary' : 'border border-border bg-surface-2'
+                                                            on ? 'bg-primary-action' : 'border border-border bg-surface-2'
                                                         )}
                                                         aria-hidden="true"
                                                     >
@@ -1411,7 +1474,7 @@ const Kiosk: React.FC = () => {
                                         className={cn(
                                             'min-h-11 min-w-[3rem] rounded px-3 py-2 text-body ',
                                             settings.temperatureUnit === unit
-                                                ? 'bg-primary-soft font-medium text-primary'
+                                                ? 'bg-primary-soft font-medium text-primary-ink'
                                                 : 'text-muted-foreground active:bg-surface-2'
                                         )}
                                     >
@@ -1452,7 +1515,7 @@ const Kiosk: React.FC = () => {
                                         className={cn(
                                             'min-h-11 flex-1 whitespace-nowrap rounded px-2 py-2 text-body ',
                                             settings.screensaverMinutes === minutes
-                                                ? 'bg-primary-soft font-medium text-primary'
+                                                ? 'bg-primary-soft font-medium text-primary-ink'
                                                 : 'text-muted-foreground active:bg-surface-2'
                                         )}
                                     >
@@ -1478,7 +1541,7 @@ const Kiosk: React.FC = () => {
                                                 className={cn(
                                                     'min-h-11 flex-1 rounded px-3 py-2 text-body ',
                                                     settings.screensaverStyle === style
-                                                        ? 'bg-primary-soft font-medium text-primary'
+                                                        ? 'bg-primary-soft font-medium text-primary-ink'
                                                         : 'text-muted-foreground active:bg-surface-2'
                                                 )}
                                             >

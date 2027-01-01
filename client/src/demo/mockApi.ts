@@ -41,6 +41,17 @@ const queryParams = (ep: string): Record<string, string> => {
     if (i < 0) return {};
     return Object.fromEntries(new URLSearchParams(ep.slice(i + 1)));
 };
+// Repeated params keep every value (GET /api/budget/report reads repeated
+// singular `category` params as exact raw values, commas included).
+const queryParamsMulti = (ep: string): Record<string, string[]> => {
+    const i = ep.indexOf('?');
+    if (i < 0) return {};
+    const multi: Record<string, string[]> = {};
+    for (const [key, value] of new URLSearchParams(ep.slice(i + 1))) {
+        (multi[key] ??= []).push(value);
+    }
+    return multi;
+};
 
 const num = (v: unknown): number => {
     const n = typeof v === 'string' ? parseFloat(v) : (v as number);
@@ -210,47 +221,314 @@ function taskStats() {
     return { total, completed, pending, completionRate: total ? Math.round((completed / total) * 100) : 0, byPriority };
 }
 
-// Pointing status is tracked per month/year, like the server's
-// recurring_expense_logs table. The seed's is_pointed flags are the baseline
-// for the current month; other months start unpointed.
-const recurringLogs = new Map<string, boolean>();
-const logKey = (id: string, month: number, year: number) => `${id}:${month}:${year}`;
+// ── Recurring budget series (demo mirror of server/src/lib/budgetRecurrence.ts) ──
+// Seed rows are legacy monthly series (debit_day only, no start_date): like the
+// migration that anchors existing rows, they are anchored on January of the
+// current year, on their debit day. Series created through the demo UI carry
+// their own start_date / frequency / interval / until.
+const DEMO_FREQUENCIES = ['daily', 'weekly', 'monthly', 'yearly'];
 
-function recurringForMonth(month: number, year: number): Json[] {
+const isoDay = (d: Date): string =>
+    `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+
+/** Strict 'YYYY-MM-DD' parse (UTC), like the server's parseDateOnly. */
+const parseDay = (value: unknown): Date | null => {
+    const raw = String(value ?? '').slice(0, 10);
+    const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!match) return null;
+    const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+    return isoDay(date) === raw ? date : null;
+};
+
+const monthRange = (year: number, month: number) => ({
+    start: `${year}-${pad2(month)}-01`,
+    end: `${year}-${pad2(month)}-${pad2(new Date(year, month, 0).getDate())}`,
+});
+
+const shiftMonth = (year: number, month: number, delta: number) => {
+    const target = year * 12 + (month - 1) + delta;
+    return { year: Math.floor(target / 12), month: (target % 12) + 1 };
+};
+
+const round2 = (value: number) => Math.round(value * 100) / 100;
+
+/** Server-shaped view of one store series row (mirrors mapRecurringTransaction). */
+function demoSeries(r: Json): Json {
     const now = new Date();
-    const isCurrentMonth = month === now.getMonth() + 1 && year === now.getFullYear();
-    return (store.budgetRecurring as Json[])
-        .filter((r) => r.is_active !== false)
-        .map((r) => {
-            const logged = recurringLogs.get(logKey(r.id as string, month, year));
-            // Same shape as the server: one monthly occurrence on the debit day,
-            // clamped to the month's last day.
-            const day = Math.min(num(r.debit_day) || 1, new Date(year, month, 0).getDate());
-            const occurrenceDate = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-            return {
-                recurrence_frequency: 'monthly',
-                recurrence_interval: 1,
-                recurrence_until: null,
-                is_expense: true,
-                start_date: `${year}-01-${String(Math.min(num(r.debit_day) || 1, 28)).padStart(2, '0')}`,
-                ...r,
-                series_id: r.id,
-                occurrence_id: `${r.id}:${occurrenceDate}`,
-                occurrence_date: occurrenceDate,
-                is_pointed: logged !== undefined ? logged : isCurrentMonth && Boolean(r.is_pointed),
-            };
-        });
+    const debitDay = Math.min(Math.max(num(r.debit_day) || 1, 1), 31);
+    const rawStart = parseDay(r.start_date);
+    const start = rawStart ?? new Date(Date.UTC(now.getFullYear(), 0, Math.min(debitDay, 28)));
+    const until = parseDay(r.recurrence_until);
+    const rawFrequency = typeof r.recurrence_frequency === 'string' ? r.recurrence_frequency : 'monthly';
+    const rawInterval = num(r.recurrence_interval);
+    return {
+        ...r,
+        id: String(r.id),
+        amount: num(r.amount),
+        debit_day: debitDay,
+        start_date: isoDay(start),
+        recurrence_frequency: DEMO_FREQUENCIES.includes(rawFrequency) ? rawFrequency : 'monthly',
+        recurrence_interval: Number.isInteger(rawInterval) && rawInterval >= 1 && rawInterval <= 365 ? rawInterval : 1,
+        recurrence_until: until ? isoDay(until) : null,
+        is_active: r.is_active !== false,
+        is_expense: r.is_expense === undefined ? true : Boolean(r.is_expense),
+        reminder_days: r.reminder_days === undefined || r.reminder_days === null ? null : num(r.reminder_days),
+    };
 }
 
-function budgetForecast(month: number, year: number) {
+/** One occurrence date of a series at the given index (same rules as the server). */
+function occurrenceDateAt(series: Json, index: number): Date {
+    const base = parseDay(series.start_date)!;
+    const frequency = String(series.recurrence_frequency);
+    const interval = num(series.recurrence_interval);
+    if (index === 0) return base;
+    if (frequency === 'daily' || frequency === 'weekly') {
+        const step = frequency === 'weekly' ? interval * 7 : interval;
+        const date = new Date(base.getTime());
+        date.setUTCDate(date.getUTCDate() + index * step);
+        return date;
+    }
+    if (frequency === 'monthly') {
+        // Money follows the last-day rule: a bill due on the 31st is paid on the
+        // 30th or the 28th, anchored on debit_day like the server.
+        const baseMonth = base.getUTCFullYear() * 12 + base.getUTCMonth();
+        const target = baseMonth + index * interval;
+        const year = Math.floor(target / 12);
+        const month = target % 12;
+        const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+        return new Date(Date.UTC(year, month, Math.min(num(series.debit_day), daysInMonth)));
+    }
+    const year = base.getUTCFullYear() + index * interval;
+    const daysInMonth = new Date(Date.UTC(year, base.getUTCMonth() + 1, 0)).getUTCDate();
+    return new Date(Date.UTC(year, base.getUTCMonth(), Math.min(base.getUTCDate(), daysInMonth)));
+}
+
+/** Demo mirror of expandRecurringTransactions over [startValue, endValue]. */
+function expandSeries(seriesList: Json[], startValue: string, endValue: string): Json[] {
+    const rangeStart = parseDay(startValue);
+    const rangeEnd = parseDay(endValue);
+    if (!rangeStart || !rangeEnd) return [];
+    const occurrences: Json[] = [];
+    for (const row of seriesList) {
+        const series = demoSeries(row);
+        const base = parseDay(String(series.start_date))!;
+        const frequency = String(series.recurrence_frequency);
+        const interval = num(series.recurrence_interval);
+        // First index that can reach the range (same estimate as the server).
+        let index = 0;
+        if (rangeStart.getTime() > base.getTime()) {
+            if (frequency === 'daily' || frequency === 'weekly') {
+                const days = Math.floor((rangeStart.getTime() - base.getTime()) / 86400000);
+                const step = frequency === 'weekly' ? interval * 7 : interval;
+                index = Math.max(0, Math.floor(days / step) - 1);
+            } else if (frequency === 'monthly') {
+                const months = (rangeStart.getUTCFullYear() - base.getUTCFullYear()) * 12
+                    + (rangeStart.getUTCMonth() - base.getUTCMonth());
+                index = Math.max(0, Math.floor(months / interval) - 1);
+            } else {
+                const years = rangeStart.getUTCFullYear() - base.getUTCFullYear();
+                index = Math.max(0, Math.floor(years / interval) - 1);
+            }
+        }
+        for (let safety = 0; safety < 10000; safety += 1, index += 1) {
+            const date = occurrenceDateAt(series, index);
+            if (date.getTime() > rangeEnd.getTime()) break;
+            const value = isoDay(date);
+            if (series.recurrence_until && value > String(series.recurrence_until)) break;
+            if (date.getTime() < rangeStart.getTime()) continue;
+            occurrences.push({
+                ...series,
+                series_id: series.id,
+                occurrence_id: `${series.id}:${value}`,
+                occurrence_date: value,
+            });
+        }
+    }
+    return occurrences;
+}
+
+// Pointing status is tracked per occurrence date, like the server's
+// recurring_expense_logs table (unique per series + occurrence_date). The
+// seed's is_pointed flags are the baseline for the current month; other
+// months start unpointed.
+const recurringLogs = new Map<string, boolean>();
+const logKey = (id: string, occurrenceDate: string) => `${id}:${occurrenceDate}`;
+
+const pointedOccurrence = (row: Json, occurrenceDate: string): boolean => {
+    const logged = recurringLogs.get(logKey(String(row.id), occurrenceDate));
+    if (logged !== undefined) return logged;
+    const now = new Date();
+    const isCurrentMonth = occurrenceDate.slice(0, 7) === `${now.getFullYear()}-${pad2(now.getMonth() + 1)}`;
+    return isCurrentMonth && Boolean(row.is_pointed);
+};
+
+// One month of virtual occurrences, like GET /api/budget/recurring?month&year:
+// active series, started, not past recurrence_until, expanded over the month.
+function recurringForMonth(month: number, year: number): Json[] {
+    const range = monthRange(year, month);
+    return expandSeries((store.budgetRecurring as Json[]).filter((r) => r.is_active !== false), range.start, range.end)
+        .map((occurrence): Json => ({
+            ...occurrence,
+            is_pointed: pointedOccurrence(occurrence, String(occurrence.occurrence_date)),
+        }))
+        .sort((a, b) => String(a.occurrence_date).localeCompare(String(b.occurrence_date))
+            || String(a.label).localeCompare(String(b.label)));
+}
+
+// GET /api/budget/forecast?month&year (&as_of): the server carries forward every
+// prior movement (openingBalance) and splits the month's recurring occurrences
+// into due (occurrence_date <= as_of) and upcoming. Pointing no longer controls
+// the balances — it is reconciliation only.
+function budgetForecast(month: number, year: number, asOfValue: string) {
+    const range = monthRange(year, month);
     const entries = entriesForMonth(month, year);
-    const income = entries.filter((e) => !e.is_expense).reduce((s, e) => s + num(e.amount), 0);
+    const oneTimeIncome = entries.filter((e) => !e.is_expense).reduce((s, e) => s + num(e.amount), 0);
     const oneTimeExpenses = entries.filter((e) => e.is_expense).reduce((s, e) => s + num(e.amount), 0);
-    const recurring = recurringForMonth(month, year);
-    const pointedRecurring = recurring.filter((r) => r.is_pointed).reduce((s, r) => s + num(r.amount), 0);
-    const unpointedRecurring = recurring.filter((r) => !r.is_pointed).reduce((s, r) => s + num(r.amount), 0);
-    const currentBalance = income - oneTimeExpenses - pointedRecurring;
-    return { income, oneTimeExpenses, pointedRecurring, unpointedRecurring, currentBalance, forecastBalance: currentBalance - unpointedRecurring };
+
+    // Carry-forward: one-off entries before the month plus the occurrences of
+    // active series up to the day before it.
+    const dayBefore = parseDay(range.start)!;
+    dayBefore.setUTCDate(dayBefore.getUTCDate() - 1);
+    const historicalEnd = isoDay(dayBefore);
+    const activeSeries = (store.budgetRecurring as Json[]).filter((r) => r.is_active !== false);
+    const earliestStart = activeSeries.reduce(
+        (min, r) => {
+            const start = String(demoSeries(r).start_date);
+            return start < min ? start : min;
+        },
+        historicalEnd
+    );
+    let openingBalance = 0;
+    for (const e of store.budgetEntries as Json[]) {
+        if (String(e.date) < range.start) openingBalance += e.is_expense ? -num(e.amount) : num(e.amount);
+    }
+    if (historicalEnd >= earliestStart) {
+        for (const o of expandSeries(activeSeries, earliestStart, historicalEnd)) {
+            openingBalance += o.is_expense ? -num(o.amount) : num(o.amount);
+        }
+    }
+
+    // The client sends its local date so "today" follows the family's timezone.
+    const cutoff = asOfValue < range.start ? '' : asOfValue > range.end ? range.end : asOfValue;
+    let dueRecurringIncome = 0;
+    let dueRecurringExpenses = 0;
+    let upcomingRecurringIncome = 0;
+    let upcomingRecurringExpenses = 0;
+    for (const occurrence of expandSeries(activeSeries, range.start, range.end)) {
+        const amount = num(occurrence.amount);
+        const due = Boolean(cutoff) && String(occurrence.occurrence_date) <= cutoff;
+        if (occurrence.is_expense) {
+            if (due) dueRecurringExpenses += amount;
+            else upcomingRecurringExpenses += amount;
+        } else if (due) dueRecurringIncome += amount;
+        else upcomingRecurringIncome += amount;
+    }
+
+    const currentBalance = openingBalance + oneTimeIncome - oneTimeExpenses + dueRecurringIncome - dueRecurringExpenses;
+    const forecastBalance = currentBalance + upcomingRecurringIncome - upcomingRecurringExpenses;
+    return {
+        openingBalance,
+        oneTimeIncome,
+        oneTimeExpenses,
+        dueRecurringIncome,
+        dueRecurringExpenses,
+        upcomingRecurringIncome,
+        upcomingRecurringExpenses,
+        // Compatibility aliases for older clients.
+        income: oneTimeIncome,
+        pointedRecurring: dueRecurringExpenses,
+        unpointedRecurring: upcomingRecurringExpenses,
+        currentBalance,
+        forecastBalance,
+    };
+}
+
+// GET /api/budget/forecast?months=N&variable_months=M&as_of=... (feature 11):
+// project the N months AFTER the as_of month; the one-off ("variable") part is
+// estimated as the monthly average of the last variable_months real months.
+function budgetForecastProjection(months: number, variableMonths: number, asOfValue: string) {
+    const asOf = parseDay(asOfValue)!;
+    const currentYear = asOf.getUTCFullYear();
+    const currentMonth = asOf.getUTCMonth() + 1;
+    const currentRange = monthRange(currentYear, currentMonth);
+    const activeSeries = (store.budgetRecurring as Json[]).filter((r) => r.is_active !== false);
+
+    // Opening balance: everything realized through the end of the current month.
+    let opening = 0;
+    for (const e of store.budgetEntries as Json[]) {
+        if (String(e.date) <= currentRange.end) opening += e.is_expense ? -num(e.amount) : num(e.amount);
+    }
+    for (const row of activeSeries) {
+        const start = String(demoSeries(row).start_date);
+        if (start > currentRange.end) continue;
+        for (const o of expandSeries([row], start, currentRange.end)) {
+            opening += o.is_expense ? -num(o.amount) : num(o.amount);
+        }
+    }
+
+    // Variable (one-off) estimate over the last variable_months real months,
+    // ending with the current one.
+    let estimatedVariable = 0;
+    let estimatedVariableIncome = 0;
+    if (variableMonths > 0) {
+        const first = shiftMonth(currentYear, currentMonth, -(variableMonths - 1));
+        const windowStart = monthRange(first.year, first.month).start;
+        let expenses = 0;
+        let income = 0;
+        for (const e of store.budgetEntries as Json[]) {
+            const date = String(e.date);
+            if (date < windowStart || date > currentRange.end) continue;
+            if (e.is_expense) expenses += num(e.amount);
+            else income += num(e.amount);
+        }
+        estimatedVariable = expenses / variableMonths;
+        estimatedVariableIncome = income / variableMonths;
+    }
+
+    // Horizon: the N months after the current one.
+    const horizonLast = shiftMonth(currentYear, currentMonth, months);
+    const horizonEnd = monthRange(horizonLast.year, horizonLast.month).end;
+    const horizonSeries = activeSeries.filter((r) => String(demoSeries(r).start_date) <= horizonEnd);
+    const horizon: Json[] = [];
+    let cumulative = opening;
+    for (let i = 1; i <= months; i += 1) {
+        const { year, month } = shiftMonth(currentYear, currentMonth, i);
+        const range = monthRange(year, month);
+        let recurringExpenses = 0;
+        let recurringIncome = 0;
+        for (const o of expandSeries(horizonSeries, range.start, range.end)) {
+            if (o.is_expense) recurringExpenses += num(o.amount);
+            else recurringIncome += num(o.amount);
+        }
+        const projectedExpenses = recurringExpenses + estimatedVariable;
+        const projectedIncome = recurringIncome + estimatedVariableIncome;
+        const monthlyBalance = projectedIncome - projectedExpenses;
+        cumulative += monthlyBalance;
+        horizon.push({
+            month: `${year}-${pad2(month)}`,
+            recurring_expenses: recurringExpenses,
+            recurring_income: recurringIncome,
+            estimated_variable: estimatedVariable,
+            estimated_variable_income: estimatedVariableIncome,
+            projected_expenses: projectedExpenses,
+            projected_income: projectedIncome,
+            monthly_balance: monthlyBalance,
+            cumulative_balance: cumulative,
+        });
+    }
+    return {
+        generated_at: new Date().toISOString(),
+        as_of: asOfValue,
+        horizon: months,
+        variable_months: variableMonths,
+        opening_balance: opening,
+        months: horizon,
+        assumptions: {
+            base: 'balance realized through the end of the current month (entries + recurring occurrences)',
+            variable_window_months: variableMonths,
+            no_double_count: 'pointed recurring payments live in recurring_expense_logs, not budget_entries',
+        },
+    };
 }
 
 function budgetStatistics(month: number, year: number) {
@@ -312,20 +590,397 @@ function kakeiboSummary(month: number, year: number) {
     };
 }
 
-function budgetMonthly(year: number) {
-    const totalRecurring = (store.budgetRecurring as Json[])
-        .filter((r) => r.is_active !== false)
-        .reduce((s, r) => s + num(r.amount), 0);
+// The 12-month series of a year, mirroring the server's getMonthlySeries:
+// one-off entries grouped by month plus the virtual recurring occurrences
+// bucketed by month (same series filter as everywhere: active, started, not
+// past recurrence_until). Shared by /statistics/monthly and /statistics/annual
+// so the annual totals are exactly the sum of the 12 months it returns.
+function budgetMonthlySeries(year: number) {
+    const activeSeries = (store.budgetRecurring as Json[]).filter((r) => r.is_active !== false);
     return Array.from({ length: 12 }, (_, i) => {
-        const stats = budgetStatistics(i + 1, year);
+        const month = i + 1;
+        const range = monthRange(year, month);
+        const entries = entriesForMonth(month, year);
+        const entryExpenses = entries.filter((e) => e.is_expense).reduce((s, e) => s + num(e.amount), 0);
+        const entryIncome = entries.filter((e) => !e.is_expense).reduce((s, e) => s + num(e.amount), 0);
+        let recurringExpenses = 0;
+        let recurringIncome = 0;
+        for (const o of expandSeries(activeSeries, range.start, range.end)) {
+            if (o.is_expense) recurringExpenses += num(o.amount);
+            else recurringIncome += num(o.amount);
+        }
+        const totalExpenses = entryExpenses + recurringExpenses;
+        const totalIncome = entryIncome + recurringIncome;
         return {
-            month: i + 1,
-            totalExpenses: stats.totalExpenses,
-            totalIncome: stats.totalIncome,
-            totalRecurring,
-            balance: stats.balance,
+            month,
+            totalExpenses,
+            totalIncome,
+            recurringExpenses,
+            recurringIncome,
+            balance: totalIncome - totalExpenses,
         };
     });
+}
+
+// GET /api/budget/statistics/annual?year=YYYY (feature 1, read-only).
+function budgetAnnualStatistics(year: number) {
+    const monthly = budgetMonthlySeries(year);
+    const totalExpenses = monthly.reduce((s, m) => s + m.totalExpenses, 0);
+    const totalIncome = monthly.reduce((s, m) => s + m.totalIncome, 0);
+    const balance = totalIncome - totalExpenses;
+    const hasActivity = totalExpenses !== 0 || totalIncome !== 0;
+    const best = hasActivity ? monthly.reduce((a, b) => (b.balance > a.balance ? b : a)) : null;
+    const worst = hasActivity ? monthly.reduce((a, b) => (b.balance < a.balance ? b : a)) : null;
+    // Year 1 has no previous year: report zeros instead (like the server).
+    let previousYearIncome = 0;
+    let previousYearExpenses = 0;
+    if (year > 1) {
+        const previous = budgetMonthlySeries(year - 1);
+        previousYearIncome = previous.reduce((s, m) => s + m.totalIncome, 0);
+        previousYearExpenses = previous.reduce((s, m) => s + m.totalExpenses, 0);
+    }
+    return {
+        year,
+        totalIncome,
+        totalExpenses,
+        balance,
+        savingsRate: totalIncome > 0 ? balance / totalIncome : 0,
+        monthlyAverage: balance / 12,
+        bestMonth: best ? { month: best.month, balance: best.balance } : null,
+        worstMonth: worst ? { month: worst.month, balance: worst.balance } : null,
+        previousYear: {
+            totalIncome: previousYearIncome,
+            totalExpenses: previousYearExpenses,
+            balance: previousYearIncome - previousYearExpenses,
+        },
+    };
+}
+
+// GET /api/budget/recurring/schedule (feature 2): virtual occurrences over any
+// range, never materialised. is_pointed is always false here (the pointing logs
+// are not joined), like the server.
+function budgetRecurringSchedule(startValue: string, endValue: string): Json[] {
+    const activeSeries = (store.budgetRecurring as Json[]).filter((r) => {
+        if (r.is_active === false) return false;
+        const series = demoSeries(r);
+        return String(series.start_date) <= endValue
+            && (series.recurrence_until === null || String(series.recurrence_until) >= startValue);
+    });
+    return expandSeries(activeSeries, startValue, endValue)
+        .map((occurrence): Json => ({ ...occurrence, is_pointed: false, linked_calendar_event_id: null }))
+        .sort((a, b) => String(a.occurrence_date).localeCompare(String(b.occurrence_date))
+            || String(a.label).localeCompare(String(b.label)));
+}
+
+// GET /api/budget/recurring WITHOUT month/year: the registry mode — one entry
+// per series (active or ended) with next_occurrence, annual_committed and the
+// current month's current_occurrence used for pointing.
+function budgetRecurringRegistry(asOfValue: string): Json[] {
+    const asOf = parseDay(asOfValue)!;
+    const currentRange = monthRange(asOf.getUTCFullYear(), asOf.getUTCMonth() + 1);
+    const farEnd = isoDay(new Date(asOf.getTime() + 5 * 366 * 86400000));
+    const committedYear = asOf.getUTCFullYear();
+
+    const series = (store.budgetRecurring as Json[])
+        .map((r) => demoSeries(r))
+        .sort((a, b) => String(a.start_date).localeCompare(String(b.start_date))
+            || String(a.label).localeCompare(String(b.label)));
+
+    // One expansion for the whole registry year, like the server.
+    const committedBySeries = new Map<string, number>();
+    for (const o of expandSeries(series.filter((s) => s.is_active), `${committedYear}-01-01`, `${committedYear}-12-31`)) {
+        if (!o.is_expense) continue;
+        const id = String(o.series_id);
+        committedBySeries.set(id, (committedBySeries.get(id) ?? 0) + num(o.amount));
+    }
+
+    return series.map((s) => {
+        const next = s.is_active ? expandSeries([s], asOfValue, farEnd)[0] ?? null : null;
+        const monthOccurrences = s.is_active ? expandSeries([s], currentRange.start, currentRange.end) : [];
+        const current = monthOccurrences.find((o) => String(o.occurrence_date) >= asOfValue)
+            ?? monthOccurrences[monthOccurrences.length - 1]
+            ?? null;
+        return {
+            ...s,
+            is_pointed: false,
+            linked_calendar_event_id: null,
+            series_id: s.id,
+            next_occurrence: next ? String(next.occurrence_date) : null,
+            annual_committed: round2(committedBySeries.get(String(s.id)) ?? 0),
+            current_occurrence: current
+                ? {
+                    occurrence_id: String(current.occurrence_id),
+                    occurrence_date: String(current.occurrence_date),
+                    is_pointed: pointedOccurrence(s, String(current.occurrence_date)),
+                    pointed_at: null,
+                }
+                : null,
+        };
+    });
+}
+
+// Mirrors the server's mapBudgetLimit: monthly_limit as a number, month kept
+// NULL for annual rows (never coerced to 0), year as a number.
+const mapDemoLimit = (l: Json): Json => ({
+    ...l,
+    monthly_limit: num(l.monthly_limit),
+    month: l.month === null || l.month === undefined ? null : num(l.month),
+    year: num(l.year),
+});
+
+// GET /api/budget/report (feature 10, "Explorateur"): ad-hoc read-only report
+// over one-off entries and virtual recurring occurrences. Mirrors the server:
+// presets resolved against as_of, signed amounts (net = income − expenses),
+// month split fills empty months, member split keys the unassigned (and every
+// recurring occurrence) on null.
+const REPORT_PRESETS = ['this_year', 'last_year', 'last_12_months', 'custom'];
+const REPORT_TYPES = ['expenses', 'income', 'net'];
+const REPORT_SPLITS = ['month', 'category', 'member'];
+
+function budgetReport(q: Record<string, string>, qMulti: Record<string, string[]>): Json {
+    const preset = q.range_preset;
+    if (preset !== undefined && !REPORT_PRESETS.includes(preset)) {
+        throw new Error(`range_preset must be one of ${REPORT_PRESETS.join(', ')}`);
+    }
+    const asOfValue = parseDay(q.as_of) ? String(q.as_of).slice(0, 10) : naiveNow().slice(0, 10);
+    const asOf = parseDay(asOfValue)!;
+    const asOfYear = asOf.getUTCFullYear();
+    const asOfMonth = asOf.getUTCMonth() + 1;
+
+    let rangeStart: string;
+    let rangeEnd: string;
+    if (preset === 'this_year') {
+        rangeStart = `${asOfYear}-01-01`;
+        rangeEnd = `${asOfYear}-12-31`;
+    } else if (preset === 'last_year') {
+        rangeStart = `${asOfYear - 1}-01-01`;
+        rangeEnd = `${asOfYear - 1}-12-31`;
+    } else if (preset === 'last_12_months') {
+        const first = shiftMonth(asOfYear, asOfMonth, -11);
+        rangeStart = monthRange(first.year, first.month).start;
+        rangeEnd = monthRange(asOfYear, asOfMonth).end;
+    } else {
+        const start = parseDay(q.start_date);
+        const end = parseDay(q.end_date);
+        if (!start || !end) {
+            throw new Error('range_preset (this_year, last_year, last_12_months) or start_date + end_date are required');
+        }
+        rangeStart = isoDay(start);
+        rangeEnd = isoDay(end);
+    }
+    if (rangeStart > rangeEnd) throw new Error('start_date must not be after end_date');
+    if ((parseDay(rangeEnd)!.getTime() - parseDay(rangeStart)!.getTime()) / 86400000 > 5 * 366) {
+        throw new Error('date range too large (5 years max)');
+    }
+
+    const type = q.type ?? 'expenses';
+    if (!REPORT_TYPES.includes(type)) throw new Error(`type must be one of ${REPORT_TYPES.join(', ')}`);
+    const split = q.split ?? 'month';
+    if (!REPORT_SPLITS.includes(split)) throw new Error(`split must be one of ${REPORT_SPLITS.join(', ')}`);
+    const includeRecurring = q.include_recurring === undefined
+        ? true
+        : !(q.include_recurring === 'false' || q.include_recurring === '0');
+    // Legacy comma-joined `categories` (trimmed) + repeated singular `category`
+    // params (exact raw values, commas preserved).
+    const categories = [...new Set([
+        ...(q.categories ?? '').split(',').map((c) => c.trim()).filter(Boolean),
+        ...(qMulti.category ?? []),
+    ])];
+    const members = (q.members ?? '').split(',').map((m) => m.trim()).filter(Boolean);
+
+    // One-off entries, same filter semantics as GET /entries.
+    const entries = (store.budgetEntries as Json[]).filter((e) => {
+        const date = String(e.date);
+        if (date < rangeStart || date > rangeEnd) return false;
+        if (type === 'expenses' && !e.is_expense) return false;
+        if (type === 'income' && e.is_expense) return false;
+        if (categories.length > 0 && !categories.includes(String(e.category))) return false;
+        if (members.length > 0 && !members.includes(String(e.assigned_to))) return false;
+        return true;
+    });
+
+    // Virtual recurring occurrences over the range (same series filter as the
+    // statistics routes). The members filter does not apply: an occurrence has
+    // no assigned member.
+    let occurrences: Json[] = [];
+    if (includeRecurring) {
+        const series = (store.budgetRecurring as Json[])
+            .map((r) => demoSeries(r))
+            .filter((s) => s.is_active
+                && (type === 'expenses' ? s.is_expense : type === 'income' ? !s.is_expense : true)
+                && (categories.length === 0 || categories.includes(String(s.category)))
+                && String(s.start_date) <= rangeEnd
+                && (s.recurrence_until === null || String(s.recurrence_until) >= rangeStart));
+        occurrences = expandSeries(series, rangeStart, rangeEnd);
+    }
+
+    // Bucketing. Signed amount: expenses and income count positive in their own
+    // type; net = income − expenses.
+    const signed = (amount: number, isExpense: boolean) => (type === 'net' ? (isExpense ? -amount : amount) : amount);
+    interface Bucket { total: number; count: number; recurring_total: number; categories: Map<string, number>; }
+    const emptyBucket = (): Bucket => ({ total: 0, count: 0, recurring_total: 0, categories: new Map() });
+    const buckets = new Map<string | null, Bucket>();
+    const bucketFor = (key: string | null): Bucket => {
+        let bucket = buckets.get(key);
+        if (!bucket) {
+            bucket = emptyBucket();
+            buckets.set(key, bucket);
+        }
+        return bucket;
+    };
+    const keyOf = (dateValue: unknown, category: unknown, assignedTo: unknown): string | null => {
+        if (split === 'month') return String(dateValue).slice(0, 7);
+        if (split === 'category') return String(category ?? '');
+        return assignedTo ? String(assignedTo) : null;
+    };
+    for (const e of entries) {
+        const bucket = bucketFor(keyOf(e.date, e.category, e.assigned_to));
+        const value = signed(num(e.amount), Boolean(e.is_expense));
+        const category = String(e.category);
+        bucket.total += value;
+        bucket.categories.set(category, (bucket.categories.get(category) ?? 0) + value);
+        bucket.count += 1;
+    }
+    for (const o of occurrences) {
+        const bucket = bucketFor(keyOf(o.occurrence_date, o.category, null));
+        const value = signed(num(o.amount), Boolean(o.is_expense));
+        const category = String(o.category ?? '');
+        bucket.total += value;
+        bucket.categories.set(category, (bucket.categories.get(category) ?? 0) + value);
+        bucket.count += 1;
+        bucket.recurring_total += value;
+    }
+
+    const memberNames = new Map((store.familyMembers as Json[]).map((m) => [String(m.id), String(m.name)]));
+    const toRow = (key: string | null, bucket: Bucket) => ({
+        key,
+        label: split === 'member' ? (key === null ? null : memberNames.get(key) ?? null) : key,
+        total: round2(bucket.total),
+        count: bucket.count,
+        average: bucket.count > 0 ? round2(bucket.total / bucket.count) : 0,
+        recurring_total: round2(bucket.recurring_total),
+        categories: [...bucket.categories.entries()]
+            .map(([category, total]) => ({ category, total: round2(total) }))
+            .sort((a, b) => Math.abs(b.total) - Math.abs(a.total)
+                || (a.category < b.category ? -1 : a.category > b.category ? 1 : 0)),
+    });
+
+    let rows: Array<ReturnType<typeof toRow>>;
+    if (split === 'month') {
+        // Every month of the range, empty ones included (chart-ready).
+        const first = parseDay(rangeStart)!;
+        const months: string[] = [];
+        let cursor = { year: first.getUTCFullYear(), month: first.getUTCMonth() + 1 };
+        while (`${cursor.year}-${pad2(cursor.month)}` <= rangeEnd.slice(0, 7)) {
+            months.push(`${cursor.year}-${pad2(cursor.month)}`);
+            cursor = shiftMonth(cursor.year, cursor.month, 1);
+            if (months.length > 62) break; // the range is capped at 5 years anyway
+        }
+        rows = months.map((monthKey) => toRow(monthKey, buckets.get(monthKey) ?? emptyBucket()));
+    } else {
+        rows = [...buckets.entries()]
+            .sort((a, b) => b[1].total - a[1].total)
+            .map(([key, bucket]) => toRow(key, bucket));
+    }
+
+    const summary = {
+        total: round2(rows.reduce((sum, row) => sum + row.total, 0)),
+        count: rows.reduce((sum, row) => sum + row.count, 0),
+        average: 0,
+        recurring_total: round2(rows.reduce((sum, row) => sum + row.recurring_total, 0)),
+    };
+    summary.average = summary.count > 0 ? round2(summary.total / summary.count) : 0;
+
+    return {
+        range: { preset: preset ?? 'custom', start_date: rangeStart, end_date: rangeEnd },
+        params: { type, split, include_recurring: includeRecurring, categories, members },
+        summary,
+        rows,
+    };
+}
+
+// Per-month savings goals and end-of-year notes (annual/0004), in memory like
+// everything else in the demo. The monthly view keeps its single kakeiboState;
+// the annual view reads the per-month goals written by PUT /api/kakeibo/month.
+const kakeiboMonthGoals = new Map<string, number>(); // key `${year}:${month}`
+const kakeiboAnnualNotes = new Map<number, string | null>();
+
+// GET /api/kakeibo/annual?year=YYYY (feature 5).
+function kakeiboAnnualSummary(year: number) {
+    const salaryIncome = (store.familyMembers as Json[]).reduce((s, m) => s + num(m.monthly_income), 0);
+    const yearStart = `${year}-01-01`;
+    const yearEnd = `${year}-12-31`;
+    // Same series filter as the monthly view: active expense series, started,
+    // not past recurrence_until.
+    const series = (store.budgetRecurring as Json[])
+        .map((r) => demoSeries(r))
+        .filter((s) => s.is_active && s.is_expense
+            && String(s.start_date) <= yearEnd
+            && (s.recurrence_until === null || String(s.recurrence_until) >= yearStart));
+    const occurrences = expandSeries(series, yearStart, yearEnd);
+
+    const months = Array.from({ length: 12 }, (_, i) => ({
+        month: i + 1,
+        extraIncome: 0,
+        expenses: 0,
+        byCategory: new Map<string, number>(),
+    }));
+    const yearByCategory = new Map<string, number>();
+    for (const e of store.budgetEntries as Json[]) {
+        const date = String(e.date);
+        if (date < yearStart || date > yearEnd) continue;
+        const bucket = months[monthOf(date) - 1];
+        const amount = num(e.amount);
+        if (e.is_expense) {
+            bucket.expenses += amount;
+            const category = String(e.category);
+            bucket.byCategory.set(category, (bucket.byCategory.get(category) ?? 0) + amount);
+            yearByCategory.set(category, (yearByCategory.get(category) ?? 0) + amount);
+        } else {
+            bucket.extraIncome += amount;
+        }
+    }
+    for (const o of occurrences) {
+        const bucket = months[monthOf(String(o.occurrence_date)) - 1];
+        const amount = num(o.amount);
+        bucket.expenses += amount;
+        const category = String(o.category);
+        bucket.byCategory.set(category, (bucket.byCategory.get(category) ?? 0) + amount);
+        yearByCategory.set(category, (yearByCategory.get(category) ?? 0) + amount);
+    }
+
+    const goalByMonth = new Map<number, number>();
+    for (let month = 1; month <= 12; month += 1) {
+        const goal = kakeiboMonthGoals.get(`${year}:${month}`);
+        if (goal !== undefined) goalByMonth.set(month, goal);
+    }
+    const goalsTotal = [...goalByMonth.values()].reduce((s, v) => s + v, 0);
+
+    // Pillars over the whole year.
+    const byPillar: Record<string, number> = { survival: 0, wants: 0, culture: 0, extra: 0 };
+    const byCategory = [...yearByCategory.entries()].map(([category, amount]) => {
+        const pillar = pillarFor(category);
+        byPillar[pillar] += amount;
+        return { category, amount, pillar };
+    }).sort((a, b) => b.amount - a.amount);
+
+    const monthly = months.map((m) => ({
+        month: m.month,
+        savings_goal: goalByMonth.get(m.month) ?? 0,
+        realized: salaryIncome + m.extraIncome - m.expenses,
+    }));
+    const realizedTotal = monthly.reduce((s, m) => s + m.realized, 0);
+
+    return {
+        year,
+        goalsTotal,
+        realizedTotal,
+        savingsGoalReached: realizedTotal >= goalsTotal,
+        byPillar,
+        byCategory,
+        monthly,
+        notes: kakeiboAnnualNotes.get(year) ?? null,
+    };
 }
 
 // Simplified in-browser mirror of POST /api/meals/generate. The production
@@ -456,7 +1111,7 @@ function generateDemoMeals(body: Json): Json {
     };
 }
 
-async function route(method: string, path: string, q: Record<string, string>, body: Json): Promise<unknown> {
+async function route(method: string, path: string, q: Record<string, string>, qMulti: Record<string, string[]>, body: Json): Promise<unknown> {
     const seg = path.split('/').filter(Boolean); // e.g. ['api','tasks','123']
     const last = seg[seg.length - 1];
 
@@ -991,12 +1646,59 @@ async function route(method: string, path: string, q: Record<string, string>, bo
     }
 
     // ── Budget ──────────────────────────────────────────────────────────────────
-    if (path === '/api/budget/forecast') { const { month, year } = monthYearOf(q); return ok(budgetForecast(month, year)); }
+    // With ?months=N the forecast route projects the N following months
+    // (feature 11); without it, the historical month mode is unchanged.
+    if (path === '/api/budget/forecast') {
+        const asOfValue = parseDay(q.as_of) ? String(q.as_of).slice(0, 10) : naiveNow().slice(0, 10);
+        if (q.months !== undefined) {
+            const months = Number(q.months);
+            if (!Number.isInteger(months) || months < 1 || months > 24) {
+                throw new Error('months must be an integer between 1 and 24'); // mirrors the server's 400
+            }
+            const variableMonths = q.variable_months === undefined ? 6 : Number(q.variable_months);
+            if (!Number.isInteger(variableMonths) || variableMonths < 0 || variableMonths > 36) {
+                throw new Error('variable_months must be an integer between 0 and 36'); // mirrors the server's 400
+            }
+            return ok(budgetForecastProjection(months, variableMonths, asOfValue));
+        }
+        const { month, year } = monthYearOf(q);
+        return ok(budgetForecast(month, year, asOfValue));
+    }
     if (path === '/api/budget/statistics') { const { month, year } = monthYearOf(q); return ok(budgetStatistics(month, year)); }
-    if (path === '/api/budget/statistics/monthly') return ok(budgetMonthly(monthYearOf(q).year));
+    if (path === '/api/budget/statistics/monthly') return ok(budgetMonthlySeries(monthYearOf(q).year));
+    if (path === '/api/budget/statistics/annual') {
+        const year = Number(q.year);
+        if (!Number.isInteger(year) || year < 1 || year > 9999) {
+            throw new Error('year must be an integer between 1 and 9999'); // mirrors the server's 400
+        }
+        return ok(budgetAnnualStatistics(year));
+    }
+    // Feature 10, "Explorateur": ad-hoc read-only report.
+    if (path === '/api/budget/report') return ok(budgetReport(q, qMulti));
+    // Feature 13: the demo has no Paperless configuration.
+    if (path === '/api/budget/paperless/status') return ok({ configured: false });
 
     // ── Kakeibo ───────────────────────────────────────────────────────────────
     if (path === '/api/kakeibo') { const { month, year } = monthYearOf(q); return ok(kakeiboSummary(month, year)); }
+    if (path === '/api/kakeibo/annual') {
+        const year = Number(q.year);
+        if (!Number.isInteger(year) || year < 1 || year > 9999) {
+            throw new Error('year must be an integer between 1 and 9999'); // mirrors the server's 400
+        }
+        return ok(kakeiboAnnualSummary(year));
+    }
+    if (path === '/api/kakeibo/annual/notes' && method === 'PUT') {
+        const year = Number(body.year);
+        if (!Number.isInteger(year) || year < 1 || year > 9999) {
+            throw new Error('year must be an integer between 1 and 9999'); // mirrors the server's 400
+        }
+        if (body.notes === undefined) throw new Error('notes is required (string, or null to clear)');
+        const cleanNotes = body.notes === null
+            ? null
+            : typeof body.notes === 'string' ? body.notes.slice(0, 2000) : null;
+        kakeiboAnnualNotes.set(year, cleanNotes);
+        return ok({ year, notes: cleanNotes });
+    }
     if (path === '/api/kakeibo/income' && method === 'PUT') {
         const incomes = (body.incomes || {}) as Record<string, number>;
         store.familyMembers = (store.familyMembers as Json[]).map((m) =>
@@ -1006,6 +1708,10 @@ async function route(method: string, path: string, q: Record<string, string>, bo
     if (path === '/api/kakeibo/month' && method === 'PUT') {
         kakeiboState.savingsGoal = num(body.savings_goal);
         kakeiboState.notes = typeof body.notes === 'string' ? body.notes : '';
+        // The annual view reads per-month goals (kakeibo_months on the server).
+        const goalYear = num(body.year) || new Date().getFullYear();
+        const goalMonth = num(body.month) || new Date().getMonth() + 1;
+        kakeiboMonthGoals.set(`${goalYear}:${goalMonth}`, num(body.savings_goal));
         return ok({});
     }
     if (path === '/api/kakeibo/pillars') {
@@ -1014,19 +1720,64 @@ async function route(method: string, path: string, q: Record<string, string>, bo
         for (const c of budget) mapping[c] = pillarFor(c);
         return ok({ pillars: ['survival', 'wants', 'culture', 'extra'], mapping });
     }
-    if (path === '/api/budget/recurring' && method === 'GET') { const { month, year } = monthYearOf(q); return ok(recurringForMonth(month, year)); }
-    if (path === '/api/budget/recurring' && method === 'POST') return ok(create('budgetRecurring', { is_active: true, is_pointed: false, ...body }));
+    if (path === '/api/budget/recurring' && method === 'GET') {
+        // Registry mode: no month AND no year → one entry per series, like the
+        // server. With month/year (both, or either one defaulted), the
+        // historical month view below.
+        if (q.month === undefined && q.year === undefined) {
+            const asOfValue = parseDay(q.as_of) ? String(q.as_of).slice(0, 10) : naiveNow().slice(0, 10);
+            return ok(budgetRecurringRegistry(asOfValue));
+        }
+        const { month, year } = monthYearOf(q);
+        return ok(recurringForMonth(month, year));
+    }
+    if (path === '/api/budget/recurring/schedule' && method === 'GET') {
+        const start = parseDay(q.start_date ?? q.start);
+        const end = parseDay(q.end_date ?? q.end);
+        if (!start || !end) throw new Error('valid start_date and end_date are required'); // mirrors the server's 400
+        if (isoDay(start) > isoDay(end)) throw new Error('start_date must not be after end_date');
+        if ((end.getTime() - start.getTime()) / 86400000 > 5 * 366) throw new Error('date range too large (5 years max)');
+        return ok(budgetRecurringSchedule(isoDay(start), isoDay(end)));
+    }
+    if (path === '/api/budget/recurring' && method === 'POST') {
+        // Like the server: debit_day is derived from start_date's day.
+        const start = parseDay(body.start_date);
+        const debitDay = start ? start.getUTCDate() : (num(body.debit_day) || 1);
+        return ok(create('budgetRecurring', { is_active: true, is_pointed: false, ...body, debit_day: debitDay }));
+    }
+    if (seg[1] === 'budget' && seg[2] === 'recurring' && seg.length === 5 && seg[4] === 'reminder' && method === 'PUT') {
+        // Feature 3, mechanism B: the budget reminder "J-X days" on its own endpoint.
+        const raw = body.reminder_days;
+        if (raw === undefined) throw new Error('reminder_days is required (integer 0-365, or null to clear)');
+        let reminderDays: number | null = null;
+        if (raw !== null) {
+            const parsed = typeof raw === 'number' ? raw : Number(raw);
+            if (!Number.isInteger(parsed) || parsed < 0 || parsed > 365) {
+                throw new Error('reminder_days must be an integer between 0 and 365, or null'); // mirrors the server's 400
+            }
+            reminderDays = parsed;
+        }
+        const existing = (store.budgetRecurring as Json[]).find((r) => r.id === seg[3]);
+        if (!existing) throw new Error('Recurring transaction not found'); // mirrors the server's 404
+        const updated = update('budgetRecurring', seg[3], { reminder_days: reminderDays })!;
+        return ok({ ...demoSeries(updated), is_pointed: false });
+    }
     if (seg[1] === 'budget' && seg[2] === 'recurring' && seg[4] === 'point') {
-        const now = new Date();
-        const occurrence = typeof body.occurrence_date === 'string' ? body.occurrence_date : '';
-        const month = num(occurrence.slice(5, 7)) || num(body.month) || now.getMonth() + 1;
-        const year = num(occurrence.slice(0, 4)) || num(body.year) || now.getFullYear();
-        recurringLogs.set(logKey(seg[3], month, year), Boolean(body.is_pointed));
+        // Pointing is reconciliation only: one log entry per occurrence date.
+        const occurrence = typeof body.occurrence_date === 'string' ? body.occurrence_date.slice(0, 10) : '';
+        if (!parseDay(occurrence)) throw new Error('valid occurrence_date is required'); // mirrors the server's 400
         const item = (store.budgetRecurring as Json[]).find((r) => r.id === seg[3]);
+        if (!item) throw new Error('Recurring transaction not found'); // mirrors the server's 404
+        recurringLogs.set(logKey(seg[3], occurrence), Boolean(body.is_pointed));
         return ok({ ...item, is_pointed: Boolean(body.is_pointed) });
     }
     if (seg[1] === 'budget' && seg[2] === 'recurring' && seg.length === 4) {
-        if (method === 'PUT') return ok(update('budgetRecurring', seg[3], body));
+        if (method === 'PUT') {
+            // Like the server: debit_day follows start_date's day.
+            const start = parseDay(body.start_date);
+            const patch = start ? { ...body, debit_day: start.getUTCDate() } : body;
+            return ok(update('budgetRecurring', seg[3], patch));
+        }
         if (method === 'DELETE') { remove('budgetRecurring', seg[3]); return ok({}); }
     }
     if (path === '/api/budget/entries' && method === 'GET') {
@@ -1041,13 +1792,63 @@ async function route(method: string, path: string, q: Record<string, string>, bo
         if (method === 'DELETE') { remove('budgetEntries', seg[3]); return ok({}); }
     }
     if (path === '/api/budget/limits' && method === 'GET') {
+        // scope=all (default) | monthly | annual, like the server: an additive
+        // filter so clients can request one kind without guessing NULLs.
+        const scope = q.scope ?? 'all';
+        if (scope !== 'all' && scope !== 'monthly' && scope !== 'annual') {
+            throw new Error('scope must be all, monthly or annual'); // mirrors the server's 400
+        }
         let list = store.budgetLimits as Json[];
+        if (scope === 'monthly') list = list.filter((l) => l.month !== null && l.month !== undefined);
+        if (scope === 'annual') list = list.filter((l) => l.month === null || l.month === undefined);
         if (q.month) list = list.filter((l) => num(l.month) === parseInt(q.month, 10));
         if (q.year) list = list.filter((l) => num(l.year) === parseInt(q.year, 10));
-        return ok(list);
+        return ok(list.map(mapDemoLimit));
+    }
+    // Annual category limits (annual/0002): budget_limits rows with month = NULL.
+    if (path === '/api/budget/limits/annual' && method === 'GET') {
+        let list = (store.budgetLimits as Json[]).filter((l) => l.month === null || l.month === undefined);
+        if (q.year !== undefined) {
+            const parsedYear = Number(q.year);
+            if (!Number.isFinite(parsedYear)) throw new Error('year must be a number'); // mirrors the server's 400
+            list = list.filter((l) => num(l.year) === parsedYear);
+        }
+        return ok(list.map(mapDemoLimit)
+            .sort((a, b) => String(a.category).localeCompare(String(b.category))));
+    }
+    if (path === '/api/budget/limits/annual' && method === 'PUT') {
+        // Upsert the annual limit of a category for a year (month stays NULL).
+        const category = typeof body.category === 'string' ? body.category.trim() : '';
+        const limit = num(body.annual_limit);
+        const year = Number(body.year);
+        if (!category || !Number.isFinite(limit) || !Number.isInteger(year)) {
+            throw new Error('category, annual_limit and an integer year are required'); // mirrors the server's 400
+        }
+        const existing = (store.budgetLimits as Json[]).find((l) => l.category === category
+            && num(l.year) === year && (l.month === null || l.month === undefined));
+        if (existing) {
+            return ok(mapDemoLimit(update('budgetLimits', String(existing.id), { monthly_limit: limit })!));
+        }
+        return ok(mapDemoLimit(create('budgetLimits', {
+            category: category.slice(0, 50),
+            monthly_limit: limit,
+            month: null,
+            year,
+        })));
+    }
+    if (seg[1] === 'budget' && seg[2] === 'limits' && seg[3] === 'annual' && seg.length === 5 && method === 'DELETE') {
+        const target = (store.budgetLimits as Json[]).find((l) => l.id === seg[4]
+            && (l.month === null || l.month === undefined));
+        if (!target) throw new Error('Annual limit not found'); // mirrors the server's 404
+        remove('budgetLimits', seg[4]);
+        return ok({ message: 'Annual limit deleted' });
     }
     if (path === '/api/budget/limits' && method === 'POST') {
-        const existing = (store.budgetLimits as Json[]).find((l) => l.category === body.category);
+        // Monthly limit upsert on (category, month, year), like the server's
+        // ON CONFLICT target — an annual row (month = null) is never matched.
+        const existing = (store.budgetLimits as Json[]).find((l) => l.category === body.category
+            && l.month !== null && l.month !== undefined
+            && num(l.month) === num(body.month) && num(l.year) === num(body.year));
         if (existing) return ok(update('budgetLimits', existing.id as string, body));
         return ok(create('budgetLimits', body));
     }
@@ -1202,15 +2003,30 @@ async function route(method: string, path: string, q: Record<string, string>, bo
     if (seg[1] === 'notifications' && last === 'read') { update('notifications', seg[2], { is_read: true }); return ok({}); }
 
     // ── Data export/import ──────────────────────────────────────────────────────
-    if (path === '/api/data/export') return ok({
-        ...store,
-        format: 'openfamily-portable',
-        version: '2.0',
-        appVersion: 'demo',
-        exportedAt: new Date().toISOString(),
-        scope: 'family',
-    });
-    if (path === '/api/data/import') return ok({ format: 'openfamily-portable', version: '2.0', imported: {} });
+    if (path === '/api/data/export') {
+        // Portable format 2.1: like the server, the monthly limits stay in the
+        // `budget_limits` key (importable as-is by an official image) and the
+        // annual rows (month = null) ride in `annual_budget_limits`, a key
+        // older importers ignore.
+        const limits = store.budgetLimits as Json[];
+        const rest: Json = { ...store };
+        delete rest.budgetLimits;
+        return ok({
+            ...rest,
+            budget_limits: limits
+                .filter((l) => l.month !== null && l.month !== undefined)
+                .map(mapDemoLimit),
+            annual_budget_limits: limits
+                .filter((l) => l.month === null || l.month === undefined)
+                .map(mapDemoLimit),
+            format: 'openfamily-portable',
+            version: '2.1',
+            appVersion: 'demo',
+            exportedAt: new Date().toISOString(),
+            scope: 'family',
+        });
+    }
+    if (path === '/api/data/import') return ok({ format: 'openfamily-portable', version: '2.1', imported: {} });
 
     // Fallback: empty success so the UI never crashes in the demo.
     return ok([]);
@@ -1219,6 +2035,7 @@ async function route(method: string, path: string, q: Record<string, string>, bo
 export async function mockRequest<T>(method: string, endpoint: string, body?: unknown): Promise<T> {
     const path = stripQuery(endpoint);
     const q = queryParams(endpoint);
-    const result = await route(method.toUpperCase(), path, q, (body as Json) || {});
+    const qMulti = queryParamsMulti(endpoint);
+    const result = await route(method.toUpperCase(), path, q, qMulti, (body as Json) || {});
     return result as T;
 }

@@ -52,10 +52,11 @@ const RegionalPreferences: React.FC = () => {
                         <h3 className="text-caption font-semibold text-foreground">{t('regional.title')}</h3>
                         <p className="mt-1 text-micro text-muted-foreground">{t('regional.subtitle')}</p>
                         <div className="mt-4 max-w-xs">
-                            <label className="mb-1.5 block text-label font-medium text-foreground">
+                            <span id="regional-weekstart-label" className="mb-1.5 block text-label font-medium text-foreground">
                                 {t('regional.weekStart')}
-                            </label>
+                            </span>
                             <Select
+                                aria-labelledby="regional-weekstart-label"
                                 value={saved ? String(saved) : ''}
                                 onValueChange={(value) => void handleChange(value)}
                                 options={options}

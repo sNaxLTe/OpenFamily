@@ -222,9 +222,9 @@ const WebhooksCard: React.FC = () => {
                                             {' · '}
                                             {hook.events.length === 0 ? t('webhooks.allEvents') : hook.events.map(label).join(', ')}
                                         </p>
-                                        <p className={`text-micro ${hook.last_error ? 'text-danger' : 'text-muted-foreground'}`}>{outcome(hook)}</p>
+                                        <p className={`text-micro ${hook.last_error ? 'text-danger-ink' : 'text-muted-foreground'}`}>{outcome(hook)}</p>
                                         {tested?.id === hook.id && (
-                                            <p className={`mt-1 text-micro ${tested.delivery.ok ? 'text-success' : 'text-danger'}`}>
+                                            <p className={`mt-1 text-micro ${tested.delivery.ok ? 'text-success-ink' : 'text-danger-ink'}`}>
                                                 {tested.delivery.ok
                                                     ? t('webhooks.testOk', { status: tested.delivery.status })
                                                     : t('webhooks.testFailed', { reason: tested.delivery.error ?? '' })}
@@ -238,7 +238,7 @@ const WebhooksCard: React.FC = () => {
                                             <Button type="button" variant="ghost" size="sm" disabled={busyId === hook.id} onClick={() => void toggle(hook)}>
                                                 {hook.enabled ? t('webhooks.disable') : t('webhooks.enable')}
                                             </Button>
-                                            <Button type="button" variant="ghost" size="sm" className="text-danger" onClick={() => void remove(hook)}>
+                                            <Button type="button" variant="ghost" size="sm" className="text-danger-ink" onClick={() => void remove(hook)}>
                                                 <Trash2 className="mr-2 h-4 w-4" />
                                                 {t('webhooks.remove')}
                                             </Button>
@@ -281,7 +281,7 @@ const WebhooksCard: React.FC = () => {
                                             onClick={() => setEvents([])}
                                             className={`rounded-pill border px-3 py-1 text-micro transition-colors ${
                                                 events.length === 0
-                                                    ? 'border-primary/30 bg-primary-soft font-medium text-primary'
+                                                    ? 'border-primary/30 bg-primary-soft font-medium text-primary-ink'
                                                     : 'border-border text-muted-foreground hover:text-foreground'
                                             }`}
                                         >
@@ -297,7 +297,7 @@ const WebhooksCard: React.FC = () => {
                                                     onClick={() => setEvents((prev) => (on ? prev.filter((item) => item !== entity) : [...prev, entity]))}
                                                     className={`rounded-pill border px-3 py-1 text-micro transition-colors ${
                                                         on
-                                                            ? 'border-primary/30 bg-primary-soft font-medium text-primary'
+                                                            ? 'border-primary/30 bg-primary-soft font-medium text-primary-ink'
                                                             : 'border-border text-muted-foreground hover:text-foreground'
                                                     }`}
                                                 >
@@ -312,7 +312,7 @@ const WebhooksCard: React.FC = () => {
                                 {t('webhooks.create')}
                             </Button>
                         </form>
-                        {error && <p className="mt-2 text-micro text-danger">{error}</p>}
+                        {error && <p className="mt-2 text-micro text-danger-ink">{error}</p>}
                     </div>
                 </div>
             </CardContent>

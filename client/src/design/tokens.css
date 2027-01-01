@@ -37,6 +37,13 @@
   --primary-pressed: 176 54 74;
   --primary-soft: 247 227 222;
 
+  /* Rôles du correctif contraste (phase 1) : --primary reste réservé aux
+     bordures/ring/icônes (objets non-texte, >= 3:1) ; --primary-action porte
+     les fonds de contrôles (label en --primary-foreground, >= 4.5:1) ;
+     --primary-ink porte les textes sur fonds clairs (>= 4.5:1). */
+  --primary-action: 216 54 78;
+  --primary-ink: 176 54 74;
+
   /* Pêche/abricot - secondaire chaud repris du dégradé "Family" */
   --peach: 219 138 78;
   /* Prune - repris du fond du logo, 3e teinte data-viz */
@@ -47,15 +54,28 @@
   --muted: 241 233 219;
   --muted-foreground: 110 95 102;
   --accent: 247 227 222;
-  --accent-foreground: 220 74 96;
+  --accent-foreground: 176 54 74;
 
   --destructive: 200 67 78;
   --destructive-foreground: 255 255 255;
+
+  /* Rôles destructive (phase 3) : --destructive reste réservé aux bordures,
+     teintes et ring ; --destructive-action porte les fonds de contrôles
+     (label --destructive-foreground >= 4.5:1) ; --destructive-ink porte les
+     textes et icônes destructives (>= 4.5:1 sur les fonds clairs et teintés). */
+  --destructive-action: 176 54 74;
+  --destructive-ink: 163 32 54;
 
   --success: 78 138 90;
   --warning: 196 154 69;
   --danger: 200 67 78;
   --info: 122 82 112;
+
+  /* Encres texte des couleurs sémantiques (>= 4.5:1 sur les fonds clairs) ;
+     les tokens ci-dessus restent utilisés pour les fonds teintés et bordures. */
+  --success-ink: 65 114 75;
+  --warning-ink: 128 99 41;
+  --danger-ink: 163 32 54;
 
   --border: 231 220 204;
   --border-strong: 212 198 178;
@@ -111,6 +131,11 @@
   --primary-pressed: 220 74 96;
   --primary-soft: 42 24 27;
 
+  /* Dark : action/ink reprennent les couleurs actuelles, aucun rendu ne change
+     (ratios vérifiés dans design/tokens.test.ts). */
+  --primary-action: 238 98 119;
+  --primary-ink: 238 98 119;
+
   --peach: 232 164 116;
   --plum: 168 138 160;
 
@@ -124,10 +149,19 @@
   --destructive: 236 110 120;
   --destructive-foreground: 32 12 17;
 
+  /* Dark : action/ink reprennent la couleur destructive actuelle — aucun
+     rendu dark ne change (ratios vérifiés dans design/tokens.test.ts). */
+  --destructive-action: 236 110 120;
+  --destructive-ink: 236 110 120;
+
   --success: 96 166 112;
   --warning: 214 180 96;
   --danger: 236 110 120;
   --info: 168 138 160;
+
+  --success-ink: 96 166 112;
+  --warning-ink: 214 180 96;
+  --danger-ink: 236 110 120;
 
   --border: 41 40 43;
   --border-strong: 58 57 61;
@@ -154,56 +188,73 @@
 
 /* Accent colours. Each one gives the colour, its two pressed shades, the soft
    tint behind what is selected and the colour of text set on it, for the
-   light theme then for the dark one. */
+   light theme then for the dark one. Each block also sets the contrast roles:
+   --primary-action (control fills) and --primary-ink (text), and
+   --accent-foreground follows the ink. In the dark theme action/ink keep the
+   current colours so no rendering changes. */
 :root[data-accent='blue'] {
   --primary: 37 99 235; --primary-hover: 29 78 216; --primary-pressed: 30 64 175;
   --primary-soft: 224 233 252; --primary-foreground: 255 255 255;
-  --accent: 224 233 252; --accent-foreground: 37 99 235; --ring: 37 99 235;
+  --primary-action: 37 99 235; --primary-ink: 29 78 216;
+  --accent: 224 233 252; --accent-foreground: 29 78 216; --ring: 37 99 235;
 }
 :root[data-accent='green'] {
   --primary: 31 138 91; --primary-hover: 25 116 76; --primary-pressed: 20 96 63;
   --primary-soft: 220 240 229; --primary-foreground: 255 255 255;
-  --accent: 220 240 229; --accent-foreground: 31 138 91; --ring: 31 138 91;
+  --primary-action: 28 122 78; --primary-ink: 23 114 69;
+  --accent: 220 240 229; --accent-foreground: 23 114 69; --ring: 31 138 91;
 }
 :root[data-accent='violet'] {
   --primary: 124 77 196; --primary-hover: 108 63 178; --primary-pressed: 92 52 153;
   --primary-soft: 236 227 248; --primary-foreground: 255 255 255;
-  --accent: 236 227 248; --accent-foreground: 124 77 196; --ring: 124 77 196;
+  --primary-action: 124 77 196; --primary-ink: 109 63 192;
+  --accent: 236 227 248; --accent-foreground: 109 63 192; --ring: 124 77 196;
 }
 :root[data-accent='orange'] {
   --primary: 204 98 30; --primary-hover: 181 85 24; --primary-pressed: 156 72 20;
   --primary-soft: 251 232 216; --primary-foreground: 255 255 255;
-  --accent: 251 232 216; --accent-foreground: 204 98 30; --ring: 204 98 30;
+  --primary-action: 180 85 26; --primary-ink: 163 77 22;
+  --accent: 251 232 216; --accent-foreground: 163 77 22; --ring: 204 98 30;
 }
 :root[data-accent='slate'] {
   --primary: 71 85 105; --primary-hover: 51 65 85; --primary-pressed: 30 41 59;
   --primary-soft: 226 232 240; --primary-foreground: 255 255 255;
+  --primary-action: 71 85 105; --primary-ink: 71 85 105;
   --accent: 226 232 240; --accent-foreground: 71 85 105; --ring: 71 85 105;
 }
 
 .dark[data-accent='blue'] {
-  --primary: 96 150 250; --primary-hover: 80 136 245; --primary-pressed: 59 118 238;
+  /* Contraste : pressed +1 par canal (translation uniforme = teinte HSL
+     inchangée) porte le label #0A1224 de 4.46:1 à 4.51:1 (WCAG AA). */
+  --primary: 96 150 250; --primary-hover: 80 136 245; --primary-pressed: 60 119 239;
   --primary-soft: 20 28 46; --primary-foreground: 10 18 36;
+  --primary-action: 96 150 250; --primary-ink: 96 150 250;
   --accent: 20 28 46; --accent-foreground: 96 150 250; --ring: 96 150 250;
 }
 .dark[data-accent='green'] {
   --primary: 84 182 132; --primary-hover: 70 168 119; --primary-pressed: 58 152 106;
   --primary-soft: 18 36 28; --primary-foreground: 8 26 18;
+  --primary-action: 84 182 132; --primary-ink: 84 182 132;
   --accent: 18 36 28; --accent-foreground: 84 182 132; --ring: 84 182 132;
 }
 .dark[data-accent='violet'] {
-  --primary: 168 132 232; --primary-hover: 155 117 224; --primary-pressed: 140 101 214;
+  /* Contraste : pressed +2 par canal (teinte HSL inchangée) porte le label
+     #160C28 de 4.43:1 à 4.55:1 (WCAG AA). */
+  --primary: 168 132 232; --primary-hover: 155 117 224; --primary-pressed: 142 103 216;
   --primary-soft: 34 26 50; --primary-foreground: 22 12 40;
+  --primary-action: 168 132 232; --primary-ink: 168 132 232;
   --accent: 34 26 50; --accent-foreground: 168 132 232; --ring: 168 132 232;
 }
 .dark[data-accent='orange'] {
   --primary: 240 148 84; --primary-hover: 232 134 68; --primary-pressed: 222 120 54;
   --primary-soft: 44 28 18; --primary-foreground: 36 18 6;
+  --primary-action: 240 148 84; --primary-ink: 240 148 84;
   --accent: 44 28 18; --accent-foreground: 240 148 84; --ring: 240 148 84;
 }
 .dark[data-accent='slate'] {
   --primary: 148 163 184; --primary-hover: 133 149 172; --primary-pressed: 118 134 158;
   --primary-soft: 32 36 44; --primary-foreground: 15 20 28;
+  --primary-action: 148 163 184; --primary-ink: 148 163 184;
   --accent: 32 36 44; --accent-foreground: 148 163 184; --ring: 148 163 184;
 }
 

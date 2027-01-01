@@ -1,9 +1,11 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../../lib/api';
+import { friendlyApiError } from '../../lib/friendlyError';
+import { useToast } from '../../components/ui';
 import { formatCurrency } from '../../lib/utils';
 import { useBudgetCategoryColors } from '../../hooks/useBudgetCategoryColors';
-import { PiggyBank, Wallet, Target, Sparkles, TrendingUp, Pencil, Check, X } from 'lucide-react';
+import { PiggyBank, Wallet, Target, Sparkles, TrendingUp, Pencil, Check, X, Lock } from 'lucide-react';
 
 // Kakeibo view of the current month. Read-only for children; parents can edit the
 // household salaries and the savings goal inline. Reuses /api/kakeibo.
@@ -42,6 +44,9 @@ interface Props {
 
 const KakeiboView: React.FC<Props> = ({ month, year, canEdit, currency, categoryLabel, reloadKey }) => {
     const { t } = useTranslation(['kakeibo', 'budget', 'common']);
+    const notesFieldId = useId();
+    const readOnlyNoteId = useId();
+    const { showToast } = useToast();
     const [data, setData] = useState<KakeiboSummary | null>(null);
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(false);
@@ -92,7 +97,7 @@ const KakeiboView: React.FC<Props> = ({ month, year, canEdit, currency, category
     }
     if (loadError || !data) {
         return (
-            <div className="rounded-xl bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger" role="alert">
+            <div className="rounded-xl bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger-ink" role="alert">
                 {t('kakeibo:errors.load')}
             </div>
         );
@@ -111,16 +116,24 @@ const KakeiboView: React.FC<Props> = ({ month, year, canEdit, currency, category
             const n = parseFloat(v.replace(',', '.'));
             incomes[id] = Number.isFinite(n) && n > 0 ? n : 0;
         }
-        await api.put('/api/kakeibo/income', { incomes });
-        setEditingIncome(false);
-        await load();
+        try {
+            await api.put('/api/kakeibo/income', { incomes });
+            setEditingIncome(false);
+            await load();
+        } catch (err) {
+            showToast({ title: friendlyApiError(err, t, 'budget:errors.save') });
+        }
     };
 
     const saveGoal = async () => {
         const n = parseFloat(goalDraft.replace(',', '.'));
-        await api.put('/api/kakeibo/month', { month, year, savings_goal: Number.isFinite(n) && n > 0 ? n : 0, notes: notesDraft });
-        setEditingGoal(false);
-        await load();
+        try {
+            await api.put('/api/kakeibo/month', { month, year, savings_goal: Number.isFinite(n) && n > 0 ? n : 0, notes: notesDraft });
+            setEditingGoal(false);
+            await load();
+        } catch (err) {
+            showToast({ title: friendlyApiError(err, t, 'budget:errors.save') });
+        }
     };
 
     const saveNotes = async () => {
@@ -128,6 +141,8 @@ const KakeiboView: React.FC<Props> = ({ month, year, canEdit, currency, category
         try {
             await api.put('/api/kakeibo/month', { month, year, savings_goal: data.savingsGoal, notes: notesDraft });
             await load();
+        } catch (err) {
+            showToast({ title: friendlyApiError(err, t, 'budget:errors.save') });
         } finally {
             setSavingNotes(false);
         }
@@ -137,21 +152,34 @@ const KakeiboView: React.FC<Props> = ({ month, year, canEdit, currency, category
 
     return (
         <div className="space-y-3">
+            {/* Read-only explanation for child accounts: reuses the existing
+                budget:readOnly text (same wording as the Budget tab banner,
+                which stays hidden in kakeibo mode). The notes textarea points
+                here via aria-describedby. Permissions are unchanged. */}
+            {!canEdit && (
+                <div className="flex items-center gap-2 rounded-card border border-warning/30 bg-warning/10 p-3">
+                    <Lock className="h-4 w-4 flex-shrink-0 text-amber-800 dark:text-amber-300" />
+                    <p id={readOnlyNoteId} className="break-normal text-sm text-amber-800 dark:text-amber-300">
+                        {t('budget:readOnly')}
+                    </p>
+                </div>
+            )}
+
             {/* ── Hero: the kakeibo question ───────────────────────────────── */}
-            <div className="rounded-card bg-gradient-to-br from-primary/90 to-primary p-5 text-primary-foreground shadow-card">
-                <p className="text-xs uppercase tracking-wide opacity-80">{t('kakeibo:availableTitle')}</p>
+            <div className="rounded-card bg-primary-action p-5 text-primary-foreground shadow-card">
+                <p className="text-xs uppercase tracking-wide">{t('kakeibo:availableTitle')}</p>
                 <p className="mt-1 text-4xl font-bold tracking-tight">{cur(data.availableToSpend)}</p>
-                <p className="mt-1 text-sm opacity-90">
+                <p className="mt-1 text-sm">
                     {t('kakeibo:availableSub', { income: cur(data.totalIncome), goal: cur(data.savingsGoal) })}
                 </p>
                 <div className="mt-4">
-                    <div className="flex justify-between text-xs opacity-90 mb-1">
+                    <div className="flex justify-between text-xs mb-1">
                         <span>{t('kakeibo:spentSoFar', { amount: cur(data.totalExpenses) })}</span>
                         <span>{spentPct}%</span>
                     </div>
-                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/25">
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-primary-foreground/25">
                         <div
-                            className="h-full rounded-full bg-white transition-all"
+                            className="h-full rounded-full bg-primary-foreground transition-all"
                             style={{ width: `${spentPct}%` }}
                         />
                     </div>
@@ -161,11 +189,11 @@ const KakeiboView: React.FC<Props> = ({ month, year, canEdit, currency, category
             {/* ── Household income ─────────────────────────────────────────── */}
             <div className="rounded-card border border-border bg-card p-4">
                 <div className="flex items-center justify-between">
-                    <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                         <Wallet className="h-4 w-4 text-primary" /> {t('kakeibo:householdIncome')}
-                    </h3>
+                    </h2>
                     {canEdit && !editingIncome && (
-                        <button onClick={startIncomeEdit} className="text-primary -m-3.5 p-3.5" aria-label={t('common:edit', { defaultValue: 'Edit' })}>
+                        <button onClick={startIncomeEdit} className="text-primary -m-3.5 p-3.5" aria-label={t('common:actions.edit')}>
                             <Pencil className="h-4 w-4" />
                         </button>
                     )}
@@ -202,10 +230,10 @@ const KakeiboView: React.FC<Props> = ({ month, year, canEdit, currency, category
                 {editingIncome ? (
                     <div className="mt-3 flex gap-2">
                         <button onClick={() => void saveIncome()} className="btn-primary btn-sm inline-flex items-center gap-1">
-                            <Check className="h-4 w-4" /> {t('common:save', { defaultValue: 'Save' })}
+                            <Check className="h-4 w-4" /> {t('common:actions.save')}
                         </button>
                         <button onClick={() => setEditingIncome(false)} className="btn-ghost btn-sm inline-flex items-center gap-1">
-                            <X className="h-4 w-4" /> {t('common:cancel', { defaultValue: 'Cancel' })}
+                            <X className="h-4 w-4" /> {t('common:actions.cancel')}
                         </button>
                     </div>
                 ) : (
@@ -219,11 +247,11 @@ const KakeiboView: React.FC<Props> = ({ month, year, canEdit, currency, category
             {/* ── Savings goal ─────────────────────────────────────────────── */}
             <div className="rounded-card border border-border bg-card p-4">
                 <div className="flex items-center justify-between">
-                    <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                    <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                         <Target className="h-4 w-4 text-primary" /> {t('kakeibo:savingsGoal')}
-                    </h3>
+                    </h2>
                     {canEdit && !editingGoal && (
-                        <button onClick={() => { setGoalDraft(data.savingsGoal ? String(data.savingsGoal) : ''); setEditingGoal(true); }} className="text-primary -m-3.5 p-3.5" aria-label={t('common:edit', { defaultValue: 'Edit' })}>
+                        <button onClick={() => { setGoalDraft(data.savingsGoal ? String(data.savingsGoal) : ''); setEditingGoal(true); }} className="text-primary -m-3.5 p-3.5" aria-label={t('common:actions.edit')}>
                             <Pencil className="h-4 w-4" />
                         </button>
                     )}
@@ -253,9 +281,9 @@ const KakeiboView: React.FC<Props> = ({ month, year, canEdit, currency, category
 
             {/* ── The 4 pillars ────────────────────────────────────────────── */}
             <div className="rounded-card border border-border bg-card p-4">
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                     <PiggyBank className="h-4 w-4 text-primary" /> {t('kakeibo:pillarsTitle')}
-                </h3>
+                </h2>
                 <div className="mt-3 grid grid-cols-2 gap-2">
                     {PILLARS.map((p) => {
                         const amount = data.byPillar[p] || 0;
@@ -290,24 +318,26 @@ const KakeiboView: React.FC<Props> = ({ month, year, canEdit, currency, category
 
             {/* ── End-of-month reflection ──────────────────────────────────── */}
             <div className={`rounded-card border p-4 ${data.savingsGoalReached ? 'border-success/30 bg-success/5' : 'border-border bg-card'}`}>
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                     <TrendingUp className="h-4 w-4 text-primary" /> {t('kakeibo:reviewTitle')}
-                </h3>
+                </h2>
                 <div className="mt-3 flex items-center justify-between">
                     <span className="text-sm text-muted-foreground">{t('kakeibo:actualSavings')}</span>
-                    <span className={`text-xl font-bold ${savingsPositive ? 'text-success' : 'text-danger'}`}>{cur(data.actualSavings)}</span>
+                    <span className={`text-xl font-bold ${savingsPositive ? 'text-success-ink' : 'text-danger-ink'}`}>{cur(data.actualSavings)}</span>
                 </div>
                 <p className="mt-1 text-sm">
                     {data.savingsGoalReached
-                        ? <span className="text-success">✓ {t('kakeibo:goalReached', { amount: cur(data.actualSavings - data.savingsGoal) })}</span>
+                        ? <span className="text-success-ink">✓ {t('kakeibo:goalReached', { amount: cur(data.actualSavings - data.savingsGoal) })}</span>
                         : <span className="text-muted-foreground">{t('kakeibo:goalMissed', { amount: cur(data.savingsGoal - data.actualSavings) })}</span>}
                 </p>
 
                 <div className="mt-3">
-                    <label className="mb-1 block text-xs font-medium text-muted-foreground">{t('kakeibo:notesLabel')}</label>
+                    <label htmlFor={notesFieldId} className="mb-1 block text-xs font-medium text-muted-foreground">{t('kakeibo:notesLabel')}</label>
                     <textarea
+                        id={notesFieldId}
                         value={notesDraft}
                         disabled={!canEdit}
+                        aria-describedby={!canEdit ? readOnlyNoteId : undefined}
                         onChange={(e) => setNotesDraft(e.target.value)}
                         placeholder={t('kakeibo:notesPlaceholder')}
                         rows={3}
@@ -315,7 +345,7 @@ const KakeiboView: React.FC<Props> = ({ month, year, canEdit, currency, category
                     />
                     {canEdit && notesDraft !== (data.notes ?? '') && (
                         <button onClick={() => void saveNotes()} disabled={savingNotes} className="btn-primary btn-sm mt-2 inline-flex items-center gap-1">
-                            <Check className="h-4 w-4" /> {t('common:save', { defaultValue: 'Save' })}
+                            <Check className="h-4 w-4" /> {t('common:actions.save')}
                         </button>
                     )}
                 </div>

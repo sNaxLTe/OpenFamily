@@ -512,7 +512,7 @@ const Recipes: React.FC = () => {
     return (
         <div className="space-y-6">
             {error ? (
-                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">
                     {error}
                 </div>
             ) : null}
@@ -570,16 +570,19 @@ const Recipes: React.FC = () => {
                             )}
                         >
                             <Select
+                                aria-label={t('recipes:form.category')}
                                 value={filterCategory}
                                 onValueChange={setFilterCategory}
                                 options={[{ value: '', label: t('recipes:allCategories') }, ...CATEGORIES]}
                             />
                             <Select
+                                aria-label={t('recipes:form.difficulty')}
                                 value={filterDifficulty}
                                 onValueChange={setFilterDifficulty}
                                 options={[{ value: '', label: t('recipes:allDifficulties') }, ...DIFFICULTIES]}
                             />
                             <Select
+                                aria-label={t('recipes:filters.duration')}
                                 value={filterDuration}
                                 onValueChange={setFilterDuration}
                                 options={[{ value: '', label: t('recipes:anyDuration') }, ...DURATIONS]}
@@ -590,7 +593,7 @@ const Recipes: React.FC = () => {
                                 >
                                     <Carrot className="h-4 w-4 flex-shrink-0 text-muted-foreground" aria-hidden />
                                     {ingredientFilter.map((term) => (
-                                        <span key={term} className="inline-flex items-center gap-1 rounded-pill bg-primary-soft py-0.5 pl-2.5 pr-1 text-caption text-primary">
+                                        <span key={term} className="inline-flex items-center gap-1 rounded-pill bg-primary-soft py-0.5 pl-2.5 pr-1 text-caption text-primary-ink">
                                             {term}
                                             <button
                                                 type="button"
@@ -686,7 +689,7 @@ const Recipes: React.FC = () => {
                                     </p>
                                 )}
                                 {ingredientFilter.length > 0 && (
-                                    <p className="mb-3 flex items-start gap-1.5 text-caption text-primary">
+                                    <p className="mb-3 flex items-start gap-1.5 text-caption text-primary-ink">
                                         <Carrot className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" aria-hidden />
                                         <span className="line-clamp-2">{matchedIngredientLines(recipe).join(' · ')}</span>
                                     </p>
@@ -723,10 +726,10 @@ const Recipes: React.FC = () => {
                                         <Eye className="h-4 w-4 mr-1" />
                                         {t('recipes:card.view')}
                                     </Button>
-                                    <Button variant="ghost" size="sm" onClick={() => handleEdit(recipe)}>
+                                    <Button variant="ghost" size="sm" onClick={() => handleEdit(recipe)} aria-label={`${t('common:actions.edit')} — ${recipe.name}`}>
                                         <Edit2 className="h-4 w-4" />
                                     </Button>
-                                    <Button variant="ghost" size="sm" onClick={() => handleDelete(recipe.id)}>
+                                    <Button variant="ghost" size="sm" onClick={() => handleDelete(recipe.id)} aria-label={`${t('common:actions.delete')} — ${recipe.name}`}>
                                         <Trash2 className="h-4 w-4 text-red-500" />
                                     </Button>
                                 </div>
@@ -753,24 +756,30 @@ const Recipes: React.FC = () => {
                     />
                     <div className="grid grid-cols-2 gap-4">
                         <div>
-                            <label className="block text-label font-medium text-foreground mb-1.5">
-                                {t('recipes:form.category')}
+                            <label className="block">
+                                <span className="block text-label font-medium text-foreground mb-1.5">
+                                    {t('recipes:form.category')}
+                                </span>
+                                <Select
+                                    aria-label={t('recipes:form.category')}
+                                    value={formData.category}
+                                    onValueChange={(value) => setFormData({ ...formData, category: value })}
+                                    options={CATEGORIES}
+                                />
                             </label>
-                            <Select
-                                value={formData.category}
-                                onValueChange={(value) => setFormData({ ...formData, category: value })}
-                                options={CATEGORIES}
-                            />
                         </div>
                         <div>
-                            <label className="block text-label font-medium text-foreground mb-1.5">
-                                {t('recipes:form.difficulty')}
+                            <label className="block">
+                                <span className="block text-label font-medium text-foreground mb-1.5">
+                                    {t('recipes:form.difficulty')}
+                                </span>
+                                <Select
+                                    aria-label={t('recipes:form.difficulty')}
+                                    value={formData.difficulty}
+                                    onValueChange={(value) => setFormData({ ...formData, difficulty: value })}
+                                    options={DIFFICULTIES}
+                                />
                             </label>
-                            <Select
-                                value={formData.difficulty}
-                                onValueChange={(value) => setFormData({ ...formData, difficulty: value })}
-                                options={DIFFICULTIES}
-                            />
                         </div>
                     </div>
                     <Textarea
@@ -835,7 +844,7 @@ const Recipes: React.FC = () => {
                     />
                     {/* The page banner sits behind this dialog: repeat the save error here. */}
                     {error && (
-                        <div role="alert" className="rounded-input border border-danger/30 bg-danger/10 px-3 py-2 text-caption text-danger">
+                        <div role="alert" className="rounded-input border border-danger/30 bg-danger/10 px-3 py-2 text-caption text-danger-ink">
                             {error}
                         </div>
                     )}
@@ -848,7 +857,7 @@ const Recipes: React.FC = () => {
                             title={t('recipes:refine.hint')}
                             className="w-full sm:w-auto whitespace-nowrap"
                         >
-                            <Sparkles className="w-4 h-4 mr-2 text-amber-500 flex-shrink-0" />
+                            <Sparkles className="w-4 h-4 mr-2 text-amber-600 flex-shrink-0" />
                             {refiningAi ? t('recipes:refine.refining') : t('recipes:refine.button')}
                         </Button>
                         <div className="flex gap-2 w-full sm:w-auto">

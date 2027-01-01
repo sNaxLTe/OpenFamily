@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
@@ -26,6 +26,10 @@ import { canUndoTaskDeletion } from '../lib/taskUndo';
 import { countTasksWithoutDuration, taskMatchesDurationFilter } from '../lib/taskDurationFilter';
 import { partitionOverdueTasks, postponeTasksToDate } from '../lib/taskPostpone';
 import { ymdInZone } from '../lib/recurrences';
+
+// Dedicated id of the task dialog title field, targeted by the ?new=1 deep-link
+// focus — never a global selector that could catch another overlay's input.
+const TASK_TITLE_INPUT_ID = 'task-title-input';
 
 interface Task {
     id: string;
@@ -107,7 +111,7 @@ const SwitchRow: React.FC<{ checked: boolean; onChange: () => void; label: strin
         <span
             className={cn(
                 'relative h-7 w-12 shrink-0 rounded-full transition-colors',
-                checked ? 'bg-primary' : 'border border-border bg-surface-2'
+                checked ? 'bg-primary-action' : 'border border-border bg-surface-2'
             )}
         >
             <span
@@ -159,6 +163,9 @@ interface TaskStats {
 
 const Tasks: React.FC = () => {
     const { t } = useTranslation(['tasks', 'common']);
+    const customFrequencyValueId = useId();
+    const pointsInputId = useId();
+    const assignToLabelId = useId();
     const { user } = useAuth();
     const { actualTheme } = useTheme();
     const isDark = actualTheme === 'dark';
@@ -264,21 +271,37 @@ const Tasks: React.FC = () => {
     // with replace so back/refresh never reopens it. Same mechanics as
     // /budget?new=1.
     const [searchParams, setSearchParams] = useSearchParams();
+    // Focus timer for the ?new=1 deep-link, cleared on unmount (effect below).
+    const newTaskFocusTimer = useRef<number | null>(null);
+    useEffect(() => () => {
+        if (newTaskFocusTimer.current !== null) {
+            window.clearInterval(newTaskFocusTimer.current);
+            newTaskFocusTimer.current = null;
+        }
+    }, []);
     useEffect(() => {
         if (searchParams.get('new') !== '1') return;
         setSearchParams({}, { replace: true });
         if (!isParent) return;
         resetForm();
         setDialogOpen(true);
-        // Poll briefly until the dialog is mounted, then focus the title.
-        // No cleanup: purging the param re-runs this effect and would cancel
-        // a pending timer; the dialog-exists guard makes late fires no-ops.
+        // Poll briefly until the dialog is mounted, then focus the title field
+        // by its dedicated id — never a global selector that could catch another
+        // overlay. The timer lives in a ref cleared on unmount and self-clears
+        // once the field is focused or after ~1s.
         let n = 0;
-        const iv = setInterval(() => {
-            const el = document.querySelector<HTMLElement>('[role="dialog"] form input');
-            if (el) { el.focus(); clearInterval(iv); }
-            else if (++n > 10) clearInterval(iv);
+        const iv = window.setInterval(() => {
+            const el = document.getElementById(TASK_TITLE_INPUT_ID);
+            if (el) {
+                el.focus();
+                window.clearInterval(iv);
+                if (newTaskFocusTimer.current === iv) newTaskFocusTimer.current = null;
+            } else if (++n > 10) {
+                window.clearInterval(iv);
+                if (newTaskFocusTimer.current === iv) newTaskFocusTimer.current = null;
+            }
         }, 100);
+        newTaskFocusTimer.current = iv;
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [searchParams, setSearchParams, isParent]);
 
@@ -685,7 +708,7 @@ const Tasks: React.FC = () => {
     return (
         <div className="mx-auto max-w-6xl space-y-4 [padding-block-end:5rem] 2xl:max-w-[1600px]">
             {error ? (
-                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">
                     {error}
                 </div>
             ) : null}
@@ -713,7 +736,7 @@ const Tasks: React.FC = () => {
                     <div className="flex items-center justify-between gap-1 p-2 border-r border-border">
                         <div>
                             <p className="text-micro text-muted-foreground mb-0.5">{t('tasks:stats.completed')}</p>
-                            <p className="font-serif text-2xl tracking-tight tabular-nums text-success">{stats.completed}</p>
+                            <p className="font-serif text-2xl tracking-tight tabular-nums text-success-ink">{stats.completed}</p>
                         </div>
                         <TrendingUp className="hidden h-5 w-5 text-success md:block" />
                     </div>
@@ -727,7 +750,7 @@ const Tasks: React.FC = () => {
                     <div className="flex items-center justify-between gap-1 p-2">
                         <div>
                             <p className="text-micro text-muted-foreground mb-0.5">{t('tasks:stats.completionRate')}</p>
-                            <p className="font-serif text-2xl tracking-tight tabular-nums text-primary">{stats.completionRate}%</p>
+                            <p className="font-serif text-2xl tracking-tight tabular-nums text-primary-ink">{stats.completionRate}%</p>
                         </div>
                     </div>
                 </div>
@@ -744,6 +767,7 @@ const Tasks: React.FC = () => {
                         <Select
                             value={filterStatus}
                             onValueChange={setFilterStatus}
+                            aria-label={t('tasks:filters.statusLabel')}
                             options={[
                                 { value: 'all', label: t('tasks:filters.statusAll') },
                                 { value: 'pending', label: t('tasks:filters.statusPending') },
@@ -754,6 +778,7 @@ const Tasks: React.FC = () => {
                         <Select
                             value={filterPriority}
                             onValueChange={setFilterPriority}
+                            aria-label={t('tasks:form.priority')}
                             options={[
                                 { value: '', label: t('tasks:filters.allPriorities') },
                                 ...PRIORITIES,
@@ -763,6 +788,7 @@ const Tasks: React.FC = () => {
                         <Select
                             value={filterFrequency}
                             onValueChange={setFilterFrequency}
+                            aria-label={t('tasks:form.frequency')}
                             options={[
                                 { value: '', label: t('tasks:filters.allFrequencies') },
                                 ...FREQUENCIES,
@@ -772,6 +798,7 @@ const Tasks: React.FC = () => {
                         <Select
                             value={filterCategory}
                             onValueChange={setFilterCategory}
+                            aria-label={t('common:labels.category')}
                             options={[
                                 { value: '', label: t('tasks:filters.allCategories') },
                                 { value: NO_CATEGORY, label: t('tasks:filters.noCategory') },
@@ -870,7 +897,7 @@ const Tasks: React.FC = () => {
                         <React.Fragment key={task.id}>
                             {overdueTasks.length > 0 && index === 0 && (
                                 <div className="flex flex-wrap items-center justify-between gap-2 2xl:col-span-2">
-                                    <h2 className="text-h2 font-semibold text-destructive">{t('tasks:overdue.title')}</h2>
+                                    <h2 className="text-h2 font-semibold text-destructive-ink">{t('tasks:overdue.title')}</h2>
                                     {overdueTasks.length >= 2 && (
                                         <Button
                                             type="button"
@@ -891,14 +918,14 @@ const Tasks: React.FC = () => {
                         <Card
                             className={`transition-all hover:shadow-md ${task.pending_approval
                                 ? 'border-amber-300 bg-amber-50/50 dark:border-amber-900 dark:bg-amber-950/20'
-                                : task.is_completed ? 'opacity-60' : ''}`}
+                                : ''}`}
                         >
                             <CardContent className="p-1.5">
                                 <div className="flex items-start gap-2">
                                     <button
                                         onClick={() => handleToggleComplete(task)}
                                         aria-label={t('tasks:toggleTask')}
-                                        className="mt-0.5 flex-shrink-0 -m-2 p-3"
+                                        className="mt-0.5 inline-flex min-h-11 min-w-11 flex-shrink-0 items-center justify-center -m-2"
                                     >
                                         {task.is_completed ? (
                                             <CheckSquare className="h-5 w-5 text-emerald-600" />
@@ -978,7 +1005,7 @@ const Tasks: React.FC = () => {
                                                             variant="secondary"
                                                             size="sm"
                                                             onClick={() => handleApprove(task)}
-                                                            className="text-success"
+                                                            className="text-success-ink"
                                                         >
                                                             <Check className="h-4 w-4 mr-1" />
                                                             {t('tasks:approval.approve')}
@@ -987,7 +1014,7 @@ const Tasks: React.FC = () => {
                                                             variant="ghost"
                                                             size="sm"
                                                             onClick={() => handleReject(task)}
-                                                            className="text-destructive"
+                                                            className="text-destructive-ink"
                                                         >
                                                             <X className="h-4 w-4 mr-1" />
                                                             {t('tasks:approval.reject')}
@@ -1000,7 +1027,7 @@ const Tasks: React.FC = () => {
                                                         variant="secondary"
                                                         size="sm"
                                                         disabled={postponing}
-                                                        aria-label={t('tasks:overdue.postponeOne', { title: task.title })}
+                                                        aria-label={`${t('tasks:overdue.postpone')} — ${task.title}`}
                                                         onClick={() => void handlePostpone([task])}
                                                     >
                                                         <CalendarClock className="h-4 w-4 mr-1" />
@@ -1044,6 +1071,7 @@ const Tasks: React.FC = () => {
             >
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <Input
+                        id={TASK_TITLE_INPUT_ID}
                         label={t('tasks:form.title')}
                         value={formData.title}
                         onChange={(e) => setFormData({ ...formData, title: e.target.value })}
@@ -1059,46 +1087,53 @@ const Tasks: React.FC = () => {
                     />
                     <div className="grid grid-cols-2 gap-4">
                         <div>
-                            <label className="block text-label font-medium text-foreground mb-1.5">
-                                {t('tasks:form.priority')}
+                            <label className="block">
+                                <span className="block text-label font-medium text-foreground mb-1.5">
+                                    {t('tasks:form.priority')}
+                                </span>
+                                <Select
+                                    value={formData.priority}
+                                    onValueChange={(value) => setFormData({ ...formData, priority: value })}
+                                    options={PRIORITIES}
+                                />
                             </label>
-                            <Select
-                                value={formData.priority}
-                                onValueChange={(value) => setFormData({ ...formData, priority: value })}
-                                options={PRIORITIES}
-                            />
                         </div>
                         <div>
-                            <label className="block text-label font-medium text-foreground mb-1.5">
-                                {t('tasks:form.frequency')}
+                            <label className="block">
+                                <span className="block text-label font-medium text-foreground mb-1.5">
+                                    {t('tasks:form.frequency')}
+                                </span>
+                                <Select
+                                    value={formData.frequency}
+                                    onValueChange={(value) => setFormData({ ...formData, frequency: value })}
+                                    options={FREQUENCIES}
+                                />
                             </label>
-                            <Select
-                                value={formData.frequency}
-                                onValueChange={(value) => setFormData({ ...formData, frequency: value })}
-                                options={FREQUENCIES}
-                            />
                         </div>
                     </div>
                     {formData.frequency !== 'Une fois' && (
                         <div>
-                            <label className="block text-label font-medium text-foreground mb-1.5">
-                                {t('tasks:form.recurrenceAnchor')}
+                            <label className="block">
+                                <span className="block text-label font-medium text-foreground mb-1.5">
+                                    {t('tasks:form.recurrenceAnchor')}
+                                </span>
+                                <Select
+                                    value={formData.recurrence_anchor}
+                                    onValueChange={(value) => setFormData({ ...formData, recurrence_anchor: value })}
+                                    options={RECURRENCE_ANCHORS}
+                                />
                             </label>
-                            <Select
-                                value={formData.recurrence_anchor}
-                                onValueChange={(value) => setFormData({ ...formData, recurrence_anchor: value })}
-                                options={RECURRENCE_ANCHORS}
-                            />
                             <p className="mt-1 text-micro text-muted-foreground">{t('tasks:form.recurrenceAnchorHint')}</p>
                         </div>
                     )}
                     {formData.frequency === 'Personnalisé' && (
                         <div>
-                            <label className="block text-label font-medium text-foreground mb-1.5">
+                            <label htmlFor={customFrequencyValueId} className="block text-label font-medium text-foreground mb-1.5">
                                 {t('tasks:form.customFrequency.label')}
                             </label>
                             <div className="flex gap-2">
                                 <Input
+                                    id={customFrequencyValueId}
                                     type="number"
                                     min={1}
                                     max={formData.recurrence_custom_unit === 'days' ? 365 : 12}
@@ -1120,14 +1155,16 @@ const Tasks: React.FC = () => {
                         </div>
                     )}
                     <div>
-                        <label className="block text-label font-medium text-foreground mb-1.5">
-                            {t('tasks:form.category')}
+                        <label className="block">
+                            <span className="block text-label font-medium text-foreground mb-1.5">
+                                {t('tasks:form.category')}
+                            </span>
+                            <Select
+                                value={formData.category}
+                                onValueChange={(value) => setFormData({ ...formData, category: value })}
+                                options={[{ value: '', label: t('tasks:form.noCategory') }, ...TASK_CATEGORIES]}
+                            />
                         </label>
-                        <Select
-                            value={formData.category}
-                            onValueChange={(value) => setFormData({ ...formData, category: value })}
-                            options={[{ value: '', label: t('tasks:form.noCategory') }, ...TASK_CATEGORIES]}
-                        />
                     </div>
                     <DatePicker
                         label={t('tasks:form.dueDate')}
@@ -1183,14 +1220,16 @@ const Tasks: React.FC = () => {
                             <>
                                 <div className="grid grid-cols-2 gap-4">
                                     <div>
-                                        <label className="block text-label font-medium text-foreground mb-1.5">
-                                            {t('tasks:reminders.moment')}
+                                        <label className="block">
+                                            <span className="block text-label font-medium text-foreground mb-1.5">
+                                                {t('tasks:reminders.moment')}
+                                            </span>
+                                            <Select
+                                                value={formData.reminder_offset_days}
+                                                onValueChange={(value) => setFormData({ ...formData, reminder_offset_days: value })}
+                                                options={REMINDER_OFFSETS}
+                                            />
                                         </label>
-                                        <Select
-                                            value={formData.reminder_offset_days}
-                                            onValueChange={(value) => setFormData({ ...formData, reminder_offset_days: value })}
-                                            options={REMINDER_OFFSETS}
-                                        />
                                     </div>
                                     <div>
                                         <label className="block text-label font-medium text-foreground mb-1.5" htmlFor="reminder-time">
@@ -1217,11 +1256,12 @@ const Tasks: React.FC = () => {
                     </div>
                     {isParent && (
                         <div>
-                            <label className="flex items-center gap-1.5 text-label font-medium text-foreground mb-1.5">
-                                <Star className="h-4 w-4 text-amber-500 fill-current" />
+                            <label htmlFor={pointsInputId} className="flex items-center gap-1.5 text-label font-medium text-foreground mb-1.5">
+                                <Star className="h-4 w-4 text-amber-600 fill-current" />
                                 {t('tasks:form.points')}
                             </label>
                             <Input
+                                id={pointsInputId}
                                 type="number"
                                 min={0}
                                 step={1}
@@ -1232,16 +1272,16 @@ const Tasks: React.FC = () => {
                             <p className="mt-1 text-micro text-muted-foreground">{t('tasks:form.pointsHint')}</p>
                         </div>
                     )}
-                    <div>
-                        <label className="block text-label font-medium text-foreground mb-1.5">
+                    <div role="group" aria-labelledby={assignToLabelId}>
+                        <span id={assignToLabelId} className="block text-label font-medium text-foreground mb-1.5 break-normal">
                             {t('tasks:form.assignTo')}
-                        </label>
+                        </span>
                         {familyMembers.length === 0 ? (
                             <p className="text-body-sm text-muted-foreground">{t('tasks:form.noMembers')}</p>
                         ) : (
                             <div className="space-y-2 rounded-input border border-border bg-surface-2/40 p-3">
                                 {familyMembers.map((member) => (
-                                    <label key={member.id} className="flex items-center gap-2 cursor-pointer hover:bg-nexus-background rounded px-1 py-0.5">
+                                    <label key={member.id} className="flex min-h-11 items-center gap-2 cursor-pointer hover:bg-nexus-background rounded px-1 py-0.5">
                                         <input
                                             type="checkbox"
                                             checked={formData.assigned_to.includes(member.id)}

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { format } from 'date-fns';
 import { Check, PiggyBank, Target, TrendingUp } from 'lucide-react';
 import { api } from '../../lib/api';
+import { friendlyApiError } from '../../lib/friendlyError';
 import { useToast } from '../../components/ui';
 import { formatCurrency } from '../../lib/utils';
 import { dateLocale } from '../../i18n/format';
@@ -38,10 +39,12 @@ interface Props {
 }
 
 const KakeiboAnnualView: React.FC<Props> = ({ year, canEdit, currency, categoryLabel }) => {
-    const { t } = useTranslation(['kakeibo', 'common']);
+    // 'budget' is declared because the save toasts live in that namespace.
+    const { t } = useTranslation(['kakeibo', 'budget', 'common']);
     const { showToast } = useToast();
     const [data, setData] = useState<KakeiboAnnual | null>(null);
     const [loading, setLoading] = useState(true);
+    const [loadError, setLoadError] = useState(false);
     const [notesDraft, setNotesDraft] = useState('');
     const [savingNotes, setSavingNotes] = useState(false);
     const { colorFor: categoryColor } = useBudgetCategoryColors(
@@ -56,16 +59,26 @@ const KakeiboAnnualView: React.FC<Props> = ({ year, canEdit, currency, categoryL
             if (res.success) {
                 setData(res.data);
                 setNotesDraft(res.data.notes ?? '');
+                setLoadError(false);
+            } else {
+                setLoadError(true);
             }
         } catch (err) {
             console.error('Failed to load annual kakeibo:', err);
+            setLoadError(true);
         } finally {
             setLoading(false);
         }
     }, [year]);
 
-    useEffect(() => { setLoading(true); void load(); }, [load]);
+    useEffect(() => { setLoading(true); setLoadError(false); void load(); }, [load]);
     useWebSocketUpdates('budget', () => { void load(); });
+
+    const retry = () => {
+        setLoading(true);
+        setLoadError(false);
+        void load();
+    };
 
     const cur = (v: number) => formatCurrency(v, currency);
     const pillarLabel = (p: Pillar) => t(`kakeibo:pillars.${p}`);
@@ -76,15 +89,32 @@ const KakeiboAnnualView: React.FC<Props> = ({ year, canEdit, currency, categoryL
             await api.put('/api/kakeibo/annual/notes', { year, notes: notesDraft });
             await load();
             showToast({ title: t('budget:toast.kakeiboNoteSaved') });
+        } catch (err) {
+            showToast({ title: friendlyApiError(err, t, 'budget:errors.save') });
         } finally {
             setSavingNotes(false);
         }
     };
 
-    if (loading || !data) {
+    if (loading || (!data && !loadError)) {
         return (
-            <div className="flex items-center justify-center py-16">
+            <div className="flex items-center justify-center py-16" role="status" aria-live="polite">
                 <div className="spinner-brand" />
+            </div>
+        );
+    }
+    if (loadError || !data) {
+        // No infinite spinner: say what happened and offer a way out.
+        return (
+            <div className="rounded-xl bg-danger/10 border border-danger/20 px-4 py-3 text-sm text-danger-ink" role="alert">
+                <p>{t('kakeibo:errors.load')}</p>
+                <button
+                    type="button"
+                    onClick={retry}
+                    className="mt-2 inline-flex min-h-11 items-center rounded-input border border-danger/30 px-3 py-1.5 text-xs font-medium text-danger-ink hover:bg-danger/10"
+                >
+                    {t('common:actions.retry')}
+                </button>
             </div>
         );
     }
@@ -103,20 +133,20 @@ const KakeiboAnnualView: React.FC<Props> = ({ year, canEdit, currency, categoryL
             )}
 
             {/* ── Savings balance of the year ─────────────────────────────── */}
-            <div className="rounded-card bg-gradient-to-br from-primary/90 to-primary p-5 text-primary-foreground shadow-card">
-                <p className="text-xs uppercase tracking-wide opacity-80">{t('kakeibo:annual.title', { year })}</p>
+            <div className="rounded-card bg-primary-action p-5 text-primary-foreground shadow-card">
+                <p className="text-xs uppercase tracking-wide">{t('kakeibo:annual.title', { year })}</p>
                 <div className="mt-2 flex items-end justify-between gap-3">
                     <div>
-                        <p className="text-xs opacity-80">{t('kakeibo:annual.realized')}</p>
+                        <p className="text-xs">{t('kakeibo:annual.realized')}</p>
                         <p className="text-4xl font-bold tracking-tight">{cur(data.realizedTotal)}</p>
                     </div>
                     <div className="text-right">
-                        <p className="text-xs opacity-80">{t('kakeibo:annual.goalsTotal')}</p>
+                        <p className="text-xs">{t('kakeibo:annual.goalsTotal')}</p>
                         <p className="text-2xl font-bold">{cur(data.goalsTotal)}</p>
                     </div>
                 </div>
                 <div className="mt-4">
-                    <div className="mb-1 flex justify-between text-xs opacity-90">
+                    <div className="mb-1 flex justify-between text-xs">
                         <span>{data.goalsTotal > 0 ? `${goalPct}%` : '—'}</span>
                         <span>
                             {data.savingsGoalReached
@@ -124,9 +154,9 @@ const KakeiboAnnualView: React.FC<Props> = ({ year, canEdit, currency, categoryL
                                 : t('kakeibo:annual.missed', { amount: cur(Math.max(data.goalsTotal - data.realizedTotal, 0)) })}
                         </span>
                     </div>
-                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/25">
+                    <div className="h-2.5 w-full overflow-hidden rounded-full bg-primary-foreground/25">
                         <div
-                            className="h-full rounded-full bg-white transition-all"
+                            className="h-full rounded-full bg-primary-foreground transition-all"
                             style={{ width: `${goalPct}%` }}
                         />
                     </div>
@@ -135,9 +165,9 @@ const KakeiboAnnualView: React.FC<Props> = ({ year, canEdit, currency, categoryL
 
             {/* ── Pillars over the year ───────────────────────────────────── */}
             <div className="rounded-card border border-border bg-card p-4">
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                     <PiggyBank className="h-4 w-4 text-primary" /> {t('kakeibo:annual.pillarsTitle')}
-                </h3>
+                </h2>
                 <div className="mt-3 grid grid-cols-2 gap-2">
                     {PILLARS.map((p) => {
                         const amount = data.byPillar[p] || 0;
@@ -171,9 +201,9 @@ const KakeiboAnnualView: React.FC<Props> = ({ year, canEdit, currency, categoryL
 
             {/* ── Month by month ──────────────────────────────────────────── */}
             <div className="rounded-card border border-border bg-card p-4">
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                     <Target className="h-4 w-4 text-primary" /> {t('kakeibo:annual.monthlyTitle')}
-                </h3>
+                </h2>
                 <div className="mt-3 space-y-1.5">
                     <div className="flex gap-2 text-xs font-medium text-muted-foreground">
                         <span className="flex-1">{t('kakeibo:annual.month')}</span>
@@ -186,7 +216,7 @@ const KakeiboAnnualView: React.FC<Props> = ({ year, canEdit, currency, categoryL
                                 {format(new Date(year, m.month - 1), 'MMMM', { locale: dateLocale() })}
                             </span>
                             <span className="w-24 text-right text-muted-foreground">{cur(m.savings_goal)}</span>
-                            <span className={`w-24 text-right font-medium ${m.realized >= m.savings_goal ? 'text-success' : 'text-foreground'}`}>
+                            <span className={`w-24 text-right font-medium ${m.realized >= m.savings_goal ? 'text-success-ink' : 'text-foreground'}`}>
                                 {cur(m.realized)}
                             </span>
                         </div>
@@ -196,9 +226,9 @@ const KakeiboAnnualView: React.FC<Props> = ({ year, canEdit, currency, categoryL
 
             {/* ── End-of-year notes ───────────────────────────────────────── */}
             <div className={`rounded-card border p-4 ${data.savingsGoalReached ? 'border-success/30 bg-success/5' : 'border-border bg-card'}`}>
-                <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
                     <TrendingUp className="h-4 w-4 text-primary" /> {t('kakeibo:annual.notesTitle')}
-                </h3>
+                </h2>
                 <div className="mt-3">
                     <textarea
                         value={notesDraft}
@@ -210,7 +240,7 @@ const KakeiboAnnualView: React.FC<Props> = ({ year, canEdit, currency, categoryL
                     />
                     {canEdit && notesDraft !== (data.notes ?? '') && (
                         <button onClick={() => void saveNotes()} disabled={savingNotes} className="btn-primary btn-sm mt-2 inline-flex items-center gap-1">
-                            <Check className="h-4 w-4" /> {t('common:save', { defaultValue: 'Save' })}
+                            <Check className="h-4 w-4" /> {t('common:actions.save')}
                         </button>
                     )}
                 </div>

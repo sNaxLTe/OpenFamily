@@ -33,3 +33,26 @@ export const friendlyApiError = (
     }
     return t(fallbackKey);
 };
+
+/**
+ * Stable invitation error codes returned by the server (lib/invites.ts) and
+ * the auth:invite.errors.* key each one maps to. These codes are a contract:
+ * never reword them server-side without updating this table.
+ */
+const INVITE_ERROR_KEYS: Record<string, string> = {
+    invite_unknown: 'auth:invite.errors.unknown',
+    invite_expired: 'auth:invite.errors.expired',
+    invite_consumed: 'auth:invite.errors.consumed',
+    invite_wrong_email: 'auth:invite.errors.wrongEmail',
+};
+
+/**
+ * The translated message for a stable invitation error code, or null when the
+ * error is not one (the caller then keeps its own fallback). Join and Login
+ * share this so both pages tell the same story.
+ */
+export const inviteErrorMessage = (err: unknown, t: TFunction): string | null => {
+    if (!(err instanceof ApiError || err instanceof Error)) return null;
+    const key = INVITE_ERROR_KEYS[err.message ?? ''];
+    return key ? t(key) : null;
+};

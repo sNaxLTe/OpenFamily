@@ -498,7 +498,7 @@ const MyDay: React.FC = () => {
                         </span>
                     )}
                     {opts?.overdue && task.due_date && (
-                        <span className="mt-0.5 block text-caption text-destructive tabular-nums">
+                        <span className="mt-0.5 block text-caption text-destructive-ink tabular-nums">
                             {format(new Date(`${task.due_date.slice(0, 10)}T12:00:00`), 'd MMM', { locale: dateLocale() })}
                         </span>
                     )}
@@ -596,7 +596,7 @@ const MyDay: React.FC = () => {
             </header>
 
             {holidayState.error && (
-                <p role="alert" className="rounded-card border border-destructive/30 bg-destructive/10 px-4 py-3 text-caption text-destructive">
+                <p role="alert" className="rounded-card border border-destructive/30 bg-destructive/10 px-4 py-3 text-caption text-destructive-ink">
                     {t('holidays:error')}
                 </p>
             )}
@@ -610,7 +610,7 @@ const MyDay: React.FC = () => {
             {error && (
                 <p
                     role="alert"
-                    className="rounded-card border border-destructive/30 bg-destructive/10 px-4 py-3 text-caption text-destructive"
+                    className="rounded-card border border-destructive/30 bg-destructive/10 px-4 py-3 text-caption text-destructive-ink"
                 >
                     {error}
                 </p>
@@ -619,7 +619,7 @@ const MyDay: React.FC = () => {
             {doneTasks.length > 0 && (
                 <ul className="divide-y divide-border rounded-card border border-border bg-card" aria-live="polite">
                     {doneTasks.map((task) => (
-                        <li key={`done-${task.id}`} className="flex items-center gap-2 rounded-input bg-success/10 px-2 py-1.5 text-success">
+                        <li key={`done-${task.id}`} className="flex items-center gap-2 rounded-input bg-success/10 px-2 py-1.5 text-success-ink">
                             <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 border-success bg-success text-white" aria-hidden="true">
                                 <Check className="h-3.5 w-3.5" />
                             </span>
@@ -677,7 +677,7 @@ const MyDay: React.FC = () => {
                     {view.overdue.length > 0 && (
                         <section aria-label={t('myDay:overdue')}>
                             {/* Darkened coral (the destructive token, theme-aware) */}
-                            <h2 className="mb-2 flex items-center gap-2 text-caption font-semibold text-destructive">
+                            <h2 className="mb-2 flex items-center gap-2 text-caption font-semibold text-destructive-ink">
                                 <AlertCircle className="h-4 w-4" aria-hidden="true" />
                                 {t('myDay:overdue')}
                             </h2>

@@ -100,13 +100,13 @@ const SignInCard: React.FC = () => {
                         </div>
 
                         {error && (
-                            <p className="flex items-center gap-1 text-micro text-destructive">
+                            <p className="flex items-center gap-1 text-micro text-destructive-ink">
                                 <AlertCircle className="h-4 w-4 shrink-0" />
                                 {error}
                             </p>
                         )}
                         {notice && (
-                            <p className="flex items-center gap-1 text-micro text-primary">
+                            <p className="flex items-center gap-1 text-micro text-primary-ink">
                                 <CheckCircle className="h-4 w-4 shrink-0" />
                                 {notice}
                             </p>

@@ -102,7 +102,7 @@ const PaperlessPicker: React.FC<Props> = ({ onSelect }) => {
                 />
                 <button
                     type="submit"
-                    className="flex items-center gap-1.5 rounded-xl bg-primary px-3 py-2.5 text-sm font-medium text-white active:scale-95 transition-transform"
+                    className="flex items-center gap-1.5 rounded-xl bg-primary-action px-3 py-2.5 text-sm font-medium text-primary-foreground active:scale-95 transition-transform"
                 >
                     <Search className="h-4 w-4" />
                     {t('budget:paperless.search')}
@@ -110,7 +110,7 @@ const PaperlessPicker: React.FC<Props> = ({ onSelect }) => {
             </form>
 
             {error && (
-                <p className="rounded-xl border border-danger/20 bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>
+                <p className="rounded-xl border border-danger/20 bg-danger/10 px-3 py-2 text-sm text-danger-ink">{error}</p>
             )}
 
             {loading ? (

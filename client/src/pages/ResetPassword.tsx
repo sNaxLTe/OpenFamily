@@ -78,7 +78,7 @@ const ResetPassword: React.FC<{ onDone: () => void }> = ({ onDone }) => {
                     ) : !token ? (
                         <>
                             <div className="p-3 rounded-nexus bg-destructive/10 border border-destructive/20">
-                                <p className="text-label-sm text-destructive font-medium text-center">
+                                <p className="text-label-sm text-destructive-ink font-medium text-center">
                                     {t('auth:reset.missingToken')}
                                 </p>
                             </div>
@@ -108,7 +108,7 @@ const ResetPassword: React.FC<{ onDone: () => void }> = ({ onDone }) => {
 
                             {error && (
                                 <div className="p-3 rounded-nexus bg-destructive/10 border border-destructive/20">
-                                    <p className="text-label-sm text-destructive font-medium text-center">{error}</p>
+                                    <p className="text-label-sm text-destructive-ink font-medium text-center">{error}</p>
                                 </div>
                             )}
 

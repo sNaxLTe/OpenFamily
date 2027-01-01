@@ -16,7 +16,7 @@ import { Button } from '../components/ui/Button';
 import { Dialog, useToast } from '../components/ui';
 import LocationLink from '../components/app/LocationLink';
 import RelativeEventTimeBadge from '../components/app/RelativeEventTimeBadge';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import FamilyNotes, { type FamilyNote } from '../components/app/FamilyNotes';
 import { dashboardAgendaDays, dashboardAgendaRange } from '../lib/dashboardAgenda';
 import { MEAL_TYPE_VALUES } from '@openfamily/shared';
@@ -341,21 +341,21 @@ const Dashboard: React.FC = () => {
                     <button
                         type="button"
                         onClick={() => setAgendaView('day')}
-                        className={`px-2.5 py-1 text-caption rounded transition-colors -m-2 p-2 ${agendaView === 'day' ? 'bg-primary-soft text-primary font-medium' : 'text-muted-foreground hover:text-foreground'}`}
+                        className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded px-2.5 text-caption transition-colors ${agendaView === 'day' ? 'bg-primary-soft text-primary-ink font-medium' : 'text-muted-foreground hover:text-foreground'}`}
                     >
                         {t('dashboard:today.viewDay')}
                     </button>
                     <button
                         type="button"
                         onClick={() => setAgendaView('week')}
-                        className={`px-2.5 py-1 text-caption rounded transition-colors -m-2 p-2 ${agendaView === 'week' ? 'bg-primary-soft text-primary font-medium' : 'text-muted-foreground hover:text-foreground'}`}
+                        className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded px-2.5 text-caption transition-colors ${agendaView === 'week' ? 'bg-primary-soft text-primary-ink font-medium' : 'text-muted-foreground hover:text-foreground'}`}
                     >
                         {t('dashboard:today.viewWeek')}
                     </button>
                     <button
                         type="button"
                         onClick={() => setAgendaView('month')}
-                        className={`px-2.5 py-1 text-caption rounded transition-colors -m-2 p-2 ${agendaView === 'month' ? 'bg-primary-soft text-primary font-medium' : 'text-muted-foreground hover:text-foreground'}`}
+                        className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded px-2.5 text-caption transition-colors ${agendaView === 'month' ? 'bg-primary-soft text-primary-ink font-medium' : 'text-muted-foreground hover:text-foreground'}`}
                     >
                         {t('dashboard:today.viewMonth')}
                     </button>
@@ -375,7 +375,7 @@ const Dashboard: React.FC = () => {
                     <button
                         type="button"
                         onClick={() => navigate('/calendar')}
-                        className="mt-4 text-caption text-primary font-medium hover:underline underline-offset-4"
+                        className="mt-4 text-caption text-primary-ink font-medium hover:underline underline-offset-4"
                     >
                         {t('dashboard:today.emptyCta')}
                     </button>
@@ -435,12 +435,9 @@ const Dashboard: React.FC = () => {
 
     const renderQuickAccess = () => (
         <aside key="quick" className="flex flex-col gap-4">
-            <div
+            <Link
+                to="/shopping"
                 className="rounded-card border border-border bg-card p-5 cursor-pointer hover:bg-surface-2 transition-colors"
-                onClick={() => navigate('/shopping')}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate('/shopping'); } }}
             >
                 <div className="flex items-center justify-between mb-3">
                     <span className="text-micro uppercase tracking-[0.04em] text-muted-foreground flex items-center gap-2">
@@ -452,15 +449,12 @@ const Dashboard: React.FC = () => {
                 <p className="text-caption text-muted-foreground mt-1">
                     {t('dashboard:aside.shoppingCount', { count: stats?.shoppingItems ?? 0 })}
                 </p>
-            </div>
+            </Link>
 
             {isModuleEnabled('budget') && (
-                <div
+                <Link
+                    to="/budget"
                     className="rounded-card border border-border bg-card p-5 cursor-pointer hover:bg-surface-2 transition-colors"
-                    onClick={() => navigate('/budget')}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate('/budget'); } }}
                 >
                     <div className="flex items-center justify-between mb-3">
                         <span className="text-micro uppercase tracking-[0.04em] text-muted-foreground flex items-center gap-2">
@@ -468,38 +462,32 @@ const Dashboard: React.FC = () => {
                         </span>
                         <ChevronRight className="w-4 h-4 text-muted-foreground" />
                     </div>
-                    <p className="font-serif text-4xl font-bold tracking-tight tabular-nums text-primary">
+                    <p className="font-serif text-4xl font-bold tracking-tight tabular-nums text-primary-ink">
                         {formatCurrency(Number(stats?.thisMonthExpenses ?? 0), currency)}
                     </p>
                     <p className="text-caption text-muted-foreground mt-1">{t('dashboard:aside.budgetSubtitle')}</p>
-                </div>
+                </Link>
             )}
 
             {/* E4: quick action "saisir une dépense" -> /budget?new=1 (sheet 4 champs) */}
             {isModuleEnabled('budget') && (
-                <div
+                <Link
+                    to="/budget?new=1"
                     className="rounded-card border border-primary/40 bg-primary/5 p-5 cursor-pointer hover:bg-primary/10 transition-colors"
-                    onClick={() => navigate('/budget?new=1')}
-                    role="button"
-                    tabIndex={0}
                     aria-label={t('dashboard:aside.addExpense')}
-                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate('/budget?new=1'); } }}
                 >
                     <div className="flex min-h-11 items-center justify-between gap-2">
-                        <span className="text-micro uppercase tracking-[0.04em] text-primary flex items-center gap-2 font-medium">
+                        <span className="text-micro uppercase tracking-[0.04em] text-primary-ink flex items-center gap-2 font-medium">
                             <Plus className="h-4 w-4" /> {t('dashboard:aside.addExpense')}
                         </span>
                         <ChevronRight className="w-4 h-4 text-primary" />
                     </div>
-                </div>
+                </Link>
             )}
 
-            <div
+            <Link
+                to="/tasks"
                 className="rounded-card border border-border bg-card p-5 cursor-pointer hover:bg-surface-2 transition-colors"
-                onClick={() => navigate('/tasks')}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navigate('/tasks'); } }}
             >
                 <div className="flex items-center justify-between mb-3">
                     <span className="text-micro uppercase tracking-[0.04em] text-muted-foreground flex items-center gap-2">
@@ -511,7 +499,7 @@ const Dashboard: React.FC = () => {
                 <p className="text-caption text-muted-foreground mt-1">
                     {t('dashboard:aside.tasksCount', { count: stats?.pendingTasks ?? 0 })}
                 </p>
-            </div>
+            </Link>
         </aside>
     );
 
@@ -544,7 +532,7 @@ const Dashboard: React.FC = () => {
                             </span>
                             {/* An amount is twice as long as a count: smaller on a phone so
                                 "229,40 €" stays on one line in a half-width tile. */}
-                            <span className={`whitespace-nowrap font-serif font-bold leading-none tracking-tight tabular-nums ${typeof card.value === 'string' ? 'text-2xl sm:text-4xl' : 'text-4xl'} ${(card as { flag?: boolean }).flag ? 'text-primary' : 'text-foreground'}`}>
+                            <span className={`whitespace-nowrap font-serif font-bold leading-none tracking-tight tabular-nums ${typeof card.value === 'string' ? 'text-2xl sm:text-4xl' : 'text-4xl'} ${(card as { flag?: boolean }).flag ? 'text-primary-ink' : 'text-foreground'}`}>
                                 {card.value}
                             </span>
                         </button>
@@ -559,7 +547,7 @@ const Dashboard: React.FC = () => {
                     aria-label={t('dashboard:aside.addExpense')}
                     className="col-span-2 flex min-h-11 items-center justify-between gap-2 border-t border-border px-4 py-3 text-left transition-colors hover:bg-surface-2 active:scale-[0.99] sm:px-5"
                 >
-                    <span className="flex items-center gap-2 text-sm font-medium text-primary">
+                    <span className="flex items-center gap-2 text-sm font-medium text-primary-ink">
                         <Plus className="h-4 w-4" />
                         {t('dashboard:aside.addExpense')}
                     </span>
@@ -586,7 +574,7 @@ const Dashboard: React.FC = () => {
                     <button
                         type="button"
                         onClick={() => navigate('/planning')}
-                        className="flex items-center gap-1 whitespace-nowrap text-caption text-primary underline-offset-4 hover:underline"
+                        className="flex items-center gap-1 whitespace-nowrap text-caption text-primary-ink underline-offset-4 hover:underline"
                     >
                         {t('dashboard:planning.viewAll')} <ChevronRight className="w-3 h-3" />
                     </button>
@@ -672,7 +660,7 @@ const Dashboard: React.FC = () => {
                         <button
                             type="button"
                             onClick={() => navigate('/posts')}
-                            className="whitespace-nowrap text-caption font-medium text-primary hover:underline"
+                            className="whitespace-nowrap text-caption font-medium text-primary-ink hover:underline"
                         >
                             {t('dashboard:latestPost.viewAll')}
                         </button>
@@ -686,7 +674,7 @@ const Dashboard: React.FC = () => {
                                 className="h-9 w-9 shrink-0 rounded-full object-cover"
                             />
                         ) : (
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-caption font-semibold text-primary">
+                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary-soft text-caption font-semibold text-primary-ink">
                                 {latestPost.author_name.charAt(0) || '?'}
                             </div>
                         )}
@@ -719,7 +707,7 @@ const Dashboard: React.FC = () => {
                                     href={latestPost.link_url}
                                     target="_blank"
                                     rel="noreferrer"
-                                    className="mt-3 block truncate text-caption text-primary hover:underline"
+                                    className="mt-3 block truncate text-caption text-primary-ink hover:underline"
                                 >
                                     {latestPost.link_url}
                                 </a>
@@ -756,8 +744,8 @@ const Dashboard: React.FC = () => {
                                     }
                                     className={`rounded-input px-3 py-1.5 text-caption font-medium ${
                                         latestPost.is_seen
-                                            ? 'text-success'
-                                            : 'bg-primary-soft text-primary'
+                                            ? 'text-success-ink'
+                                            : 'bg-primary-soft text-primary-ink'
                                     }`}
                                 >
                                     {latestPost.is_seen
@@ -890,7 +878,7 @@ const Dashboard: React.FC = () => {
                                                     )}
                                                 </span>
                                                 {task.due_date && (
-                                                    <span className={`shrink-0 text-micro tabular-nums ${late ? 'font-medium text-danger' : 'text-muted-foreground'}`}>
+                                                    <span className={`shrink-0 text-micro tabular-nums ${late ? 'font-medium text-danger-ink' : 'text-muted-foreground'}`}>
                                                         {isSameDay(dayOf(task.due_date), new Date()) ? t('common:actions.today') : format(dayOf(task.due_date), 'd MMM', { locale: dateLocale() })}
                                                     </span>
                                                 )}
@@ -911,7 +899,7 @@ const Dashboard: React.FC = () => {
                         {doneTasks.length > 0 && (
                             <ul className="divide-y divide-border" aria-live="polite">
                                 {doneTasks.slice(0, CARD_LINES).map((task) => (
-                                    <li key={`done-${task.id}`} className="flex items-center gap-2 rounded-input bg-success/10 px-2 py-1.5 text-success">
+                                    <li key={`done-${task.id}`} className="flex items-center gap-2 rounded-input bg-success/10 px-2 py-1.5 text-success-ink">
                                         <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 border-success bg-success text-white" aria-hidden="true">
                                             <Check className="h-3.5 w-3.5" />
                                         </span>
@@ -993,7 +981,7 @@ const Dashboard: React.FC = () => {
                                             {t('calendar:birthday.age', { count: entry.birthday?.age ?? 0 })}
                                         </span>
                                     </span>
-                                    <span className={`shrink-0 text-micro ${isToday ? 'font-semibold text-primary' : 'text-muted-foreground'}`}>
+                                    <span className={`shrink-0 text-micro ${isToday ? 'font-semibold text-primary-ink' : 'text-muted-foreground'}`}>
                                         {isToday ? t('common:actions.today') : format(dayOf(entry.start_time), 'd MMM', { locale: dateLocale() })}
                                     </span>
                                 </li>
@@ -1023,7 +1011,7 @@ const Dashboard: React.FC = () => {
                             return (
                                 <li key={item.id} className="flex items-center justify-between gap-3 py-2">
                                     <span className="min-w-0 truncate text-caption font-medium text-foreground">{item.name}</span>
-                                    <span className={`shrink-0 text-micro ${days <= 0 ? 'font-medium text-danger' : days <= 3 ? 'font-medium text-warning' : 'text-muted-foreground'}`}>{label}</span>
+                                    <span className={`shrink-0 text-micro ${days <= 0 ? 'font-medium text-danger-ink' : days <= 3 ? 'font-medium text-amber-800 dark:text-amber-300' : 'text-muted-foreground'}`}>{label}</span>
                                 </li>
                             );
                         })}
@@ -1103,7 +1091,7 @@ const Dashboard: React.FC = () => {
                         {today}
                     </p>
                     <h2 className="font-serif text-display text-foreground">
-                        {t('dashboard:heading.before')}<em className="italic text-primary">{t('dashboard:heading.highlight')}</em>{t('dashboard:heading.after')}
+                        {t('dashboard:heading.before')}<em className="italic text-primary-ink">{t('dashboard:heading.highlight')}</em>{t('dashboard:heading.after')}
                     </h2>
                 </div>
                 <Button
@@ -1111,6 +1099,7 @@ const Dashboard: React.FC = () => {
                     size="sm"
                     onClick={() => setCustomizing(true)}
                     className="shrink-0 flex items-center gap-2"
+                    aria-label={t('dashboard:customize.button')}
                 >
                     <SlidersHorizontal className="h-4 w-4" />
                     <span className="hidden sm:inline">{t('dashboard:customize.button')}</span>

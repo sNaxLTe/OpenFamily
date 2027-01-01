@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     Briefcase,
@@ -126,6 +126,9 @@ const defaultTypeFromRole = (role?: string) => {
 
 const Planning: React.FC = () => {
     const { t } = useTranslation(['planning', 'common', 'holidays']);
+    const participantsLabelId = useId();
+    const daysLabelId = useId();
+    const holidaysLabelId = useId();
     const navigate = useNavigate();
     const daysLong = t('common:days', { returnObjects: true }) as string[];
     const daysShort = t('common:daysShort', { returnObjects: true }) as string[];
@@ -609,17 +612,17 @@ const Planning: React.FC = () => {
     return (
         <div className="space-y-6">
             {error ? (
-                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">
                     {error}
                 </div>
             ) : null}
             {holidayState.error ? (
-                <div role="alert" className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                <div role="alert" className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">
                     {t('holidays:error')}
                 </div>
             ) : null}
             {notice ? (
-                <div className="rounded-input border border-primary/30 bg-primary-soft px-4 py-3 text-caption text-primary">
+                <div className="rounded-input border border-primary/30 bg-primary-soft px-4 py-3 text-caption text-primary-ink">
                     {notice}
                 </div>
             ) : null}
@@ -662,13 +665,13 @@ const Planning: React.FC = () => {
                     do not fit on a line, the filters go below at full width. */}
                 <CardContent className="flex flex-wrap items-end justify-between gap-4 p-4">
                     <div className="flex flex-wrap items-center gap-2">
-                        <Button variant="secondary" size="sm" onClick={() => setWeekAnchor(subWeeks(weekAnchor, 1))}>
+                        <Button variant="secondary" size="sm" onClick={() => setWeekAnchor(subWeeks(weekAnchor, 1))} aria-label={t('planning:prevWeek')}>
                             <ChevronLeft className="h-4 w-4" />
                         </Button>
                         <Button variant="secondary" size="sm" onClick={() => setWeekAnchor(new Date())}>
                             {t('planning:thisWeek')}
                         </Button>
-                        <Button variant="secondary" size="sm" onClick={() => setWeekAnchor(addWeeks(weekAnchor, 1))}>
+                        <Button variant="secondary" size="sm" onClick={() => setWeekAnchor(addWeeks(weekAnchor, 1))} aria-label={t('planning:nextWeek')}>
                             <ChevronRight className="h-4 w-4" />
                         </Button>
                         <span className="ml-2 whitespace-nowrap text-caption text-muted-foreground">
@@ -680,6 +683,7 @@ const Planning: React.FC = () => {
                         <Select
                             value={selectedMemberId}
                             onValueChange={setSelectedMemberId}
+                            aria-label={t('planning:form.member')}
                             options={[
                                 { value: '', label: t('planning:allMembers') },
                                 ...familyMembers.map((member) => ({
@@ -691,6 +695,7 @@ const Planning: React.FC = () => {
                         <Select
                             value={selectedType}
                             onValueChange={setSelectedType}
+                            aria-label={t('planning:form.type')}
                             options={[
                                 { value: 'all', label: t('planning:allTypes') },
                                 ...TYPE_OPTIONS,
@@ -742,6 +747,7 @@ const Planning: React.FC = () => {
                                         size="sm"
                                         onClick={() => handleAddForDay(day.value)}
                                         className="min-h-11 min-w-11 px-2"
+                                        aria-label={`${t('planning:add')} — ${format(dateForHeader, 'dd MMMM', { locale: dateLocale() })}`}
                                     >
                                         <Plus className="h-3.5 w-3.5" />
                                     </Button>
@@ -793,8 +799,8 @@ const Planning: React.FC = () => {
                                                     {/* Time */}
                                                     <p className={`flex items-center gap-1 whitespace-nowrap text-micro font-semibold leading-tight text-foreground ${dimmed ? 'line-through' : ''}`}>
                                                         {entry.specific_date
-                                                            ? <Pin className="h-3 w-3 flex-shrink-0 text-amber-500" />
-                                                            : <Repeat className="h-3 w-3 flex-shrink-0 text-muted-foreground/60" />}
+                                                            ? <Pin className="h-3 w-3 flex-shrink-0 text-amber-600" />
+                                                            : <Repeat className="h-3 w-3 flex-shrink-0 text-muted-foreground" />}
                                                         {formatTime(entry.start_time)}
                                                         <span className="text-muted-foreground">–</span>
                                                         {formatTime(entry.end_time)}
@@ -864,7 +870,7 @@ const Planning: React.FC = () => {
                                                                 type="button"
                                                                 title={t('common:actions.delete')}
                                                                 aria-label={t('common:actions.delete')}
-                                                                className="flex min-h-11 min-w-11 items-center justify-center rounded-input text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                                                className="flex min-h-11 min-w-11 items-center justify-center rounded-input text-muted-foreground hover:bg-destructive/10 hover:text-destructive-ink"
                                                                 onClick={() => handleDelete(entry.id)}
                                                             >
                                                                 <Trash2 className="h-3.5 w-3.5" />
@@ -952,8 +958,8 @@ const Planning: React.FC = () => {
                 <form onSubmit={handleSubmit} className="space-y-4">
                     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                         <div className="sm:col-span-2">
-                            <label className="mb-1.5 block text-label font-medium text-foreground">{t('planning:form.participants')}</label>
-                            <div className="flex flex-wrap gap-1.5">
+                            <span id={participantsLabelId} className="mb-1.5 block text-label font-medium text-foreground break-normal">{t('planning:form.participants')}</span>
+                            <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby={participantsLabelId}>
                                 {familyMembers.map((member) => {
                                     const selected = formData.family_member_ids.includes(member.id);
                                     return (
@@ -962,9 +968,9 @@ const Planning: React.FC = () => {
                                             type="button"
                                             aria-pressed={selected}
                                             onClick={() => toggleParticipant(member.id)}
-                                            className={`flex items-center gap-1.5 rounded-pill border px-3 py-1.5 text-caption transition-colors ${
+                                            className={`flex min-h-11 items-center gap-1.5 rounded-pill border px-3 py-1.5 text-caption transition-colors ${
                                                 selected
-                                                    ? 'border-primary bg-primary-soft text-primary'
+                                                    ? 'border-primary bg-primary-soft text-primary-ink'
                                                     : 'border-border bg-card text-muted-foreground hover:border-border-strong'
                                             }`}
                                         >
@@ -982,12 +988,14 @@ const Planning: React.FC = () => {
                             </p>
                         </div>
                         <div>
-                            <label className="mb-1.5 block text-label font-medium text-foreground">{t('planning:form.type')}</label>
-                            <Select
-                                value={formData.schedule_type}
-                                onValueChange={(value) => setFormData((prev) => ({ ...prev, schedule_type: value }))}
-                                options={TYPE_OPTIONS}
-                            />
+                            <label className="block">
+                                <span className="mb-1.5 block text-label font-medium text-foreground">{t('planning:form.type')}</span>
+                                <Select
+                                    value={formData.schedule_type}
+                                    onValueChange={(value) => setFormData((prev) => ({ ...prev, schedule_type: value }))}
+                                    options={TYPE_OPTIONS}
+                                />
+                            </label>
                         </div>
                     </div>
 
@@ -1000,8 +1008,8 @@ const Planning: React.FC = () => {
                     />
 
                     <div>
-                        <label className="mb-1.5 block text-label font-medium text-foreground">{t('planning:form.days')}</label>
-                        <div className="flex flex-wrap gap-2">
+                        <span id={daysLabelId} className="mb-1.5 block text-label font-medium text-foreground break-normal">{t('planning:form.days')}</span>
+                        <div className="flex flex-wrap gap-2" role="group" aria-labelledby={daysLabelId}>
                             {DAYS.map((day) => {
                                 const active = selectedDays.includes(day.value);
                                 return (
@@ -1009,9 +1017,9 @@ const Planning: React.FC = () => {
                                         key={day.value}
                                         type="button"
                                         onClick={() => toggleDaySelection(day.value)}
-                                        className={`rounded-pill border px-3 py-1.5 text-caption transition-colors ${
+                                        className={`inline-flex min-h-11 items-center justify-center rounded-pill border px-3 py-1.5 text-caption transition-colors ${
                                             active
-                                                ? 'border-primary/40 bg-primary-soft text-primary'
+                                                ? 'border-primary/40 bg-primary-soft text-primary-ink'
                                                 : 'border-border bg-card text-muted-foreground hover:bg-surface-2'
                                         }`}
                                     >
@@ -1078,10 +1086,10 @@ const Planning: React.FC = () => {
                     </div>
 
                     <div>
-                        <label className="mb-1.5 block text-label font-medium text-foreground">{t('holidays:title')}</label>
+                        <span id={holidaysLabelId} className="mb-1.5 block text-label font-medium text-foreground break-normal">{t('holidays:title')}</span>
                         {/* Same pill pattern as the participant and day pickers;
                             exactly one scope applies at a time. */}
-                        <div className="flex flex-wrap gap-1.5" role="group" aria-label={t('holidays:title')}>
+                        <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby={holidaysLabelId}>
                             {HOLIDAY_SCOPES.map((scope) => {
                                 const selected = formData.holiday_scope === scope.value;
                                 return (
@@ -1092,7 +1100,7 @@ const Planning: React.FC = () => {
                                         onClick={() => setFormData((prev) => ({ ...prev, holiday_scope: scope.value }))}
                                         className={`min-h-11 rounded-pill border px-3 py-1.5 text-caption transition-colors ${
                                             selected
-                                                ? 'border-primary bg-primary-soft text-primary'
+                                                ? 'border-primary bg-primary-soft text-primary-ink'
                                                 : 'border-border bg-card text-muted-foreground hover:border-border-strong'
                                         }`}
                                     >

@@ -26,6 +26,9 @@ export default {
                 background: 'rgb(var(--background) / <alpha-value>)',
                 foreground: 'rgb(var(--foreground) / <alpha-value>)',
                 surface: 'rgb(var(--surface-rgb) / <alpha-value>)',
+                // Compatibility alias used by 45 existing budget controls/rows.
+                // Without it Tailwind emitted no rule and those controls were transparent.
+                'surface-1': 'rgb(var(--surface-rgb) / <alpha-value>)',
                 'surface-2': 'rgb(var(--surface-2-rgb) / <alpha-value>)',
                 primary: {
                     DEFAULT: 'rgb(var(--primary) / <alpha-value>)',
@@ -33,6 +36,9 @@ export default {
                     hover: 'rgb(var(--primary-hover) / <alpha-value>)',
                     pressed: 'rgb(var(--primary-pressed) / <alpha-value>)',
                     soft: 'rgb(var(--primary-soft) / <alpha-value>)',
+                    // Contraste (phase 1) : action = fonds de contrôles, ink = textes.
+                    action: 'rgb(var(--primary-action) / <alpha-value>)',
+                    ink: 'rgb(var(--primary-ink) / <alpha-value>)',
                 },
                 secondary: {
                     DEFAULT: 'rgb(var(--secondary) / <alpha-value>)',
@@ -49,10 +55,23 @@ export default {
                 destructive: {
                     DEFAULT: 'rgb(var(--destructive) / <alpha-value>)',
                     foreground: 'rgb(var(--destructive-foreground) / <alpha-value>)',
+                    // Contraste (phase 3) : action = fonds de contrôles, ink = textes/icônes.
+                    action: 'rgb(var(--destructive-action) / <alpha-value>)',
+                    ink: 'rgb(var(--destructive-ink) / <alpha-value>)',
                 },
-                success: 'rgb(var(--success) / <alpha-value>)',
-                warning: 'rgb(var(--warning) / <alpha-value>)',
-                danger: 'rgb(var(--danger) / <alpha-value>)',
+                // DEFAULT inchangé (classes existantes) ; ink = encre texte (contraste).
+                success: {
+                    DEFAULT: 'rgb(var(--success) / <alpha-value>)',
+                    ink: 'rgb(var(--success-ink) / <alpha-value>)',
+                },
+                warning: {
+                    DEFAULT: 'rgb(var(--warning) / <alpha-value>)',
+                    ink: 'rgb(var(--warning-ink) / <alpha-value>)',
+                },
+                danger: {
+                    DEFAULT: 'rgb(var(--danger) / <alpha-value>)',
+                    ink: 'rgb(var(--danger-ink) / <alpha-value>)',
+                },
                 info: 'rgb(var(--info) / <alpha-value>)',
                 peach: 'rgb(var(--peach) / <alpha-value>)',
                 plum: 'rgb(var(--plum) / <alpha-value>)',
@@ -81,6 +100,8 @@ export default {
                 display: ['28px', { lineHeight: '32px', fontWeight: '600' }],
                 h1: ['22px', { lineHeight: '28px', fontWeight: '600' }],
                 h2: ['18px', { lineHeight: '24px', fontWeight: '600' }],
+                // h3 = corps 16/24 en graisse 600 (échelle display/h1/h2/body).
+                h3: ['16px', { lineHeight: '24px', fontWeight: '600' }],
                 body: ['16px', { lineHeight: '24px', fontWeight: '400' }],
                 caption: ['14px', { lineHeight: '20px', fontWeight: '400' }],
                 micro: ['12px', { lineHeight: '16px', fontWeight: '400' }],
@@ -102,6 +123,8 @@ export default {
             boxShadow: {
                 surface: 'var(--shadow-surface)',
                 'surface-hover': 'var(--shadow-surface-hover)',
+                // shadow-card : utilisé par les heroes Kakeibo.
+                card: 'var(--shadow-surface)',
                 // Compatibility aliases
                 'nexus-sm': 'var(--shadow-surface)',
                 nexus: 'var(--shadow-surface)',

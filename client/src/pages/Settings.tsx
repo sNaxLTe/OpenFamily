@@ -224,17 +224,21 @@ const AiAssistantCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
                                 )}
 
                                 <div>
-                                    <label className="mb-1.5 block text-caption font-medium text-foreground">
+                                    {/* Not a <label>: it names the Select through aria-labelledby
+                                        (and the read-only <p> for non-parents), so no orphan
+                                        label element is left without a control. */}
+                                    <span id="ai-provider-label" className="mb-1.5 block text-caption font-medium text-foreground">
                                         {t('ai:settings.provider')}
-                                    </label>
+                                    </span>
                                     {isParent ? (
                                         <Select
                                             value={provider}
                                             onValueChange={handleProviderChange}
                                             options={providerOptions}
+                                            aria-labelledby="ai-provider-label"
                                         />
                                     ) : (
-                                        <p className="text-caption text-foreground">
+                                        <p className="text-caption text-foreground" aria-labelledby="ai-provider-label">
                                             {providerOptions.find((o) => o.value === provider)?.label}
                                         </p>
                                     )}
@@ -277,7 +281,7 @@ const AiAssistantCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
                                                     setApiKeyCleared(true);
                                                     setApiKey('');
                                                 }}
-                                                className="mt-1.5 text-micro text-destructive hover:underline"
+                                                className="mt-1.5 text-micro text-destructive-ink hover:underline"
                                             >
                                                 {t('ai:settings.clearKey')}
                                             </button>
@@ -309,7 +313,7 @@ const AiAssistantCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
                                 </p>
 
                                 {saveError && (
-                                    <p className="flex items-center gap-1 text-micro text-destructive">
+                                    <p className="flex items-center gap-1 text-micro text-destructive-ink">
                                         <AlertCircle className="h-4 w-4 shrink-0" />
                                         {saveError}
                                     </p>
@@ -325,7 +329,7 @@ const AiAssistantCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
                                         className={`flex items-center gap-1 text-micro ${
                                             testResult.success
                                                 ? 'text-green-600 dark:text-green-400'
-                                                : 'text-destructive'
+                                                : 'text-destructive-ink'
                                         }`}
                                     >
                                         {testResult.success ? (
@@ -378,12 +382,14 @@ const AiAssistantCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
 // The optional modules a family can hide, mirroring TOGGLEABLE_MODULES on the
 // server. `labelKey` reuses an existing nav label where one exists, otherwise a
 // dedicated settings label (for modules without a nav entry).
-const MODULE_DEFINITIONS: { key: string; labelKey: string; descKey: string }[] = [
+// Exported so the settings test can check every key against the locale files.
+export const MODULE_DEFINITIONS: { key: string; labelKey: string; descKey: string }[] = [
     { key: 'budget', labelKey: 'nav:items.budget', descKey: 'settings:modules.descriptions.budget' },
     { key: 'rewards', labelKey: 'nav:items.rewards', descKey: 'settings:modules.descriptions.rewards' },
     { key: 'meals', labelKey: 'nav:items.meals', descKey: 'settings:modules.descriptions.meals' },
     { key: 'recipes', labelKey: 'nav:items.recipes', descKey: 'settings:modules.descriptions.recipes' },
     { key: 'pantry', labelKey: 'nav:items.pantry', descKey: 'settings:modules.descriptions.pantry' },
+    { key: 'lists', labelKey: 'nav:items.lists', descKey: 'settings:modules.descriptions.lists' },
     { key: 'planning', labelKey: 'nav:items.planning', descKey: 'settings:modules.descriptions.planning' },
     { key: 'integrations', labelKey: 'nav:items.integrations', descKey: 'settings:modules.descriptions.integrations' },
     { key: 'kiosk', labelKey: 'settings:modules.names.kiosk', descKey: 'settings:modules.descriptions.kiosk' },
@@ -434,7 +440,7 @@ const ModulesCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
                         )}
 
                         {error && (
-                            <p className="mt-3 flex items-center gap-1 text-micro text-destructive">
+                            <p className="mt-3 flex items-center gap-1 text-micro text-destructive-ink">
                                 <AlertCircle className="h-4 w-4 shrink-0" />
                                 {error}
                             </p>
@@ -721,7 +727,7 @@ const CategoriesCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
                             <p className="mt-3 text-micro text-muted-foreground" role="status">{t('categories:loading')}</p>
                         )}
                         {categoriesLoadError && (
-                            <div className="mt-3 flex flex-wrap items-center gap-2 text-micro text-destructive">
+                            <div className="mt-3 flex flex-wrap items-center gap-2 text-micro text-destructive-ink">
                                 <AlertCircle className="h-4 w-4 shrink-0" />
                                 <span>{t('categories:errors.load')}</span>
                                 <Button type="button" variant="ghost" size="sm" onClick={() => void retryCategories()}>
@@ -761,6 +767,7 @@ const CategoriesCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
                                             disabled={editingDisabled}
                                             onChange={(e) => setRows((prev) => prev.map((r, i) => (i === index ? { ...r, value: e.target.value, touched: true } : r)))}
                                             className="px-2 sm:px-3"
+                                            aria-label={t('common:labels.categoryName')}
                                         />
                                     </div>
                                     <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-2">
@@ -782,7 +789,7 @@ const CategoriesCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
                                         </Button>
                                         <Button type="button" variant="ghost" size="sm" className="min-w-11 px-2 sm:px-4" disabled={editingDisabled || rows.length <= 1}
                                             onClick={() => setRows((prev) => prev.filter((_, i) => i !== index))} aria-label={t('categories:remove')}>
-                                            <Trash2 className="h-4 w-4 text-destructive" />
+                                            <Trash2 className="h-4 w-4 text-destructive-ink" />
                                         </Button>
                                     </div>
                                 </div>
@@ -798,6 +805,7 @@ const CategoriesCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
                                     onChange={(e) => setNewName(e.target.value)}
                                     onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addRow(); } }}
                                     className="flex-1"
+                                    aria-label={t('common:labels.categoryName')}
                                 />
                                 {/* On a phone the button is its icon, so the field keeps its width. */}
                                 <Button type="button" variant="secondary" size="sm" className="min-w-11 px-3 sm:px-4" disabled={saving || !categoriesLoaded || !newName.trim()} onClick={addRow} aria-label={t('categories:add')}>
@@ -814,13 +822,13 @@ const CategoriesCard: React.FC<{ isParent: boolean }> = ({ isParent }) => {
                         )}
 
                         {error && (
-                            <p className="mt-3 flex items-center gap-1 text-micro text-destructive">
+                            <p className="mt-3 flex items-center gap-1 text-micro text-destructive-ink">
                                 <AlertCircle className="h-4 w-4 shrink-0" />
                                 {error}
                             </p>
                         )}
                         {saved && (
-                            <p className="mt-3 flex items-center gap-1 text-micro text-success">
+                            <p className="mt-3 flex items-center gap-1 text-micro text-success-ink">
                                 <CheckCircle className="h-4 w-4 shrink-0" />
                                 {t('categories:saved')}
                             </p>
@@ -1086,11 +1094,12 @@ const Settings: React.FC = () => {
                                 kiosk module off, /kiosk redirects to the dashboard, so the
                                 open button is hidden and a hint points at the Modules card. */}
                             {isModuleEnabled('kiosk') ? (
-                                <Link to="/kiosk">
-                                    <Button variant="secondary" size="sm" className="mt-4">
-                                        <MonitorPlay className="mr-2 h-4 w-4" />
-                                        {t('kiosk:settings.open')}
-                                    </Button>
+                                // One interactive element: the link wears the Button's
+                                // classes (btn-nexus btn-secondary + size sm) instead of
+                                // wrapping a <button>, which nested two controls.
+                                <Link to="/kiosk" className="btn-nexus btn-secondary mt-4 h-11 px-4 text-caption">
+                                    <MonitorPlay className="mr-2 h-4 w-4" />
+                                    {t('kiosk:settings.open')}
                                 </Link>
                             ) : (
                                 <p className="mt-4 text-micro text-muted-foreground">{t('kiosk:settings.disabled')}</p>
@@ -1124,7 +1133,7 @@ const Settings: React.FC = () => {
                                     className="h-16 w-16 rounded-full object-cover"
                                 />
                             ) : (
-                                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary-soft text-title font-semibold text-primary">
+                                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-primary-soft text-title font-semibold text-primary-ink">
                                     {user?.name?.charAt(0) || 'U'}
                                 </div>
                             )}
@@ -1162,7 +1171,7 @@ const Settings: React.FC = () => {
                                         size="sm"
                                         onClick={handleRemoveAvatar}
                                         disabled={avatarLoading}
-                                        className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                        className="text-destructive-ink hover:bg-destructive/10 hover:text-destructive-ink"
                                     >
                                         <Trash2 className="mr-2 h-4 w-4" />
                                         {t('settings:profile.remove')}
@@ -1170,7 +1179,7 @@ const Settings: React.FC = () => {
                                 )}
                             </div>
                             {avatarError && (
-                                <p className="mt-2 flex items-center gap-1 text-micro text-destructive">
+                                <p className="mt-2 flex items-center gap-1 text-micro text-destructive-ink">
                                     <AlertCircle className="h-4 w-4" />
                                     {avatarError}
                                 </p>
@@ -1201,14 +1210,14 @@ const Settings: React.FC = () => {
                             )}
 
                             {isSupported && permission === 'denied' && (
-                                <p className="mt-2 flex items-center gap-1 text-micro text-destructive">
+                                <p className="mt-2 flex items-center gap-1 text-micro text-destructive-ink">
                                     <AlertCircle className="h-4 w-4" />
                                     {t('settings:notif.denied')}
                                 </p>
                             )}
 
                             {notifError && (
-                                <p className="mt-2 flex items-center gap-1 text-micro text-destructive">
+                                <p className="mt-2 flex items-center gap-1 text-micro text-destructive-ink">
                                     <AlertCircle className="h-4 w-4" />
                                     {notifError}
                                 </p>
@@ -1264,7 +1273,7 @@ const Settings: React.FC = () => {
                             </p>
 
                             {currencyError && (
-                                <p className="mt-2 flex items-center gap-1 text-micro text-destructive">
+                                <p className="mt-2 flex items-center gap-1 text-micro text-destructive-ink">
                                     <AlertCircle className="h-4 w-4" />
                                     {currencyError}
                                 </p>
@@ -1278,7 +1287,7 @@ const Settings: React.FC = () => {
                                         disabled={currencyLoading}
                                         className={`rounded-input border px-3 py-2 text-micro font-medium transition-colors ${
                                             user?.currency === curr.code
-                                                ? 'border-primary bg-primary text-primary-foreground'
+                                                ? 'border-primary bg-primary-action text-primary-foreground'
                                                 : 'border-border bg-card text-foreground hover:bg-surface-2'
                                         } ${currencyLoading ? 'opacity-50' : ''}`}
                                     >
@@ -1313,7 +1322,7 @@ const Settings: React.FC = () => {
                                 {t('settings:export.subtitle')}
                             </p>
                             {exportError && (
-                                <p className="mt-2 flex items-center gap-1 text-micro text-destructive">
+                                <p className="mt-2 flex items-center gap-1 text-micro text-destructive-ink">
                                     <AlertCircle className="h-4 w-4" />
                                     {exportError}
                                 </p>
@@ -1365,7 +1374,7 @@ const Settings: React.FC = () => {
                             )}
 
                             {importError && (
-                                <p className="mt-2 flex items-center gap-1 text-micro text-destructive">
+                                <p className="mt-2 flex items-center gap-1 text-micro text-destructive-ink">
                                     <AlertCircle className="h-4 w-4" />
                                     {importError}
                                 </p>

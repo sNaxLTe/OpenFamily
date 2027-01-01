@@ -349,7 +349,7 @@ export const MagicInputButton: React.FC = () => {
                             }}
                         />
                         {error && (
-                            <p className="flex items-center gap-1 text-micro text-destructive">
+                            <p className="flex items-center gap-1 text-micro text-destructive-ink">
                                 <AlertCircle className="h-4 w-4 shrink-0" />
                                 {error}
                             </p>
@@ -394,7 +394,7 @@ export const MagicInputButton: React.FC = () => {
                             ))}
                         </div>
                         {error && (
-                            <p className="flex items-center gap-1 text-micro text-destructive">
+                            <p className="flex items-center gap-1 text-micro text-destructive-ink">
                                 <AlertCircle className="h-4 w-4 shrink-0" />
                                 {error}
                             </p>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { api } from '../lib/api';
@@ -171,6 +171,11 @@ const isLinkedToBudget = (appointment: Appointment) =>
 
 const Calendar: React.FC = () => {
     const { t } = useTranslation(['calendar', 'budget', 'common', 'holidays']);
+    const repeatEveryId = useId();
+    const budgetCategoryId = useId();
+    const membersLabelId = useId();
+    const colorLabelId = useId();
+    const feedUrlId = useId();
     const { user } = useAuth();
     const { actualTheme } = useTheme();
     const isDark = actualTheme === 'dark';
@@ -914,12 +919,12 @@ const Calendar: React.FC = () => {
     return (
         <div className="space-y-6">
             {error ? (
-                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">
                     {error}
                 </div>
             ) : null}
             {holidayState.error ? (
-                <div role="alert" className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                <div role="alert" className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">
                     {t('holidays:error')}
                 </div>
             ) : null}
@@ -1042,6 +1047,7 @@ const Calendar: React.FC = () => {
                                 size="sm"
                                 className="px-2.5 sm:px-4"
                                 onClick={() => setCurrentDate(subMonths(currentDate, 1))}
+                                aria-label={t('calendar:prevMonth')}
                             >
                                 <ChevronLeft className="w-4 h-4" />
                             </Button>
@@ -1058,6 +1064,7 @@ const Calendar: React.FC = () => {
                                 size="sm"
                                 className="px-2.5 sm:px-4"
                                 onClick={() => setCurrentDate(addMonths(currentDate, 1))}
+                                aria-label={t('calendar:nextMonth')}
                             >
                                 <ChevronRight className="w-4 h-4" />
                             </Button>
@@ -1114,9 +1121,8 @@ const Calendar: React.FC = () => {
                                                             handleCalendarDayClick(day, dayAppointments);
                                                         }
                                                     }}
-                                                    aria-label={ariaLabel}
                                                     className={`relative min-h-[52px] sm:min-h-[100px] p-1 sm:p-2 border rounded-lg cursor-pointer transition-all
-                                                        ${isCurrentMonth ? 'bg-card hover:bg-nexus-background' : 'bg-surface-2 opacity-50'}
+                                                        ${isCurrentMonth ? 'bg-card hover:bg-nexus-background' : 'bg-surface-2'}
                                                         ${isTodayDate ? 'border-nexus-blue ring-2 ring-nexus-blue' : 'border-border'}
                                                         ${!isCurrentMonth && 'cursor-default'}`}
                                                     style={{
@@ -1125,12 +1131,18 @@ const Calendar: React.FC = () => {
                                                             : undefined,
                                                     }}
                                                 >
+                                                    {/* The accessible name is derived from the content so it always
+                                                        contains the visible text (day number, event titles, times):
+                                                        WCAG 2.5.3 label-in-name. The sr-only span keeps the
+                                                        "Open the <date>" action context that the visible content
+                                                        alone does not convey; it is visually hidden (no layout shift). */}
+                                                    <span className="sr-only">{ariaLabel}</span>
                                                     <div className="mb-1 flex h-6 items-center justify-center sm:justify-between">
                                                         <span
                                                             className={`text-body-sm ${publicHoliday
-                                                                ? 'font-bold text-primary'
+                                                                ? 'font-bold text-primary-ink'
                                                                 : isTodayDate
-                                                                    ? 'flex h-6 w-6 items-center justify-center rounded-full bg-nexus-blue font-medium text-white'
+                                                                    ? 'flex h-6 w-6 items-center justify-center rounded-full bg-primary-action font-medium text-primary-foreground'
                                                                     : isCurrentMonth
                                                                         ? 'font-medium text-foreground'
                                                                         : 'font-medium text-muted-foreground'}`}
@@ -1140,7 +1152,7 @@ const Calendar: React.FC = () => {
                                                         {(publicHoliday || vacationStarts) && (
                                                             <span className="ml-1 hidden flex-col items-end text-[8px] leading-tight sm:flex">
                                                                 {publicHoliday && (
-                                                                    <span className="max-w-20 truncate font-semibold text-primary">
+                                                                    <span className="max-w-20 truncate font-semibold text-primary-ink">
                                                                         {shortHolidayName(publicHoliday)}
                                                                     </span>
                                                                 )}
@@ -1351,12 +1363,12 @@ const Calendar: React.FC = () => {
                                     </div>
                                     <div className="flex items-center gap-2">
                                         {apt.kind !== 'birthday' && (
-                                            <Button variant="ghost" size="sm" onClick={() => handleEdit(apt)}>
+                                            <Button variant="ghost" size="sm" onClick={() => handleEdit(apt)} aria-label={`${t('common:actions.edit')} — ${apt.title}`}>
                                                 <Edit2 className="h-4 w-4" />
                                             </Button>
                                         )}
                                         {!apt.subscription_id && apt.kind !== 'birthday' && (
-                                            <Button variant="ghost" size="sm" onClick={() => { void handleDelete(apt); }}>
+                                            <Button variant="ghost" size="sm" onClick={() => { void handleDelete(apt); }} aria-label={`${t('common:actions.delete')} — ${apt.title}`}>
                                                 <Trash2 className="h-4 w-4 text-red-500" />
                                             </Button>
                                         )}
@@ -1411,7 +1423,7 @@ const Calendar: React.FC = () => {
             >
                 <form onSubmit={handleSubmit} className="space-y-4">
                     {isSubscribedEvent && (
-                        <div className="rounded-input border border-primary/30 bg-primary-soft px-3 py-2 text-body-sm text-primary">
+                        <div className="rounded-input border border-primary/30 bg-primary-soft px-3 py-2 text-body-sm text-primary-ink">
                             {t('calendar:external.readOnlyNotice', { name: editingAppointment?.subscription_name || t('calendar:external.followedCalendar') })}
                         </div>
                     )}
@@ -1520,37 +1532,40 @@ const Calendar: React.FC = () => {
 
                         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
                             <div>
-                                <label className="mb-1.5 block text-label font-medium text-foreground">
-                                    {t('calendar:form.repeat')}
+                                <label className="block">
+                                    <span className="mb-1.5 block text-label font-medium text-foreground">
+                                        {t('calendar:form.repeat')}
+                                    </span>
+                                    <Select
+                                        value={formData.recurrence_frequency}
+                                        onValueChange={(value) =>
+                                            setFormData((prev) => ({
+                                                ...prev,
+                                                recurrence_frequency: value as 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly',
+                                                recurrence_interval: 1,
+                                                recurrence_until: value === 'none' ? '' : prev.recurrence_until,
+                                            }))
+                                        }
+                                        options={[
+                                            { value: 'none', label: t('calendar:form.repeatNone') },
+                                            { value: 'daily', label: t('calendar:form.repeatDaily') },
+                                            { value: 'weekly', label: t('calendar:form.repeatWeekly') },
+                                            { value: 'monthly', label: t('calendar:form.repeatMonthly') },
+                                            { value: 'yearly', label: t('calendar:form.repeatYearly') },
+                                        ]}
+                                    />
                                 </label>
-                                <Select
-                                    value={formData.recurrence_frequency}
-                                    onValueChange={(value) =>
-                                        setFormData((prev) => ({
-                                            ...prev,
-                                            recurrence_frequency: value as 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly',
-                                            recurrence_interval: 1,
-                                            recurrence_until: value === 'none' ? '' : prev.recurrence_until,
-                                        }))
-                                    }
-                                    options={[
-                                        { value: 'none', label: t('calendar:form.repeatNone') },
-                                        { value: 'daily', label: t('calendar:form.repeatDaily') },
-                                        { value: 'weekly', label: t('calendar:form.repeatWeekly') },
-                                        { value: 'monthly', label: t('calendar:form.repeatMonthly') },
-                                        { value: 'yearly', label: t('calendar:form.repeatYearly') },
-                                    ]}
-                                />
                             </div>
 
                             {formData.recurrence_frequency !== 'none' && (
                                 <>
                                     <div>
-                                        <label className="mb-1.5 block text-label font-medium text-foreground">
+                                        <label htmlFor={repeatEveryId} className="mb-1.5 block text-label font-medium text-foreground">
                                             {t('calendar:form.repeatEvery')}
                                         </label>
                                         <div className="flex items-center gap-2">
                                             <Input
+                                                id={repeatEveryId}
                                                 type="number"
                                                 min={1}
                                                 max={365}
@@ -1617,8 +1632,9 @@ const Calendar: React.FC = () => {
                                         <button
                                             type="button"
                                             onClick={() => setBudgetIsExpense(true)}
-                                            className={`flex-1 py-2.5 text-body-sm font-medium transition-colors ${
-                                                budgetIsExpense ? 'bg-danger/100 text-white' : 'bg-surface-1 text-muted-foreground'
+                                            aria-pressed={budgetIsExpense}
+                                            className={`flex-1 min-h-11 py-2.5 text-body-sm font-medium transition-colors ${
+                                                budgetIsExpense ? 'bg-danger/100 text-white dark:text-[#18181a]' : 'bg-surface-1 text-muted-foreground'
                                             }`}
                                         >
                                             {t('budget:toggle.expense')}
@@ -1626,8 +1642,9 @@ const Calendar: React.FC = () => {
                                         <button
                                             type="button"
                                             onClick={() => setBudgetIsExpense(false)}
-                                            className={`flex-1 py-2.5 text-body-sm font-medium transition-colors ${
-                                                !budgetIsExpense ? 'bg-success/100 text-white' : 'bg-surface-1 text-muted-foreground'
+                                            aria-pressed={!budgetIsExpense}
+                                            className={`flex-1 min-h-11 py-2.5 text-body-sm font-medium transition-colors ${
+                                                !budgetIsExpense ? 'bg-[#3d7049] text-white dark:bg-success dark:text-[#18181a]' : 'bg-surface-1 text-muted-foreground'
                                             }`}
                                         >
                                             {t('budget:toggle.income')}
@@ -1644,10 +1661,11 @@ const Calendar: React.FC = () => {
                                             required
                                         />
                                         <div>
-                                            <label className="mb-1.5 block text-label font-medium text-foreground">
+                                            <label htmlFor={budgetCategoryId} className="mb-1.5 block text-label font-medium text-foreground">
                                                 {t('calendar:form.budgetCategory')}
                                             </label>
                                             <select
+                                                id={budgetCategoryId}
                                                 value={budgetCategory}
                                                 onChange={(e) => setBudgetCategory(e.target.value)}
                                                 className="input-nexus w-full"
@@ -1666,7 +1684,7 @@ const Calendar: React.FC = () => {
                     )}
 
                     {editingAppointment && isLinkedToBudget(editingAppointment) && (
-                        <div className="rounded-input border border-success/30 bg-success/10 px-3 py-2 text-body-sm text-success">
+                        <div className="rounded-input border border-success/30 bg-success/10 px-3 py-2 text-body-sm text-success-ink">
                             {t('calendar:form.budgetLinked')}
                         </div>
                     )}
@@ -1678,10 +1696,10 @@ const Calendar: React.FC = () => {
                         placeholder={t('calendar:form.locationPlaceholder')}
                     />
                     </fieldset>
-                    <div>
-                        <label className="block text-label font-medium text-foreground mb-1.5">
+                    <div role="group" aria-labelledby={membersLabelId}>
+                        <span id={membersLabelId} className="block text-label font-medium text-foreground mb-1.5 break-normal">
                             {t('calendar:form.members')}
-                        </label>
+                        </span>
                         {familyMembers.length === 0 ? (
                             <div className="mt-2 flex items-center justify-between rounded-input border border-border bg-surface-2 px-3 py-2">
                                 <span className="text-micro text-muted-foreground">
@@ -1702,7 +1720,7 @@ const Calendar: React.FC = () => {
                         ) : (
                             <div className="space-y-2 rounded-input border border-border bg-surface-2/40 p-3">
                                 {familyMembers.map((member) => (
-                                    <label key={member.id} className="flex items-center gap-2 cursor-pointer hover:bg-nexus-background rounded px-1 py-0.5">
+                                    <label key={member.id} className="flex min-h-11 items-center gap-2 cursor-pointer hover:bg-nexus-background rounded px-1 py-0.5">
                                         <input
                                             type="checkbox"
                                             checked={formData.family_member_ids.includes(member.id)}
@@ -1739,10 +1757,10 @@ const Calendar: React.FC = () => {
                         Comparison is case-insensitive, and if the followed color is
                         outside the palette an extra swatch shows it as active. */}
                     <div>
-                        <label className="mb-1.5 block text-label font-medium text-foreground">
+                        <span id={colorLabelId} className="mb-1.5 block text-label font-medium text-foreground break-normal">
                             {t('calendar:form.color')}
-                        </label>
-                        <div className="flex flex-wrap gap-2">
+                        </span>
+                        <div className="flex flex-wrap gap-2" role="group" aria-labelledby={colorLabelId}>
                             {(() => {
                                 const effectiveNorm = effectiveColor.trim().toLowerCase();
                                 const swatches: Array<{ name: string; color: string }> = [...APPOINTMENT_COLORS];
@@ -1761,7 +1779,7 @@ const Calendar: React.FC = () => {
                                             aria-label={name}
                                             aria-pressed={active}
                                             onClick={() => { setFormData({ ...formData, color }); setColorTouched(true); }}
-                                            className={`h-9 w-9 rounded-full border-2 transition-transform hover:scale-110 ${
+                                            className={`min-h-11 min-w-11 rounded-full border-2 transition-transform hover:scale-110 ${
                                                 active
                                                     ? 'border-foreground ring-2 ring-offset-2 ring-foreground/30'
                                                     : 'border-border'
@@ -1792,7 +1810,7 @@ const Calendar: React.FC = () => {
                                     type="button"
                                     variant="ghost"
                                     size="sm"
-                                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    className="text-destructive-ink hover:bg-destructive/10 hover:text-destructive-ink"
                                     onClick={() => {
                                         void handleDelete(editingAppointment, true);
                                     }}
@@ -1987,9 +2005,10 @@ const Calendar: React.FC = () => {
                     ) : (
                         <>
                             <div>
-                                <label className="block text-label font-medium text-foreground mb-1">{t('calendar:feed.subscribeLink')}</label>
+                                <label htmlFor={feedUrlId} className="block text-label font-medium text-foreground mb-1">{t('calendar:feed.subscribeLink')}</label>
                                 <div className="flex items-center gap-2">
                                     <input
+                                        id={feedUrlId}
                                         readOnly
                                         value={feedUrl}
                                         onFocus={(e) => e.target.select()}
@@ -2020,7 +2039,7 @@ const Calendar: React.FC = () => {
                             </p>
 
                             <div className="flex justify-end pt-2 border-t border-border">
-                                <Button variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10" onClick={resetFeedToken}>
+                                <Button variant="ghost" size="sm" className="text-destructive-ink hover:bg-destructive/10" onClick={resetFeedToken}>
                                     <RefreshCw className="h-4 w-4 mr-2" />
                                     {t('calendar:feed.regenerate')}
                                 </Button>

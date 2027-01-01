@@ -1,5 +1,6 @@
 import React from 'react';
 import { format } from 'date-fns';
+import { useTranslation } from 'react-i18next';
 import { cn } from '../../lib/utils';
 
 interface DatePickerProps {
@@ -33,6 +34,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
     max,
     className,
 }) => {
+    const { t } = useTranslation('common');
     const dpId = label?.toLowerCase().replace(/\s+/g, '-') || 'datepicker';
     if (type === 'datetime-local') {
         const { date, time } = parseDateTimeValue(value);
@@ -41,6 +43,10 @@ export const DatePicker: React.FC<DatePickerProps> = ({
         const today = format(new Date(), 'yyyy-MM-dd');
         const minDate = min ? min.slice(0, 10) : undefined;
         const maxDate = max ? max.slice(0, 10) : undefined;
+        // The visible <label> names only the date input (htmlFor); the time
+        // input gets its own accessible name, prefixed with the field label
+        // when one exists so several pickers stay distinguishable.
+        const timeLabel = label ? `${label} — ${t('labels.time')}` : t('labels.time');
 
         return (
             <div className="w-full">
@@ -70,6 +76,7 @@ export const DatePicker: React.FC<DatePickerProps> = ({
                         type="time"
                         step={60}
                         value={time}
+                        aria-label={timeLabel}
                         onChange={(e) => {
                             const nextTime = e.target.value;
                             if (!nextTime) {

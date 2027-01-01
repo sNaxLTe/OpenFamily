@@ -28,7 +28,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(
                     ref={ref}
                     {...props}
                 />
-                {error && <p id={`${textareaId}-error`} className="mt-1.5 text-micro text-destructive">{error}</p>}
+                {error && <p id={`${textareaId}-error`} className="mt-1.5 text-micro text-destructive-ink">{error}</p>}
             </div>
         );
     }

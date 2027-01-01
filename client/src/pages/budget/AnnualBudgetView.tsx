@@ -5,7 +5,7 @@ import {
     BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts';
 import {
-    AlertTriangle, BarChart3, CalendarClock, LineChart as LineChartIcon, PiggyBank, Plus, RefreshCw, Trash2,
+    AlertTriangle, BarChart3, CalendarClock, LineChart as LineChartIcon, Lock, PiggyBank, Plus, RefreshCw, Trash2,
     TrendingDown, TrendingUp, Wallet,
 } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -29,46 +29,20 @@ import {
 import { reportCategoryLabel } from '../../lib/budgetReportCategories';
 import { useBudgetCategoryColors } from '../../hooks/useBudgetCategoryColors';
 import { useAuth } from '../../contexts/AuthContext';
+import { usePrefersReducedMotion } from '../../lib/usePrefersReducedMotion';
+import type { AnnualLimit, AnnualStats, MonthlyStat, ScheduleOccurrence } from '@openfamily/shared';
 
 // Annual view of the classic Budget tab (feature 1): year recap, 12-month
 // chart with the recurring / one-off split, the annual recurring block
 // (feature 2, read-only) and the annual category limits (feature 4).
 // Data: /api/budget/statistics/annual, /statistics/monthly,
 // /recurring/schedule, /entries (whole year), /limits/annual.
-
-interface AnnualStats {
-    year: number;
-    totalIncome: number;
-    totalExpenses: number;
-    balance: number;
-    savingsRate: number;
-    monthlyAverage: number;
-    bestMonth: { month: number; balance: number } | null;
-    worstMonth: { month: number; balance: number } | null;
-    previousYear: { totalIncome: number; totalExpenses: number; balance: number };
-}
-
-interface MonthlyStat {
-    month: number;
-    totalExpenses: number;
-    totalIncome: number;
-    recurringExpenses?: number;
-    recurringIncome?: number;
-    balance: number;
-}
-
-interface ScheduleOccurrence {
-    series_id: string;
-    occurrence_id: string;
-    occurrence_date: string;
-    label: string;
-    amount: number;
-    category: string;
-    is_expense: boolean;
-    recurrence_frequency: string;
-    reminder_days?: number | null;
-    linked_calendar_event_id?: string | null;
-}
+//
+// The wire types of those endpoints (AnnualStats, MonthlyStat,
+// ScheduleOccurrence, AnnualLimit) are the shared DTOs of
+// @openfamily/shared (shared/src/budgetAnnual.ts), typed from the server
+// handlers — no local duplicates. YearEntry stays local: it is the view's
+// own projection of a /entries row, not an endpoint contract.
 
 interface YearEntry {
     id: string;
@@ -78,14 +52,6 @@ interface YearEntry {
     is_expense: boolean;
 }
 
-interface AnnualLimit {
-    id: string;
-    category: string;
-    monthly_limit: number;
-    month: number | null;
-    year: number;
-}
-
 const toNumber = (v: unknown): number => {
     if (typeof v === 'number') return v;
     if (typeof v === 'string') { const n = parseFloat(v); return isFinite(n) ? n : 0; }
@@ -93,6 +59,26 @@ const toNumber = (v: unknown): number => {
 };
 
 const renderLegendText = (value: unknown) => <span className="text-foreground">{String(value)}</span>;
+
+// Chart series colors corrected for WCAG 1.4.11 (>= 3:1 against the card
+// background in BOTH themes — lib/contrastRatio.test.ts): #10b981 (2.43:1
+// light) -> #059669, #f59e0b (2.06:1 light) -> #b45309; #ef4444 already passed.
+const CHART_INCOME = '#059669';
+const CHART_RECURRING = '#ef4444';
+const CHART_ONE_OFF = '#b45309';
+
+// Read-only banner (child account), same wording as the Budget month view.
+// The id lets disabled controls point at the explanation via aria-describedby.
+// Light theme uses a darker local amber: the warning token is 2.30:1 on its
+// own /10 tint (contrastRatio.test.ts); dark keeps the token.
+const ReadOnlyBanner: React.FC<{ id: string; text: string }> = ({ id, text }) => (
+    <div className="rounded-card bg-warning/10 border border-warning/30 p-3 flex items-center gap-2">
+        <Lock className="w-4 h-4 flex-shrink-0 text-[#7a5c14] dark:text-warning" aria-hidden="true" />
+        <p id={id} className="text-sm text-[#7a5c14] dark:text-warning">
+            {text}
+        </p>
+    </div>
+);
 
 type AnnualStackMode = 'type' | 'category';
 
@@ -126,6 +112,8 @@ interface Props {
 
 const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLabel, onDrillDown }) => {
     const { t } = useTranslation(['budget', 'common']);
+    // WCAG 2.3.3: no chart animation when the OS asks for reduced motion.
+    const reducedMotion = usePrefersReducedMotion();
     const { showToast } = useToast();
     const { user } = useAuth();
     const userId = user?.id;
@@ -402,22 +390,32 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
     // E2: "vs N-1" is the hero of the annual view; hidden when N-1 has no data.
     const vsPrev = yearDelta(annual);
 
+    // Recap values are text-lg bold (18 px): normal text for WCAG, so 4.5:1 is
+    // required — the success token is 3.94:1 on card. Light theme uses a darker
+    // local green for the VALUE (icons stay on the token: graphical, 3:1 ok).
+    const successText = 'text-[#3d7049] dark:text-success';
     const recapItems: Array<{ label: string; value: string; icon: React.ReactNode; tone: string }> = annual ? [
         { label: t('budget:annual.recap.income'), value: cur(annual.totalIncome), icon: <TrendingUp className="w-4 h-4 text-success" />, tone: 'text-foreground' },
         { label: t('budget:annual.recap.expenses'), value: cur(annual.totalExpenses), icon: <TrendingDown className="w-4 h-4 text-danger" />, tone: 'text-foreground' },
-        { label: t('budget:annual.recap.balance'), value: cur(annual.balance), icon: <Wallet className={`w-4 h-4 ${annual.balance >= 0 ? 'text-success' : 'text-danger'}`} />, tone: annual.balance >= 0 ? 'text-success' : 'text-danger' },
+        { label: t('budget:annual.recap.balance'), value: cur(annual.balance), icon: <Wallet className={`w-4 h-4 ${annual.balance >= 0 ? 'text-success' : 'text-danger'}`} />, tone: annual.balance >= 0 ? successText : 'text-danger-ink' },
         { label: t('budget:annual.recap.savingsRate'), value: `${Math.round(annual.savingsRate * 100)} %`, icon: <PiggyBank className="w-4 h-4 text-primary" />, tone: 'text-foreground' },
         { label: t('budget:annual.recap.monthlyAverage'), value: cur(annual.monthlyAverage), icon: <Wallet className="w-4 h-4 text-muted-foreground" />, tone: 'text-foreground' },
-        { label: t('budget:annual.recap.bestMonth'), value: annual.bestMonth ? `${monthName(annual.bestMonth.month)} · ${cur(annual.bestMonth.balance)}` : '—', icon: <TrendingUp className="w-4 h-4 text-success" />, tone: 'text-success' },
-        { label: t('budget:annual.recap.worstMonth'), value: annual.worstMonth ? `${monthName(annual.worstMonth.month)} · ${cur(annual.worstMonth.balance)}` : '—', icon: <TrendingDown className="w-4 h-4 text-danger" />, tone: 'text-danger' },
+        { label: t('budget:annual.recap.bestMonth'), value: annual.bestMonth ? `${monthName(annual.bestMonth.month)} · ${cur(annual.bestMonth.balance)}` : '—', icon: <TrendingUp className="w-4 h-4 text-success" />, tone: successText },
+        { label: t('budget:annual.recap.worstMonth'), value: annual.worstMonth ? `${monthName(annual.worstMonth.month)} · ${cur(annual.worstMonth.balance)}` : '—', icon: <TrendingDown className="w-4 h-4 text-danger" />, tone: 'text-danger-ink' },
         { label: t('budget:annual.recap.committed'), value: cur(annualCommitted), icon: <RefreshCw className="w-4 h-4 text-danger" />, tone: 'text-foreground' },
     ] : [];
 
     return (
         <div className="pt-4 [&>*]:mb-3 [&>*]:break-inside-avoid xl:columns-2 xl:gap-6">
 
+            {/* Same read-only banner as the Budget month view / Récurrents tab
+                (reuse of budget:readOnly). */}
+            {!canEdit && (
+                <ReadOnlyBanner id="budget-readonly-annual" text={t('budget:readOnly')} />
+            )}
+
             {loadError && (
-                <p role="alert" className="rounded-card border border-destructive/30 bg-destructive/10 px-4 py-3 text-caption text-destructive">
+                <p role="alert" className="rounded-card border border-destructive/30 bg-destructive/10 px-4 py-3 text-caption text-[#b03a44] dark:text-destructive-ink">
                     {loadError}
                 </p>
             )}
@@ -439,7 +437,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                             {t('budget:annual.recap.vsPrevious', { year: year - 1 })}
                         </span>
                     </div>
-                    <p className={`text-4xl font-bold tracking-tight tabular-nums ${vsPrev.delta >= 0 ? 'text-success' : 'text-danger'}`}>
+                    <p className={`text-4xl font-bold tracking-tight tabular-nums ${vsPrev.delta >= 0 ? 'text-success-ink' : 'text-danger-ink'}`}>
                         {vsPrev.delta >= 0 ? '+' : ''}{cur(vsPrev.delta)}
                     </p>
                 </div>
@@ -472,7 +470,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                         disabled={dataUnavailable}
                         className={`flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                             showForecast
-                                ? 'border-primary bg-primary/10 text-primary'
+                                ? 'border-primary bg-primary/10 text-primary-ink'
                                 : 'border-border text-muted-foreground hover:text-foreground'
                         }`}
                     >
@@ -490,7 +488,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                             aria-pressed={stackMode === mode}
                             className={`min-h-11 whitespace-nowrap rounded-full border px-3 text-xs transition-colors ${
                                 stackMode === mode
-                                    ? 'border-primary bg-primary/10 font-semibold text-primary'
+                                    ? 'border-primary bg-primary/10 font-semibold text-primary-ink'
                                     : 'border-transparent font-medium text-muted-foreground hover:text-foreground'
                             }`}
                         >
@@ -501,40 +499,76 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                 {hasChartData ? (
                     <>
                         <ChartErrorBoundary key={stackMode}>
-                            <ResponsiveContainer width="100%" height={260}>
-                                <BarChart
-                                    data={activeChartData}
-                                    onClick={(state: any) => {
-                                        // Pointer convenience: tapping a bar drills into that
-                                        // month. The select below is the keyboard/touch
-                                        // equivalent (the SVG bars themselves cannot take focus).
-                                        const mi = state?.activePayload?.[0]?.payload?.monthIndex;
-                                        if (typeof mi === 'number') drillMonth(mi);
-                                    }}
-                                >
-                                    <XAxis dataKey="month" tick={{ fontSize: 11 }} />
-                                    <YAxis tick={{ fontSize: 11 }} width={40} />
-                                    <Tooltip formatter={(v: number) => cur(v)} />
-                                    {stackMode === 'type' && <Legend wrapperStyle={{ fontSize: 12 }} formatter={renderLegendText} />}
-                                    <Bar dataKey="income" name={t('budget:annual.chartIncome')} fill="#10b981" radius={[4, 4, 0, 0]} />
-                                    {stackMode === 'type' ? [
-                                        <Bar key="recurring" dataKey="recurring" name={t('budget:annual.chartRecurring')} stackId="expenses" fill="#ef4444" />,
-                                        <Bar key="oneOff" dataKey="oneOff" name={t('budget:annual.chartOneOff')} stackId="expenses" fill="#f59e0b" radius={[4, 4, 0, 0]} />,
-                                    ] : categorySeries.shares.map((share, index) => (
-                                        <Bar
-                                            key={share.key}
-                                            dataKey={share.key}
-                                            name={categoryShareLabel(share)}
-                                            stackId="expenses"
-                                            fill={share.isOther
-                                                ? getOtherCategoryColor(isDark)
-                                                : categoryColor(share.categories[0])}
-                                            radius={index === categorySeries.shares.length - 1 ? [4, 4, 0, 0] : undefined}
-                                        />
-                                    ))}
-                                </BarChart>
-                            </ResponsiveContainer>
+                            {/* role="img" + aria-label: the SVG is announced as one
+                                image; the sr-only table below (type mode) carries
+                                every value. In category mode the textual legend
+                                list with amounts below is the alternative. */}
+                            <div
+                                role="img"
+                                aria-label={t('budget:annual.chartAriaLabel', { year })}
+                            >
+                                <ResponsiveContainer width="100%" height={260}>
+                                    <BarChart
+                                        data={activeChartData}
+                                        onClick={(state: any) => {
+                                            // Pointer convenience: tapping a bar drills into that
+                                            // month. The select below is the keyboard/touch
+                                            // equivalent (the SVG bars themselves cannot take focus).
+                                            const mi = state?.activePayload?.[0]?.payload?.monthIndex;
+                                            if (typeof mi === 'number') drillMonth(mi);
+                                        }}
+                                    >
+                                        <XAxis dataKey="month" tick={{ fontSize: 11 }} interval="preserveStartEnd" minTickGap={24} />
+                                        <YAxis tick={{ fontSize: 11 }} width={40} />
+                                        <Tooltip formatter={(v: number) => cur(v)} />
+                                        {stackMode === 'type' && <Legend wrapperStyle={{ fontSize: 12 }} formatter={renderLegendText} />}
+                                        <Bar dataKey="income" name={t('budget:annual.chartIncome')} fill={CHART_INCOME} radius={[4, 4, 0, 0]} isAnimationActive={!reducedMotion} />
+                                        {stackMode === 'type' ? [
+                                            <Bar key="recurring" dataKey="recurring" name={t('budget:annual.chartRecurring')} stackId="expenses" fill={CHART_RECURRING} isAnimationActive={!reducedMotion} />,
+                                            <Bar key="oneOff" dataKey="oneOff" name={t('budget:annual.chartOneOff')} stackId="expenses" fill={CHART_ONE_OFF} radius={[4, 4, 0, 0]} isAnimationActive={!reducedMotion} />,
+                                        ] : categorySeries.shares.map((share, index) => (
+                                            <Bar
+                                                key={share.key}
+                                                dataKey={share.key}
+                                                name={categoryShareLabel(share)}
+                                                stackId="expenses"
+                                                fill={share.isOther
+                                                    ? getOtherCategoryColor(isDark)
+                                                    : categoryColor(share.categories[0])}
+                                                radius={index === categorySeries.shares.length - 1 ? [4, 4, 0, 0] : undefined}
+                                                isAnimationActive={!reducedMotion}
+                                            />
+                                        ))}
+                                    </BarChart>
+                                </ResponsiveContainer>
+                            </div>
                         </ChartErrorBoundary>
+
+                        {/* Screen-reader alternative (type mode): every month as a
+                            table row. Category mode has its textual list below. */}
+                        {stackMode === 'type' && (
+                            <table className="sr-only">
+                                <caption>{t('budget:annual.chartTitle', { year })}</caption>
+                                <thead>
+                                    <tr>
+                                        <th scope="col">{t('budget:charts.monthColumn')}</th>
+                                        <th scope="col">{t('budget:annual.chartIncome')}</th>
+                                        <th scope="col">{t('budget:annual.chartRecurring')}</th>
+                                        <th scope="col">{t('budget:annual.chartOneOff')}</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {chartData.map((row) => (
+                                        <tr key={row.monthIndex}>
+                                            <th scope="row">{row.month}</th>
+                                            <td>{cur(row.income)}</td>
+                                            <td>{cur(row.recurring)}</td>
+                                            <td>{cur(row.oneOff)}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        )}
 
                         {stackMode === 'category' && (
                             <div className="mt-3">
@@ -543,7 +577,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                                 </p>
                                 <div className="mt-1 grid grid-cols-1 gap-1 sm:grid-cols-2">
                                     <div className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-xs">
-                                        <span className="h-3 w-3 shrink-0 rounded-sm bg-[#10b981]" aria-hidden="true" />
+                                        <span className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: CHART_INCOME }} aria-hidden="true" />
                                         <span className="min-w-0 flex-1 truncate">{t('budget:annual.chartIncome')}</span>
                                         <span className="shrink-0 font-medium tabular-nums">{cur(annualChartIncome)}</span>
                                     </div>
@@ -552,13 +586,20 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                                         const color = share.isOther
                                             ? getOtherCategoryColor(isDark)
                                             : categoryColor(share.categories[0]);
+                                        // WCAG 2.5.3 Label in Name (axe label-content-name-mismatch):
+                                        // the visible text is « label + amount », so the accessible
+                                        // name must contain that exact token sequence — the amount
+                                        // is embedded in the name. The explicit space between the
+                                        // two spans keeps the visible tokens separate (axe joins
+                                        // sibling text nodes without separator). Verified with
+                                        // axe-core 4.14 on the exact DOM.
                                         return (
                                             <button
                                                 key={share.key}
                                                 type="button"
                                                 onClick={() => drillCategoryShare(share)}
                                                 title={t('budget:annual.drilldown.exploreCategory', { category: label })}
-                                                aria-label={t('budget:annual.drilldown.exploreCategory', { category: label })}
+                                                aria-label={t('budget:annual.drilldown.exploreCategory', { category: `${label} ${cur(share.total)}` })}
                                                 className="flex min-h-11 items-center gap-2 rounded-lg px-2 text-left text-xs transition-colors hover:bg-surface-2"
                                             >
                                                 <span
@@ -567,6 +608,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                                                     aria-hidden="true"
                                                 />
                                                 <span className="min-w-0 flex-1 truncate">{label}</span>
+                                                {' '}
                                                 <span className="shrink-0 font-medium tabular-nums">{cur(share.total)}</span>
                                             </button>
                                         );
@@ -620,7 +662,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                     <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted-foreground tabular-nums">
                         {t('budget:annual.recurring.seriesCount', { count: seriesCount })}
                     </span>
-                    <span className="rounded-full bg-danger/10 px-2 py-0.5 text-xs font-medium text-danger tabular-nums">
+                    <span className="rounded-full bg-danger/10 px-2 py-0.5 text-xs font-medium text-[#b03a44] dark:text-danger tabular-nums">
                         {t('budget:annual.recurring.committed', { amount: cur(annualCommitted) })}
                     </span>
                 </div>
@@ -639,7 +681,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                                     <span className="truncate">{recurringCategoryLabel(nextDue.category)}</span>
                                 </p>
                             </div>
-                            <span className={`whitespace-nowrap text-base font-bold tabular-nums ${nextDue.is_expense ? 'text-danger' : 'text-success'}`}>
+                            <span className={`whitespace-nowrap text-base font-bold tabular-nums ${nextDue.is_expense ? 'text-danger-ink' : 'text-[#3d7049] dark:text-success'}`}>
                                 {nextDue.is_expense ? '-' : '+'}{cur(nextDue.amount)}
                             </span>
                         </div>
@@ -668,7 +710,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                                         <CategoryColorDot color={categoryColor(o.category)} />
                                         <span className="truncate">{recurringCategoryLabel(o.category)}</span>
                                     </span>
-                                    <span className={`shrink-0 font-medium tabular-nums ${o.is_expense ? 'text-danger' : 'text-success'}`}>
+                                    <span className={`shrink-0 font-medium tabular-nums ${o.is_expense ? 'text-danger-ink' : 'text-[#3d7049] dark:text-success'}`}>
                                         {o.is_expense ? '-' : '+'}{cur(o.amount)}
                                     </span>
                                 </div>
@@ -729,7 +771,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                                                     <CategoryColorDot color={categoryColor(o.category)} />
                                                     <span className="truncate">{recurringCategoryLabel(o.category)}</span>
                                                 </span>
-                                                <span className={`shrink-0 font-medium tabular-nums ${o.is_expense ? 'text-danger' : 'text-success'}`}>
+                                                <span className={`shrink-0 font-medium tabular-nums ${o.is_expense ? 'text-danger-ink' : 'text-[#3d7049] dark:text-success'}`}>
                                                     {o.is_expense ? '-' : '+'}{cur(o.amount)}
                                                 </span>
                                             </div>
@@ -751,9 +793,10 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                 action={canEdit ? (
                     <button
                         onClick={() => openLimitSheet()}
-                        className="flex shrink-0 items-center gap-1 whitespace-nowrap text-sm font-medium text-primary transition-transform active:scale-95"
+                        // min-h-11: 44 px touch target; -my-2 keeps the header density.
+                        className="-my-2 flex min-h-11 shrink-0 items-center gap-1 whitespace-nowrap text-sm font-medium text-primary-ink transition-transform active:scale-95"
                     >
-                        <Plus className="h-4 w-4 shrink-0" /> {t('budget:annual.limits.define')}
+                        <Plus className="h-4 w-4 shrink-0" aria-hidden="true" /> {t('budget:annual.limits.define')}
                     </button>
                 ) : undefined}
             >
@@ -772,13 +815,18 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                                         <button
                                             onClick={() => canEdit && openLimitSheet(l)}
                                             disabled={!canEdit}
+                                            // Disabled for a child: point at the visible
+                                            // read-only explanation (banner above).
+                                            aria-describedby={!canEdit ? 'budget-readonly-annual' : undefined}
                                             className="min-h-11 min-w-0 flex-1 truncate text-left font-medium disabled:cursor-default"
                                         >
                                             {categoryLabel(l.category)}
                                         </button>
-                                        <span className={`shrink-0 tabular-nums ${over ? 'font-semibold text-danger' : warn ? 'text-warning' : 'text-muted-foreground'}`}>
+                                        {/* warn: the warning token is 2.50:1 on card (text)
+                                            and as an icon — darker local amber in light theme. */}
+                                        <span className={`shrink-0 tabular-nums ${over ? 'font-semibold text-danger-ink' : warn ? 'text-[#7a5c14] dark:text-warning' : 'text-muted-foreground'}`}>
                                             {cur(spent)} / {cur(l.monthly_limit)}
-                                            {warn && <AlertTriangle className="ml-1 inline h-3.5 w-3.5 text-warning" />}
+                                            {warn && <AlertTriangle className="ml-1 inline h-3.5 w-3.5 text-[#7a5c14] dark:text-warning" aria-hidden="true" />}
                                         </span>
                                         {/* T3 drill-down: open the Explorer prefilled for this
                                             category over the viewed year (44 px target). */}
@@ -799,13 +847,15 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                                                 aria-label={t('budget:annual.limits.delete')}
                                                 className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-danger/10"
                                             >
-                                                <Trash2 className="h-3.5 w-3.5 text-danger/60" />
+                                                <Trash2 className="h-3.5 w-3.5 text-danger" aria-hidden="true" />
                                             </button>
                                         )}
                                     </div>
                                     <div className="h-2 overflow-hidden rounded-full bg-surface-2">
+                                        {/* Graphical object (3:1 vs track): the warning token
+                                            was 2.16:1 — local amber #b45309 (4.17:1). */}
                                         <div
-                                            className={`h-full rounded-full transition-all ${over ? 'bg-danger/100' : warn ? 'bg-warning/100' : 'bg-success/100'}`}
+                                            className={`h-full rounded-full transition-all ${over ? 'bg-danger/100' : warn ? 'bg-[#b45309]' : 'bg-success/100'}`}
                                             style={{ width: `${ratio * 100}%` }}
                                         />
                                     </div>
@@ -826,7 +876,7 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
             >
                 <form onSubmit={handleSaveLimit} className="space-y-4">
                     {formError && (
-                        <div className="rounded-xl border border-danger/20 bg-danger/10 px-3 py-2 text-sm text-danger">
+                        <div className="rounded-xl border border-danger/20 bg-danger/10 px-3 py-2 text-sm text-[#b03a44] dark:text-danger">
                             {formError}
                         </div>
                     )}
@@ -851,13 +901,13 @@ const AnnualBudgetView: React.FC<Props> = ({ year, currency, canEdit, categoryLa
                         <button
                             type="button"
                             onClick={() => setSheetLimit(false)}
-                            className="flex-1 rounded-xl border border-border py-3 font-medium text-foreground transition-transform active:scale-95"
+                            className="flex-1 min-h-11 rounded-xl border border-border py-3 font-medium text-foreground transition-transform active:scale-95"
                         >
                             {t('common:actions.cancel')}
                         </button>
                         <button
                             type="submit"
-                            className="flex-1 rounded-xl bg-primary py-3 font-medium text-white transition-transform active:scale-95"
+                            className="flex-1 min-h-11 rounded-xl bg-primary-action py-3 font-medium text-primary-foreground transition-transform active:scale-95"
                         >
                             {t('common:actions.save')}
                         </button>

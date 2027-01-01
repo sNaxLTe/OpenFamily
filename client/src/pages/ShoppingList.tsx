@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
@@ -6,17 +6,18 @@ import { api } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import { cn, formatCurrency } from '../lib/utils';
 import { intlLocale } from '../i18n/format';
-import { Plus, Trash2, Check, ShoppingBag, Save, ListChecks, Store, ChevronLeft, ChevronDown, Minus, MoreVertical, Pencil, X } from 'lucide-react';
+import { Plus, Trash2, Check, ShoppingBag, Save, ListChecks, Store, ChevronLeft, ChevronDown, Minus, MoreVertical, Pencil } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Input } from '../components/ui/Input';
 import { Dialog, useToast } from '../components/ui';
+import { Sheet } from '../components/ui/Sheet';
 import { useCategories } from '../hooks/useCategories';
 import { matchPrefixSuggestions } from '../lib/comboboxSuggestions';
 import { useComboboxSuggestions } from '../lib/useComboboxSuggestions';
 import { friendlyApiError } from '../lib/friendlyError';
+import { tabbableElements } from '../lib/tabbable';
 import { deleteWithUndo } from '../lib/undoDelete';
-import { useHistoryAwareOverlay } from '../lib/useHistoryAwareOverlay';
 import { LIST_ICONS, SHOPPING_STORE_NAME_MAX } from '@openfamily/shared';
 
 // Quantities come back from the database as "2.00": show 2, 1,5, 0,25.
@@ -69,58 +70,6 @@ const parseOptionalPositiveNumber = (value: string): number | undefined => {
     return Number.isFinite(parsed) ? parsed : Number.NaN;
 };
 
-/** History-aware bottom sheet (same pattern as the Lists module's Sheet).
- *  dismissible=false on editing sheets: outside tap ignored, back/swipe-back
- *  consumed silently; X and Escape still close. */
-const Sheet: React.FC<{
-    open: boolean; onClose: () => void; title: string; children: React.ReactNode;
-    dismissible?: boolean;
-}> = ({
-    open, onClose, title, children, dismissible = true,
-}) => {
-    const { t } = useTranslation('common');
-    const titleRef = useRef<HTMLHeadingElement>(null);
-    useHistoryAwareOverlay(open, onClose, { closeOnPop: dismissible });
-    // onClose changes identity on every parent render: keep it in a ref and
-    // depend only on `open`, so the effect runs ONCE when the sheet opens —
-    // otherwise titleRef.focus() would re-fire on every keystroke and steal
-    // the focus from the input being typed in (keyboard closes on iOS).
-    const onCloseRef = useRef(onClose);
-    useEffect(() => { onCloseRef.current = onClose; });
-    useEffect(() => {
-        if (!open) return;
-        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCloseRef.current(); };
-        window.addEventListener('keydown', onKey);
-        titleRef.current?.focus();
-        return () => window.removeEventListener('keydown', onKey);
-    }, [open]);
-    if (!open) return null;
-    return (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end" onClick={dismissible ? onClose : undefined}>
-            <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
-            <div
-                role="dialog"
-                aria-modal="true"
-                aria-label={title}
-                className="relative bg-background rounded-t-2xl shadow-2xl max-h-[90vh] overflow-y-auto"
-                onClick={(e) => e.stopPropagation()}
-            >
-                <div className="flex items-center justify-between p-4 border-b border-border">
-                    <h2 ref={titleRef} tabIndex={-1} className="text-lg font-semibold outline-none">{title}</h2>
-                    <button
-                        onClick={onClose}
-                        aria-label={t('common:actions.close')}
-                        className="p-3 rounded-full hover:bg-surface-2 transition-colors"
-                    >
-                        <X className="w-5 h-5" />
-                    </button>
-                </div>
-                <div className="p-4">{children}</div>
-            </div>
-        </div>
-    );
-};
-
 /**
  * A "…" menu: a ≥ 44 px button opening a popover of ≥ 44 px actions.
  * The popover is PORTALED to <body> with position:fixed: the trigger lives
@@ -139,6 +88,41 @@ const Menu: React.FC<{
     const ref = useRef<HTMLDivElement>(null);
     const btnRef = useRef<HTMLButtonElement>(null);
     const popRef = useRef<HTMLDivElement>(null);
+    // Keyboard support (APG menu button pattern): Enter/Space on the trigger
+    // opens the menu and moves focus to the first item; ArrowUp/Down navigate
+    // the items; Escape closes and returns focus to the trigger; Tab closes
+    // and moves focus to the next/previous tabbable element. NO focus trap:
+    // this is a non-modal popover. Pointer opening keeps focus on the trigger.
+    const keyboardOpenRef = useRef(false);
+    const menuItems = (): HTMLElement[] => [
+        ...(popRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []),
+    ];
+    const focusItemAt = (index: number): void => {
+        const list = menuItems();
+        if (list.length === 0) return;
+        list[((index % list.length) + list.length) % list.length]?.focus();
+    };
+    const moveFocus = (delta: number): void => {
+        const list = menuItems();
+        if (list.length === 0) return;
+        const i = list.indexOf(document.activeElement as HTMLElement);
+        const base = i === -1 ? (delta > 0 ? -1 : 0) : i; // nothing focused: Down→first, Up→last
+        focusItemAt(base + delta);
+    };
+    // Tab out of the menu: the popover is portaled to <body>, so native Tab
+    // from a menuitem would jump to the page end. Close, then move focus to
+    // the next/previous element a REAL Tab would stop at (see lib/tabbable:
+    // inert subtrees such as the closed quick-actions panel, disabled
+    // controls, tabindex<0 roving tabs and positive tabindex are excluded,
+    // radio groups contribute a single stop).
+    const focusSiblingOfTrigger = (backwards: boolean): void => {
+        const trigger = btnRef.current;
+        if (!trigger) return;
+        const candidates = tabbableElements(document, popRef.current);
+        const i = candidates.indexOf(trigger);
+        const next = candidates[i + (backwards ? -1 : 1)];
+        (next ?? trigger).focus();
+    };
     useEffect(() => {
         if (!open) return;
         const onDoc = (e: MouseEvent | TouchEvent) => {
@@ -146,38 +130,73 @@ const Menu: React.FC<{
             if (ref.current?.contains(target) || popRef.current?.contains(target)) return;
             setOpen(false);
         };
-        const onMove = () => setOpen(false);
+        // Scroll/resize close the menu (existing behaviour, preserved). If
+        // focus was inside the popover it would be lost to <body> on
+        // unmount — give it back to the trigger; focus elsewhere is left
+        // alone.
+        const onMove = () => {
+            const hadFocusInside = popRef.current?.contains(document.activeElement) ?? false;
+            setOpen(false);
+            if (hadFocusInside) btnRef.current?.focus();
+        };
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setOpen(false);
+                btnRef.current?.focus();
+            }
+        };
         document.addEventListener('mousedown', onDoc);
         document.addEventListener('touchstart', onDoc);
+        document.addEventListener('keydown', onKey);
         window.addEventListener('scroll', onMove, true);
         window.addEventListener('resize', onMove);
         return () => {
             document.removeEventListener('mousedown', onDoc);
             document.removeEventListener('touchstart', onDoc);
+            document.removeEventListener('keydown', onKey);
             window.removeEventListener('scroll', onMove, true);
             window.removeEventListener('resize', onMove);
         };
     }, [open]);
-    const toggle = () => {
-        if (open) { setOpen(false); return; }
+    const toggle = (keyboard: boolean): void => {
+        if (open) { keyboardOpenRef.current = false; setOpen(false); return; }
         const rect = btnRef.current?.getBoundingClientRect();
         if (rect) {
             setPos({ top: rect.bottom + 4, right: Math.max(8, window.innerWidth - rect.right) });
         }
+        keyboardOpenRef.current = keyboard;
         setOpen(true);
     };
+    // Keyboard opening (Enter/Space produce a click with detail 0): move
+    // focus into the menu, first item — once the portaled popover rendered.
+    useEffect(() => {
+        if (!open || !pos || !keyboardOpenRef.current) return;
+        keyboardOpenRef.current = false;
+        focusItemAt(0);
+    }, [open, pos]);
     return (
         <div className="relative" ref={ref}>
             <button
                 ref={btnRef}
                 type="button"
                 aria-label={label}
+                title={label}
+                aria-haspopup="menu"
                 aria-expanded={open}
-                onClick={(e) => { e.stopPropagation(); toggle(); }}
-                // Smaller visible button (h-9 w-9) but the negative margin
-                // keeps the touch target ≥ 44 px (same pattern as the item
-                // checkboxes of this page).
-                className="-m-1.5 flex h-9 w-9 items-center justify-center rounded-full hover:bg-surface-2 transition-colors"
+                onClick={(e) => { e.stopPropagation(); toggle(e.detail === 0); }}
+                onKeyDown={(e) => {
+                    if (!open) return; // closed: Enter/Space activate natively (click, detail 0)
+                    if (e.key === 'Tab') { setOpen(false); return; } // native Tab continues from the trigger
+                    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        focusItemAt(e.key === 'ArrowDown' ? 0 : -1);
+                    }
+                }}
+                // Real 44x44 px hit box (project comfort standard): no
+                // negative margins — those never extended the clickable area,
+                // they only shrank the layout footprint. The glyph is
+                // unchanged; only the hover circle grows from 36 to 44 px.
+                className="flex h-11 w-11 items-center justify-center rounded-full hover:bg-surface-2 transition-colors"
             >
                 <MoreVertical className="h-4 w-4 text-muted-foreground" />
             </button>
@@ -186,6 +205,19 @@ const Menu: React.FC<{
                     ref={popRef}
                     role="menu"
                     aria-label={label}
+                    onKeyDown={(e) => {
+                        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                            e.preventDefault();
+                            moveFocus(e.key === 'ArrowDown' ? 1 : -1);
+                        } else if (e.key === 'Tab') {
+                            // APG: Tab closes the menu and moves focus to the
+                            // next element of the tab sequence — no trap.
+                            e.preventDefault();
+                            const backwards = e.shiftKey;
+                            setOpen(false);
+                            focusSiblingOfTrigger(backwards);
+                        }
+                    }}
                     className="fixed z-50 w-56 rounded-card border border-border bg-popover shadow-surface-hover overflow-hidden"
                     style={{ top: pos.top, right: pos.right }}
                 >
@@ -194,10 +226,19 @@ const Menu: React.FC<{
                             key={item.key}
                             type="button"
                             role="menuitem"
-                            onClick={() => { setOpen(false); item.onClick(); }}
+                            tabIndex={-1}
+                            onClick={() => {
+                                // Selection: close, return focus to the trigger
+                                // (logical chain — e.g. the rename sheet then
+                                // captures the ⋮ as its own return target),
+                                // then run the action.
+                                setOpen(false);
+                                btnRef.current?.focus();
+                                item.onClick();
+                            }}
                             className={cn(
                                 'flex min-h-11 w-full items-center gap-2 px-3 text-left text-body-sm hover:bg-surface-2 transition-colors',
-                                item.danger && 'text-destructive'
+                                item.danger && 'text-destructive-ink'
                             )}
                         >
                             {item.icon}
@@ -275,8 +316,39 @@ const ShoppingList: React.FC = () => {
     // Which item's quantity is being edited inline, and the value being typed.
     const [editingQuantityId, setEditingQuantityId] = useState<string | null>(null);
     const [quantityDraft, setQuantityDraft] = useState('');
+    // WCAG 2.4.3 focus order: every exit from the inline quantity editor
+    // (Tab / Shift+Tab / Enter / Escape, or a click on non-focusable content)
+    // unmounts the focused input, and the browser drops focus to <body>.
+    // After the state render, if focus was lost, move it to the logical visible
+    // control — the « Modifier la quantité » pill that replaces the editor at
+    // the same spot (the trigger that opened editing). Blur-save semantics are
+    // untouched; if the user clicked another surviving control, that control
+    // keeps focus (no restore).
+    // The focus move is deferred one macrotask: done synchronously inside the
+    // Enter keydown, the same keypress would activate the newly focused pill
+    // (click → re-enter editing = focus/save loop). One macrotask later the
+    // key event is fully processed and the pill focus is safe; focusing the
+    // pill changes no state, so no loop can occur either way.
+    const lastEditingQuantityIdRef = useRef<string | null>(null);
+    useEffect(() => {
+        const previous = lastEditingQuantityIdRef.current;
+        lastEditingQuantityIdRef.current = editingQuantityId;
+        if (!previous || editingQuantityId) return; // only on exit transitions
+        const active = document.activeElement;
+        const focusLost = !active || active === document.body || !document.contains(active);
+        if (!focusLost) return;
+        const timer = setTimeout(() => {
+            document.getElementById(`quantity-pill-${previous}`)?.focus({ preventScroll: true });
+        }, 0);
+        return () => clearTimeout(timer);
+    }, [editingQuantityId]);
     // D2: panneau de détails de l'item (catégorie/qteo/prix) replié par défaut.
     const [expandedItems, setExpandedItems] = useState<ReadonlySet<string>>(new Set());
+    // Label/control associations (useId): the previously orphan <label>
+    // elements get a real htmlFor/id pair, no hard-coded id to collide.
+    const addCategoryId = useId();
+    const templateSelectId = useId();
+    const storeIconLabelId = useId();
 
     useEffect(() => {
         void Promise.all([loadItems(), loadTemplates(), loadStores()]).finally(() => setLoading(false));
@@ -323,6 +395,34 @@ const ShoppingList: React.FC = () => {
     const selectTab = (tabId: string) => {
         setActiveTab(tabId);
         try { localStorage.setItem(tabKey, tabId); } catch { /* private mode */ }
+    };
+
+    // APG tabs pattern (hand-rolled so the panel ids stay deterministic and
+    // the bar can stay absent for children with zero stores): roving
+    // tabindex (only the active tab is tabbable), ArrowLeft/ArrowRight +
+    // Home/End move focus AND activate (automatic activation — the panel is
+    // cheap to render), and the list column is the tabpanel.
+    const STORE_PANEL_ID = 'shopping-store-panel';
+    const tabDomId = (value: string): string =>
+        value === '' ? 'shopping-tab-general' : `shopping-tab-${value}`;
+    const tabRefs = useRef(new Map<string, HTMLButtonElement | null>());
+    const tabValues = useMemo(() => ['', ...stores.map((s) => s.id)], [stores]);
+    // The bar (and therefore the tabpanel semantics) exists only when at
+    // least one store exists or the user is a parent; children with zero
+    // stores keep the strictly upstream page.
+    const showStoreBar = stores.length > 0 || isParent;
+    const onTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, index: number): void => {
+        const last = tabValues.length - 1;
+        let next = -1;
+        if (e.key === 'ArrowRight') next = index === last ? 0 : index + 1;
+        else if (e.key === 'ArrowLeft') next = index === 0 ? last : index - 1;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = last;
+        if (next < 0) return;
+        e.preventDefault();
+        const value = tabValues[next];
+        selectTab(value); // automatic activation
+        tabRefs.current.get(value)?.focus();
     };
 
     // Items of the active tab: '' = "Général" = items without a store.
@@ -765,7 +865,7 @@ const ShoppingList: React.FC = () => {
         return (
             <div className="mx-auto max-w-2xl space-y-4 pb-28">
                 <div className="sticky top-0 z-20 -mx-4 flex items-center gap-3 border-b border-border bg-background/90 px-4 py-3 backdrop-blur-md">
-                    <Button variant="ghost" size="sm" onClick={() => setStoreMode(false)}>
+                    <Button variant="ghost" size="sm" onClick={() => setStoreMode(false)} aria-label={t('common:actions.back')}>
                         <ChevronLeft className="h-5 w-5" />
                     </Button>
                     <div className="flex-1">
@@ -797,13 +897,13 @@ const ShoppingList: React.FC = () => {
                                         onClick={() => toggleItem(item)}
                                         className={`flex w-full items-center gap-4 rounded-card border p-4 text-left transition-all active:scale-[0.99] ${
                                             item.is_checked
-                                                ? 'border-border bg-muted/30 opacity-60'
+                                                ? 'border-border bg-muted/30'
                                                 : 'border-border bg-card shadow-surface'
                                         }`}
                                     >
                                         <span
                                             className={`flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full border-2 ${
-                                                item.is_checked ? 'border-primary bg-primary' : 'border-input'
+                                                item.is_checked ? 'border-primary bg-primary-action' : 'border-input'
                                             }`}
                                         >
                                             {item.is_checked && <Check className="h-5 w-5 text-white" strokeWidth={3} />}
@@ -832,7 +932,7 @@ const ShoppingList: React.FC = () => {
     return (
         <div className="mx-auto max-w-4xl space-y-6 xl:max-w-7xl">
             {error ? (
-                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">
+                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">
                     {error}
                 </div>
             ) : null}
@@ -858,80 +958,88 @@ const ShoppingList: React.FC = () => {
                 sees "Général | +" so there is an entry point to create the FIRST
                 store (otherwise the "+" chip would be unreachable). Children
                 with zero stores get strictly the upstream page (no bar at all). */}
-            {(stores.length > 0 || isParent) && (
-                <div
-                    role="tablist"
-                    aria-label={t('shopping:stores.tabsLabel')}
-                    className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1"
-                >
-                    <button
-                        type="button"
-                        role="tab"
-                        aria-selected={effectiveTab === ''}
-                        onClick={() => selectTab('')}
-                        aria-label={`${t('shopping:stores.general')} — ${t('shopping:stores.remaining', { count: uncheckedInTab('') })}`}
-                        className={cn(
-                            'flex min-h-11 shrink-0 items-center gap-1.5 rounded-pill border px-3 text-caption transition-colors',
-                            effectiveTab === ''
-                                ? 'border-primary bg-primary-soft font-medium text-primary'
-                                : 'border-border bg-card text-foreground hover:bg-surface-2'
-                        )}
+            {showStoreBar && (
+                <div className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-1">
+                    {/* APG tablist: it owns ONLY the tab buttons — the "…"
+                        store menus and the "+" button live OUTSIDE it (an
+                        owned non-tab child fails aria-required-children).
+                        Each tab's accessible name contains its visible text,
+                        counters included: the explicit space before the badge
+                        keeps the visible tokens separate (axe joins sibling
+                        text nodes without separator) and the aria-label
+                        carries the same token sequence. */}
+                    <div
+                        role="tablist"
+                        aria-label={t('shopping:stores.tabsLabel')}
+                        className="flex shrink-0 items-center gap-2"
                     >
-                        {t('shopping:stores.general')}
-                        {uncheckedInTab('') > 0 && (
-                            <span className="rounded-pill bg-surface-2 px-1.5 text-micro text-muted-foreground tabular-nums">{uncheckedInTab('')}</span>
-                        )}
-                    </button>
-                    {stores.map((store) => {
-                        const remaining = uncheckedInTab(store.id);
-                        const active = effectiveTab === store.id;
-                        // One single pill per store: full border + rounded both
-                        // sides, active state (accent border + bg) on the WHOLE
-                        // pill. The "…" menu button lives INSIDE the pill, right
-                        // of the name (a <button> cannot nest in a <button>, so
-                        // the pill is a div and the tab zone is the inner
-                        // button). Children: same pill without the menu and
-                        // without residual right padding.
-                        return (
-                            <div
-                                key={store.id}
-                                className={cn(
-                                    'flex min-h-11 shrink-0 items-center rounded-pill border transition-colors',
-                                    isParent ? 'pr-2' : '',
-                                    active
-                                        ? 'border-primary bg-primary-soft'
-                                        : 'border-border bg-card hover:bg-surface-2'
-                                )}
-                            >
+                        <button
+                            type="button"
+                            role="tab"
+                            id={tabDomId('')}
+                            aria-selected={effectiveTab === ''}
+                            aria-controls={STORE_PANEL_ID}
+                            tabIndex={effectiveTab === '' ? 0 : -1}
+                            onClick={() => selectTab('')}
+                            onKeyDown={(e) => onTabKeyDown(e, 0)}
+                            ref={(el) => { tabRefs.current.set('', el); }}
+                            aria-label={`${t('shopping:stores.general')} — ${t('shopping:stores.remaining', { count: uncheckedInTab('') })}`}
+                            className={cn(
+                                'flex min-h-11 shrink-0 items-center gap-1.5 rounded-pill border px-3 text-caption transition-colors',
+                                effectiveTab === ''
+                                    ? 'border-primary bg-primary-soft font-medium text-primary-ink'
+                                    : 'border-border bg-card text-foreground hover:bg-surface-2'
+                            )}
+                        >
+                            {t('shopping:stores.general')}{' '}
+                            {uncheckedInTab('') > 0 && (
+                                <span className="rounded-pill bg-surface-2 px-1.5 text-micro text-muted-foreground tabular-nums">{uncheckedInTab('')}</span>
+                            )}
+                        </button>
+                        {stores.map((store, index) => {
+                            const remaining = uncheckedInTab(store.id);
+                            const active = effectiveTab === store.id;
+                            return (
                                 <button
+                                    key={store.id}
                                     type="button"
                                     role="tab"
+                                    id={tabDomId(store.id)}
                                     aria-selected={active}
+                                    aria-controls={STORE_PANEL_ID}
+                                    tabIndex={active ? 0 : -1}
                                     onClick={() => selectTab(store.id)}
+                                    onKeyDown={(e) => onTabKeyDown(e, index + 1)}
+                                    ref={(el) => { tabRefs.current.set(store.id, el); }}
                                     aria-label={`${store.name} — ${t('shopping:stores.remaining', { count: remaining })}`}
                                     className={cn(
-                                        'flex min-h-11 items-center gap-1.5 pl-3 pr-3 text-caption',
-                                        active ? 'font-medium text-primary' : 'text-foreground'
+                                        'flex min-h-11 shrink-0 items-center gap-1.5 rounded-pill border px-3 text-caption transition-colors',
+                                        active
+                                            ? 'border-primary bg-primary-soft font-medium text-primary-ink'
+                                            : 'border-border bg-card text-foreground hover:bg-surface-2'
                                     )}
                                 >
                                     <span aria-hidden="true">{store.icon}</span>
-                                    <span className="max-w-32 truncate">{store.name}</span>
+                                    <span className="max-w-32 truncate">{store.name}</span>{' '}
                                     {remaining > 0 && (
                                         <span className="rounded-pill bg-surface-2 px-1.5 text-micro text-muted-foreground tabular-nums">{remaining}</span>
                                     )}
                                 </button>
-                                {isParent && (
-                                    <Menu
-                                        label={t('shopping:stores.menuLabel', { name: store.name })}
-                                        items={[
-                                            { key: 'rename', label: t('shopping:stores.rename'), icon: <Pencil className="h-4 w-4" />, onClick: () => openEditStore(store) },
-                                            { key: 'delete', label: t('shopping:stores.delete'), icon: <Trash2 className="h-4 w-4" />, danger: true, onClick: () => { void deleteStore(store); } },
-                                        ]}
-                                    />
-                                )}
-                            </div>
-                        );
-                    })}
+                            );
+                        })}
+                    </div>
+                    {/* Hors tablist : menus "…" par magasin (parents seuls),
+                        puis le bouton "+" de création. */}
+                    {isParent && stores.map((store) => (
+                        <Menu
+                            key={store.id}
+                            label={t('shopping:stores.menuLabel', { name: store.name })}
+                            items={[
+                                { key: 'rename', label: t('shopping:stores.rename'), icon: <Pencil className="h-4 w-4" />, onClick: () => openEditStore(store) },
+                                { key: 'delete', label: t('shopping:stores.delete'), icon: <Trash2 className="h-4 w-4" />, danger: true, onClick: () => { void deleteStore(store); } },
+                            ]}
+                        />
+                    ))}
                     {isParent && (
                         <button
                             type="button"
@@ -997,8 +1105,9 @@ const ShoppingList: React.FC = () => {
                             )}
                         </div>
                         <div className="col-span-2 md:col-span-4 xl:col-span-2">
-                            <label className="mb-1.5 block text-caption font-medium text-foreground">{t('shopping:add.category')}</label>
+                            <label htmlFor={addCategoryId} className="mb-1.5 block text-caption font-medium text-foreground">{t('shopping:add.category')}</label>
                             <select
+                                id={addCategoryId}
                                 value={newItem.category}
                                 onChange={(e) => setNewItem((prev) => ({ ...prev, category: e.target.value }))}
                                 className="input-nexus py-0 text-caption"
@@ -1058,7 +1167,18 @@ const ShoppingList: React.FC = () => {
                 </CardContent>
             </Card>
 
-            <div className="space-y-3 xl:col-start-2 xl:row-span-3 xl:row-start-1">
+            {/* Tab panel of the store tabs (APG): the list column is the
+                panel owned by the active tab. No tabIndex: the panel is full
+                of focusable item buttons, so Tab flows straight into them
+                (APG recommends tabindex=0 only for empty panels). Without
+                the bar (child, zero stores) it stays a plain div — no
+                dangling aria refs. */}
+            <div
+                role={showStoreBar ? 'tabpanel' : undefined}
+                id={showStoreBar ? STORE_PANEL_ID : undefined}
+                aria-labelledby={showStoreBar ? tabDomId(effectiveTab) : undefined}
+                className="space-y-3 xl:col-start-2 xl:row-span-3 xl:row-start-1"
+            >
                 {pendingItems.length === 0 && completedItems.length === 0 ? (
                     <div className="rounded-card border border-dashed border-border bg-card py-16 text-center">
                         <ShoppingBag className="mx-auto mb-3 h-12 w-12 text-muted-foreground/30" />
@@ -1072,19 +1192,30 @@ const ShoppingList: React.FC = () => {
                             return (
                             <div
                                 key={item.id}
-                                className="group flex items-center gap-4 rounded-card border border-border bg-card p-4 shadow-surface transition-all duration-fast ease-soft hover:border-border-strong"
+                                className="group relative flex items-center gap-4 rounded-card border border-border bg-card p-4 shadow-surface transition-all duration-fast ease-soft hover:border-border-strong"
                             >
                                 <button
                                     type="button"
+                                    role="checkbox"
+                                    aria-checked={item.is_checked}
+                                    aria-label={item.name}
                                     onClick={() => toggleItem(item)}
-                                    className="-m-2 flex h-8 w-8 p-2 flex-shrink-0 items-center justify-center"
+                                    // Real 44x44 px hit box (project comfort standard), no negative
+                                    // margins. The button is taken out of the flex flow (absolute,
+                                    // centered on the row like items-center did) so the row layout
+                                    // stays pixel-identical: p-3.5 keeps the 16x16 content box the
+                                    // old h-8 p-2 button had, so the drawn checkbox span renders
+                                    // exactly where it did. The content div below compensates the
+                                    // removed in-flow footprint with ms-8 (16px margin box + 16px
+                                    // gap-4 the old button occupied).
+                                    className="absolute start-0.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center p-3.5"
                                 >
                                     <span className="flex h-6 w-6 items-center justify-center rounded-md border-2 border-input">
                                         {item.is_checked ? <Check className="h-3.5 w-3.5 text-primary" /> : null}
                                     </span>
                                 </button>
 
-                                <div className="min-w-0 flex-1">
+                                <div className="min-w-0 flex-1 ms-8">
                                     <div className="flex items-center gap-1">
                                         <p className="truncate text-body font-medium text-foreground">{item.name}</p>
                                         <button
@@ -1106,17 +1237,28 @@ const ShoppingList: React.FC = () => {
                                                     return next;
                                                 });
                                             }}
-                                            className="-m-3 p-3 text-muted-foreground hover:text-foreground"
+                                            // Real 44x44 px hit box, no negative margins. The chevron stays flush
+                                            // left in the button, so it renders exactly where the old
+                                            // -m-3 p-3 box put it (right after the name + gap-1);
+                                            // the hit area simply extends rightward over empty space.
+                                            // shrink-0 guarantees the 44 px even when a long name
+                                            // shrinks. The name line grows to 44 px tall, which the
+                                            // row already had (edit/delete buttons are h-11), so the
+                                            // collapsed row height is unchanged.
+                                            className="flex h-11 w-11 shrink-0 items-center justify-start text-muted-foreground hover:text-foreground"
                                         >
                                             <ChevronDown className={`h-4 w-4 transition-transform ${expanded ? '' : '-rotate-90'}`} />
                                         </button>
                                     </div>
                                     {expanded && (
                                     <div id={`item-details-${item.id}`} className="mt-1 flex flex-wrap items-center gap-2 text-micro">
-                                        <span className="rounded-pill bg-primary-soft px-2 py-0.5 text-primary">{categoryLabel(item.category)}</span>
+                                        <span className="rounded-pill bg-primary-soft px-2 py-0.5 text-primary-ink">{categoryLabel(item.category)}</span>
 
                                         {editingQuantityId === item.id ? (
-                                            <span className="flex items-center gap-1">
+                                            // flex-wrap: at 390 px the 44 px steppers + input + unit
+                                            // exceed the panel width, so the unit wraps inside the
+                                            // editor instead of overflowing it horizontally.
+                                            <span className="flex flex-wrap items-center gap-1">
                                                 <button
                                                     type="button"
                                                     aria-label={t('shopping:quantity.decrease')}
@@ -1124,15 +1266,24 @@ const ShoppingList: React.FC = () => {
                                                     // triggered by pressing the stepper itself.
                                                     onMouseDown={(e) => e.preventDefault()}
                                                     onClick={() => stepDraft(-1)}
-                                                    className="flex -m-2 h-8 w-8 p-2 items-center justify-center rounded-md border border-border text-muted-foreground hover:border-primary hover:text-primary"
+                                                    // Real 44x44 px hit box (project comfort standard),
+                                                    // no negative margins — the old -m-2 let the 32 px
+                                                    // drawn box overlap the input by 4 px on each side.
+                                                    // The drawn bordered square moves to the inner span
+                                                    // (same 32 px glyph box, centered); group/step
+                                                    // carries the hover border from the whole hit area.
+                                                    className="group/step flex h-11 w-11 shrink-0 items-center justify-center text-muted-foreground hover:text-primary"
                                                 >
-                                                    <Minus className="h-3 w-3" />
+                                                    <span className="flex h-8 w-8 items-center justify-center rounded-md border border-border group-hover/step:border-primary">
+                                                        <Minus className="h-3 w-3" />
+                                                    </span>
                                                 </button>
                                                 <input
                                                     type="number"
                                                     min="0"
                                                     step="0.1"
                                                     autoFocus
+                                                    aria-label={t('shopping:qty')}
                                                     value={quantityDraft}
                                                     onChange={(e) => setQuantityDraft(e.target.value)}
                                                     onBlur={() => {
@@ -1147,28 +1298,39 @@ const ShoppingList: React.FC = () => {
                                                             setEditingQuantityId(null);
                                                         }
                                                     }}
-                                                    className="h-8 w-16 rounded-md border border-border bg-card px-2 py-0.5 text-center text-caption text-foreground tabular-nums"
+                                                    // 44 px high like every other target in this editor
+                                                    // (house rule « cibles ≥ 44 px »): the editor row is
+                                                    // already 44 px tall (the steppers), so the input
+                                                    // fills it without changing the row height. Width
+                                                    // stays w-16 (64 px ≥ 44).
+                                                    className="h-11 w-16 rounded-md border border-border bg-card px-2 py-0.5 text-center text-caption text-foreground tabular-nums"
                                                 />
                                                 <button
                                                     type="button"
                                                     aria-label={t('shopping:quantity.increase')}
                                                     onMouseDown={(e) => e.preventDefault()}
                                                     onClick={() => stepDraft(1)}
-                                                    className="flex -m-2 h-8 w-8 p-2 items-center justify-center rounded-md border border-border text-muted-foreground hover:border-primary hover:text-primary"
+                                                    // Same 44x44 px hit box pattern as the decrease
+                                                    // stepper (see above): drawn 32 px square on an
+                                                    // inner span, no negative margins, no overlap.
+                                                    className="group/step flex h-11 w-11 shrink-0 items-center justify-center text-muted-foreground hover:text-primary"
                                                 >
-                                                    <Plus className="h-3 w-3" />
+                                                    <span className="flex h-8 w-8 items-center justify-center rounded-md border border-border group-hover/step:border-primary">
+                                                        <Plus className="h-3 w-3" />
+                                                    </span>
                                                 </button>
                                                 {item.unit ? <span className="text-muted-foreground">{item.unit}</span> : null}
                                             </span>
                                         ) : (
                                             <button
                                                 type="button"
+                                                id={`quantity-pill-${item.id}`}
                                                 title={t('shopping:quantity.edit')}
                                                 onClick={() => {
                                                     setEditingQuantityId(item.id);
                                                     setQuantityDraft(item.quantity ? String(Number(item.quantity)) : '');
                                                 }}
-                                                className="min-h-11 rounded-pill border border-dashed border-border px-2.5 py-1 text-muted-foreground tabular-nums transition-colors hover:border-primary hover:text-primary"
+                                                className="min-h-11 rounded-pill border border-dashed border-border px-2.5 py-1 text-muted-foreground tabular-nums transition-colors hover:border-primary hover:text-primary-ink"
                                             >
                                                 {item.quantity
                                                     ? `${t('shopping:qty')}: ${formatQty(item.quantity)}${item.unit ? ` ${item.unit}` : ''}`
@@ -1195,7 +1357,9 @@ const ShoppingList: React.FC = () => {
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => void deleteItem(item)}
-                                    className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                    aria-label={t('common:actions.delete')}
+                                    title={t('common:actions.delete')}
+                                    className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive-ink"
                                 >
                                     <Trash2 className="h-4 w-4" />
                                 </Button>
@@ -1215,18 +1379,27 @@ const ShoppingList: React.FC = () => {
                                     {completedItems.map((item) => (
                                         <div
                                             key={item.id}
-                                            className="flex items-center gap-3 rounded-input border border-border bg-card px-3 py-2"
+                                            className="relative flex items-center gap-3 rounded-input border border-border bg-card px-3 py-2"
                                         >
                                             <button
                                                 type="button"
+                                                role="checkbox"
+                                                aria-checked={item.is_checked}
+                                                aria-label={item.name}
                                                 onClick={() => toggleItem(item)}
-                                                className="-m-2 flex h-8 w-8 p-2 flex-shrink-0 items-center justify-center"
+                                                // Real 44x44 px hit box, no negative margins; absolute
+                                                // like the pending-row checkbox so the row layout stays
+                                                // put (p-3.5 keeps the old 16x16 content box, the drawn
+                                                // span renders the same). start-0 (not centered on the
+                                                // old box): a 44 px box centered there would cross the
+                                                // row border — the glyph moves +2 px right, accepted.
+                                                className="absolute start-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center p-3.5"
                                             >
-                                                <span className="flex h-5 w-5 items-center justify-center rounded border border-primary bg-primary">
+                                                <span className="flex h-5 w-5 items-center justify-center rounded border border-primary bg-primary-action">
                                                     <Check className="h-3 w-3 text-white" />
                                                 </span>
                                             </button>
-                                            <p className="line-through text-caption text-muted-foreground">{item.name}</p>
+                                            <p className="line-through text-caption text-muted-foreground ms-9">{item.name}</p>
                                             <button
                                                 type="button"
                                                 onClick={() => openEditItem(item)}
@@ -1271,8 +1444,9 @@ const ShoppingList: React.FC = () => {
 
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-3 xl:grid-cols-1">
                         <div className="md:col-span-2 xl:col-span-1">
-                            <label className="mb-1.5 block text-caption font-medium text-foreground">{t('shopping:templates.existing')}</label>
+                            <label htmlFor={templateSelectId} className="mb-1.5 block text-caption font-medium text-foreground">{t('shopping:templates.existing')}</label>
                             <select
+                                id={templateSelectId}
                                 value={selectedTemplateId}
                                 onChange={(e) => setSelectedTemplateId(e.target.value)}
                                 className="input-nexus py-0 text-caption"
@@ -1289,7 +1463,7 @@ const ShoppingList: React.FC = () => {
                             <Button variant="secondary" className="flex-1" onClick={applyTemplate}>
                                 {t('common:actions.apply')}
                             </Button>
-                            <Button variant="ghost" className="text-destructive hover:bg-destructive/10" onClick={deleteTemplate}>
+                            <Button variant="ghost" className="text-destructive-ink hover:bg-destructive/10" onClick={deleteTemplate} aria-label={t('common:actions.delete')} title={t('common:actions.delete')}>
                                 <Trash2 className="h-4 w-4" />
                             </Button>
                         </div>
@@ -1297,8 +1471,14 @@ const ShoppingList: React.FC = () => {
                 </CardContent>
             </Card>
 
-            <div className="sticky bottom-20 z-20 rounded-card border border-border bg-card px-4 py-3 shadow-surface lg:bottom-4 xl:col-start-2 xl:row-start-4">
-                <div className="flex items-center justify-between text-caption [padding-inline-end:5rem] lg:[padding-inline-end:0]">
+            {/* Total footer. On narrow screens it sticks ABOVE the floating
+                action button: the FAB occupies bottom-24 + h-14, i.e. up to
+                152 px from the viewport bottom, so bottom-40 (160 px) clears
+                it at 390 px wide — the old bottom-20 slid under the FAB and
+                needed the padding-inline-end:5rem workaround, now removed.
+                lg keeps its validated position. */}
+            <div className="sticky bottom-40 z-20 rounded-card border border-border bg-card px-4 py-3 shadow-surface lg:bottom-4 xl:col-start-2 xl:row-start-4">
+                <div className="flex items-center justify-between text-caption">
                     <span className="text-muted-foreground">{t('shopping:footer.estimatedTotal')}</span>
                     <span className="text-body font-semibold text-foreground tabular-nums">{formatCurrency(totalPrice, currency)}</span>
                 </div>
@@ -1323,10 +1503,15 @@ const ShoppingList: React.FC = () => {
                         autoFocus
                     />
                     <div>
-                        <span className="mb-1.5 block text-label font-medium text-foreground">
+                        <span id={storeIconLabelId} className="mb-1.5 block text-label font-medium text-foreground">
                             {t('shopping:stores.iconLabel')}
                         </span>
-                        <IconGrid value={storeIcon} onChange={setStoreIcon} />
+                        {/* The icon grid is a group of toggle buttons, not a
+                            single control: associate the visible label through
+                            role="group" + aria-labelledby. */}
+                        <div role="group" aria-labelledby={storeIconLabelId}>
+                            <IconGrid value={storeIcon} onChange={setStoreIcon} />
+                        </div>
                     </div>
                     <div className="flex justify-end gap-3 pt-2">
                         <Button type="button" variant="secondary" onClick={() => setStoreSheet(null)}>
@@ -1426,7 +1611,7 @@ const ShoppingList: React.FC = () => {
                                             <button
                                                 type="button"
                                                 onClick={() => allSelected ? deselectByCategory(category) : selectByCategory(category)}
-                                                className="text-micro text-primary underline hover:no-underline"
+                                                className="text-micro text-primary-ink underline hover:no-underline"
                                             >
                                                 {allSelected ? t('shopping:dialog.deselect') : t('shopping:dialog.selectAll')}
                                             </button>

@@ -23,6 +23,8 @@ import {
 } from 'lucide-react';
 import { cn } from '../../lib/utils';
 import { useHistoryAwareOverlay } from '../../lib/useHistoryAwareOverlay';
+import { useOverlayPresence } from '../../lib/overlayPresence';
+import { API_CACHE_STATUS_EVENT, clearLastApiCacheStatus, getLastApiCacheStatus, type ApiCacheStatus } from '../../lib/swCache';
 import { useScreenOrientation } from '../../hooks/useScreenOrientation';
 import { Button } from '../ui/Button';
 import { NotificationBell } from '../ui/NotificationBell';
@@ -46,6 +48,70 @@ interface LayoutProps {
     children: ReactNode;
 }
 
+/** id of the quick-actions panel, referenced by the FAB's aria-controls. */
+const QUICK_ACTIONS_PANEL_ID = 'quick-actions-panel';
+
+/**
+ * React 19 renders `inert` as a boolean attribute, but @types/react 18 does
+ * not declare it yet — hence the cast. Inert keeps the closed quick-actions
+ * panel MOUNTED (its open/close transitions still play) while removing its
+ * links from the tab order, hit-testing and the accessibility tree.
+ */
+const inertAttribute = (inactive: boolean) =>
+    ({ inert: inactive ? true : undefined }) as unknown as React.HTMLAttributes<HTMLDivElement>;
+
+/**
+ * The FAB gets out of the way of any overlay that acquired presence (a sheet
+ * owns the screen and the FAB would sit on top of it). The quick-actions
+ * panel itself never acquires presence, and while it is open its own FAB
+ * stays usable to close it.
+ */
+export const isFabHiddenByOverlay = (overlayDepth: number, quickActionsOpen: boolean): boolean =>
+    overlayDepth > 0 && !quickActionsOpen;
+
+/** Readable timestamp for the offline banner; falls back to the raw value. */
+export const formatCachedAt = (iso: string, language: string): string => {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return iso;
+    const options: Intl.DateTimeFormatOptions = {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    };
+    try {
+        return date.toLocaleString(language, options);
+    } catch {
+        return date.toLocaleString();
+    }
+};
+
+/**
+ * Offline banner, driven by the latest API cache status (see the
+ * API_CACHE_STATUS_EVENT listener in Layout). `role="status"` makes it a
+ * polite live region; there is no animation. Rendered only while the latest
+ * answer was offline or served from the cache — a live answer hides it. There
+ * is no offline queue, so it says modifications are unavailable instead of
+ * promising a later sync.
+ */
+export const OfflineBanner: React.FC<{ status: ApiCacheStatus | null; language: string }> = ({ status, language }) => {
+    const { t } = useTranslation('common');
+    if (!status?.offline) return null;
+    return (
+        <div role="status" className="mb-4 flex items-center gap-2 rounded-card border border-amber-300 bg-amber-50 px-4 py-2.5 text-caption text-amber-700 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-400">
+            <WifiOff className="h-4 w-4 flex-shrink-0" />
+            <p>
+                {t('offline.banner')}
+                {status.cachedAt
+                    ? ` ${t('offline.cachedAt', { date: formatCachedAt(status.cachedAt, language) })}`
+                    : ''}{' '}
+                {t('offline.readOnly')}
+            </p>
+        </div>
+    );
+};
+
 const quickActions: { labelKey: string; href: string; icon: typeof Home; module?: string }[] = [
     { labelKey: 'quickActions.addShopping', href: '/shopping', icon: ShoppingCart },
     { labelKey: 'quickActions.addTask', href: '/tasks?new=1', icon: CheckSquare },
@@ -64,23 +130,81 @@ const quickActions: { labelKey: string; href: string; icon: typeof Home; module?
 // the page's title and its actions.
 const Layout: React.FC<LayoutProps> = ({ children }) => {
     const location = useLocation();
-    const { t } = useTranslation('nav');
-    const { logout, isModuleEnabled } = useAuth();
+    const { t, i18n } = useTranslation('nav');
+    const { logout, isModuleEnabled, user } = useAuth();
     const { setTheme, actualTheme } = useTheme();
     const screenOrientation = useScreenOrientation();
 
     const visibleQuickActions = quickActions.filter((item) => !item.module || isModuleEnabled(item.module));
     const [quickActionsOpen, setQuickActionsOpen] = React.useState(false);
+    const fabRef = React.useRef<HTMLButtonElement>(null);
+    const panelRef = React.useRef<HTMLDivElement>(null);
+
+    // Closing hands the focus back to the FAB: the panel becomes inert, so a
+    // focus left inside it would otherwise fall back to the document body.
+    const closeQuickActions = React.useCallback(() => {
+        setQuickActionsOpen(false);
+        fabRef.current?.focus();
+    }, []);
+
     // B1: quick-actions overlay is protected — back/swipe-back consumed
     // silently, backdrop tap no longer closes; the "+" button or Escape does.
-    useHistoryAwareOverlay(quickActionsOpen, () => setQuickActionsOpen(false), { closeOnPop: false });
+    useHistoryAwareOverlay(quickActionsOpen, closeQuickActions, { closeOnPop: false });
     React.useEffect(() => {
         if (!quickActionsOpen) return;
-        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setQuickActionsOpen(false); };
+        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeQuickActions(); };
         window.addEventListener('keydown', onKey);
         return () => window.removeEventListener('keydown', onKey);
+    }, [quickActionsOpen, closeQuickActions]);
+    // Opening moves the focus to the first action: a keyboard user lands in
+    // the panel instead of staying on the FAB.
+    React.useEffect(() => {
+        if (!quickActionsOpen) return;
+        panelRef.current?.querySelector<HTMLAnchorElement>('a[href]')?.focus();
     }, [quickActionsOpen]);
-    const [isOffline, setIsOffline] = React.useState(!navigator.onLine);
+
+    // A sheet (any overlay that acquired presence) owns the screen: the FAB
+    // would overlap it, so it is masked while one is open.
+    const overlayPresence = useOverlayPresence();
+    const fabHiddenByOverlay = isFabHiddenByOverlay(overlayPresence.depth, quickActionsOpen);
+
+    // Offline banner: the service worker stamps partition answers
+    // (X-OpenFamily-Cache / X-OpenFamily-Cached-At) and api.ts reports
+    // unreachable-network failures through the same window event. The banner
+    // follows the latest answer and a live answer (offline: false) hides it
+    // again. There is no offline queue, so it says modifications are
+    // unavailable instead of promising a later sync. The initial state reads
+    // the MEMOIZED last status: on an offline reload the /api/auth/me failure
+    // can be emitted before this layout mounts and its listener exists.
+    const [apiCacheStatus, setApiCacheStatus] = React.useState<ApiCacheStatus | null>(() => getLastApiCacheStatus());
+    React.useEffect(() => {
+        const onCacheStatus = (event: Event) => {
+            const detail = (event as CustomEvent<ApiCacheStatus>).detail;
+            if (detail && typeof detail.offline === 'boolean') {
+                setApiCacheStatus({
+                    offline: detail.offline,
+                    cachedAt: typeof detail.cachedAt === 'string' ? detail.cachedAt : null,
+                    endpoint: typeof detail.endpoint === 'string' ? detail.endpoint : '',
+                });
+            }
+        };
+        window.addEventListener(API_CACHE_STATUS_EVENT, onCacheStatus);
+        return () => window.removeEventListener(API_CACHE_STATUS_EVENT, onCacheStatus);
+    }, []);
+    // The cached copy belongs to the account's partition: on an account or
+    // family change the previous partition's offline status must not leak.
+    // On MOUNT the memoized status is kept (offline reload, see above).
+    const accountKey = user ? `${user.id}:${user.family_owner_id ?? ''}` : null;
+    const previousAccountKey = React.useRef(accountKey);
+    React.useEffect(() => {
+        if (previousAccountKey.current === accountKey) return;
+        previousAccountKey.current = accountKey;
+        clearLastApiCacheStatus();
+        setApiCacheStatus(null);
+    }, [accountKey]);
+    // Leaving the shell (logout, auth-expired) forgets the memoized status so
+    // the next account never inherits the previous partition's banner.
+    React.useEffect(() => () => clearLastApiCacheStatus(), []);
 
     // The bottom bar's slots, kept per device in localStorage (key
     // openfamily.bottomBar). Empty storage means the default six slots.
@@ -108,17 +232,6 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
         onChange();
         mq.addEventListener('change', onChange);
         return () => mq.removeEventListener('change', onChange);
-    }, []);
-
-    React.useEffect(() => {
-        const goOnline = () => setIsOffline(false);
-        const goOffline = () => setIsOffline(true);
-        window.addEventListener('online', goOnline);
-        window.addEventListener('offline', goOffline);
-        return () => {
-            window.removeEventListener('online', goOnline);
-            window.removeEventListener('offline', goOffline);
-        };
     }, []);
 
     const currentPage = NAVIGATION.find((item) => isRouteActive(location.pathname, item.href));
@@ -195,7 +308,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                                     size="icon"
                                     onClick={logout}
                                     aria-label={t('user.logout')}
-                                    className="app-rail-control text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                    className="app-rail-control text-destructive-ink hover:bg-destructive/10 hover:text-destructive-ink"
                                 >
                                     <LogOut className="h-4 w-4" />
                                 </Button>
@@ -208,32 +321,35 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                     <h1 className="app-landscape-title mb-4 text-caption font-semibold text-foreground">
                         {pageTitle}
                     </h1>
-                    {isOffline && (
-                        <div role="status" aria-live="polite" className="mb-4 flex items-center gap-2 rounded-card border border-amber-300 bg-amber-50 px-4 py-2.5 text-caption text-amber-700 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-400">
-                            <WifiOff className="h-4 w-4 flex-shrink-0" />
-                            {t('offline')}
-                        </div>
-                    )}
+                    <OfflineBanner status={apiCacheStatus} language={i18n.language} />
                     {children}
                 </main>
             </div>
 
-            {/* Nothing to add from the grid of sections: the button would only sit on its last row. */}
-            {!onMoreGrid && (
+            {/* Nothing to add from the grid of sections: the button would only sit on its last row.
+                Masked while a sheet is open (it would overlap it); the quick-actions
+                panel's own FAB stays usable. */}
+            {!onMoreGrid && !fabHiddenByOverlay && (
                 <button
+                    ref={fabRef}
                     type="button"
-                    onClick={() => setQuickActionsOpen((open) => !open)}
-                    className="app-fab fixed bottom-24 right-4 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-surface-hover transition-all duration-fast ease-soft hover:bg-primary-hover active:scale-[0.98] lg:bottom-28 lg:right-8"
+                    onClick={() => (quickActionsOpen ? closeQuickActions() : setQuickActionsOpen(true))}
+                    className="app-fab fixed bottom-24 right-4 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-primary-action text-primary-foreground shadow-surface-hover transition-all duration-fast ease-soft hover:bg-primary-hover active:scale-[0.98] lg:bottom-28 lg:right-8"
                     aria-label={t('quickActions.title')}
+                    aria-expanded={quickActionsOpen}
+                    aria-controls={QUICK_ACTIONS_PANEL_ID}
                 >
                     <Plus className="h-6 w-6" />
                 </button>
             )}
 
             <div
+                ref={panelRef}
+                id={QUICK_ACTIONS_PANEL_ID}
                 role="dialog"
                 aria-modal="false"
                 aria-label={t('quickActions.title')}
+                {...inertAttribute(!quickActionsOpen)}
                 className={cn(
                     'app-quick-actions fixed inset-x-4 bottom-44 z-50 rounded-card border border-border bg-card p-4 shadow-surface-hover md:inset-x-auto md:bottom-44 md:right-8 md:w-80',
                     'transition-all duration-base ease-soft',
@@ -252,7 +368,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                             <Link
                                 key={action.labelKey}
                                 to={action.href}
-                                onClick={() => setQuickActionsOpen(false)}
+                                onClick={closeQuickActions}
                                 className="flex min-h-11 flex-col items-center justify-center gap-1 rounded-input px-2 py-2 text-center text-foreground hover:bg-surface-2"
                             >
                                 <Icon className="h-6 w-6 text-primary" />
@@ -293,7 +409,7 @@ const Layout: React.FC<LayoutProps> = ({ children }) => {
                                     'app-nav-link flex flex-col items-center justify-center gap-1 rounded-input px-1 py-2',
                                     'transition-colors duration-fast ease-soft',
                                     active
-                                        ? 'bg-primary-soft text-primary'
+                                        ? 'bg-primary-soft text-primary-ink'
                                         : 'text-muted-foreground hover:bg-surface-2 hover:text-foreground'
                                 )}
                             >

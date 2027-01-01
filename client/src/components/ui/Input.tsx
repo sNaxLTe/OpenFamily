@@ -33,7 +33,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
                     {...props}
                 />
                 {error && (
-                    <p id={`${inputId}-error`} className="mt-1.5 text-micro text-destructive">{error}</p>
+                    <p id={`${inputId}-error`} className="mt-1.5 text-micro text-destructive-ink">{error}</p>
                 )}
             </div>
         );

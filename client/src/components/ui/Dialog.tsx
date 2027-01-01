@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { cn } from '../../lib/utils';
+import { acquireOverlayPresence } from '../../lib/overlayPresence';
 import { useHistoryAwareOverlay } from '../../lib/useHistoryAwareOverlay';
+import { useOverlayReturnFocus } from './Sheet';
 
 interface DialogProps {
     open: boolean;
@@ -33,16 +35,32 @@ export const Dialog: React.FC<DialogProps> = ({
     closeOnPop,
 }) => {
     const { t } = useTranslation('common');
+    const { onCloseAutoFocus } = useOverlayReturnFocus(open);
     // History-aware on every Dialog: back/swipe-back closes the dialog instead
     // of leaving the app (standalone PWA). closeOnPop may differ from
     // dismissible when a stacked detail must close before its parent editor.
     useHistoryAwareOverlay(open, () => onOpenChange(false), { closeOnPop: closeOnPop ?? dismissible });
+
+    // Overlay presence for the Layout shell (the FAB and quick-actions get out
+    // of the way while any overlay is open): acquire on open, release on close
+    // or unmount. Nested overlays each hold one count — the shell reacts only
+    // when the LAST one closes (see lib/overlayPresence).
+    useEffect(() => {
+        if (!open) return;
+        return acquireOverlayPresence();
+    }, [open]);
 
     return (
         <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
             <DialogPrimitive.Portal>
                 <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/35 backdrop-blur-sm animate-fade-in" />
                 <DialogPrimitive.Content
+                    // Radix 1.1 does not set aria-modal itself; these dialogs
+                    // are modal (focus trap + scroll lock), so declare it.
+                    aria-modal="true"
+                    // Controlled API (open prop): no Radix Trigger exists, so
+                    // restore focus to the opener ourselves (shared helper).
+                    onCloseAutoFocus={onCloseAutoFocus}
                     onInteractOutside={dismissible ? undefined : (e) => e.preventDefault()}
                     onPointerDownOutside={dismissible ? undefined : (e) => e.preventDefault()}
                     onFocusOutside={dismissible ? undefined : (e) => e.preventDefault()}

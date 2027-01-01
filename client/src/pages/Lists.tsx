@@ -1,17 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-    Plus, Check, ChevronDown, ChevronUp, ChevronLeft, MoreVertical, Pin, PinOff, Pencil, Trash2, X, ListChecks,
+    Plus, Check, ChevronDown, ChevronUp, ChevronLeft, MoreVertical, Pin, PinOff, Pencil, Trash2, ListChecks,
 } from 'lucide-react';
 import { Card, CardContent, Button, Input, Select, useToast } from '../components/ui';
+import { Sheet } from '../components/ui/Sheet';
 import { useAuth } from '../contexts/AuthContext';
 import { useWebSocketUpdates } from '../hooks/useWebSocketUpdates';
 import { api } from '../lib/api';
 import { cn } from '../lib/utils';
 import { friendlyApiError } from '../lib/friendlyError';
 import { deleteWithUndo } from '../lib/undoDelete';
-import { useHistoryAwareOverlay } from '../lib/useHistoryAwareOverlay';
 import { LIST_ICONS, LIST_NAME_MAX, LIST_ITEM_TEXT_MAX, LIST_CATEGORY_MAX } from '@openfamily/shared';
 
 /**
@@ -94,58 +94,6 @@ const togglePin = (userId: string | undefined, listId: string): string[] => {
 
 // ─── Small building blocks ────────────────────────────────────────────────────
 
-/** History-aware bottom sheet (same pattern as the Budget module's Sheet).
- *  dismissible=false on editing sheets: outside tap ignored, back/swipe-back
- *  consumed silently; X and Escape still close. */
-const Sheet: React.FC<{
-    open: boolean; onClose: () => void; title: string; children: React.ReactNode;
-    dismissible?: boolean;
-}> = ({
-    open, onClose, title, children, dismissible = true,
-}) => {
-    const { t } = useTranslation('common');
-    const titleRef = useRef<HTMLHeadingElement>(null);
-    useHistoryAwareOverlay(open, onClose, { closeOnPop: dismissible });
-    // onClose changes identity on every parent render: keep it in a ref and
-    // depend only on `open`, so this effect runs ONCE when the sheet opens.
-    // Otherwise titleRef.focus() would re-fire on every keystroke and steal
-    // the focus from the input being typed in (keyboard closes on iOS).
-    const onCloseRef = useRef(onClose);
-    useEffect(() => { onCloseRef.current = onClose; });
-    useEffect(() => {
-        if (!open) return;
-        const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCloseRef.current(); };
-        window.addEventListener('keydown', onKey);
-        titleRef.current?.focus();
-        return () => window.removeEventListener('keydown', onKey);
-    }, [open]);
-    if (!open) return null;
-    return (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end" onClick={dismissible ? onClose : undefined}>
-            <div className="absolute inset-0 bg-black/40 backdrop-blur-sm" />
-            <div
-                role="dialog"
-                aria-modal="true"
-                aria-label={title}
-                className="relative bg-background rounded-t-2xl shadow-2xl max-h-[90vh] overflow-y-auto"
-                onClick={(e) => e.stopPropagation()}
-            >
-                <div className="flex items-center justify-between p-4 border-b border-border">
-                    <h2 ref={titleRef} tabIndex={-1} className="text-lg font-semibold outline-none">{title}</h2>
-                    <button
-                        onClick={onClose}
-                        aria-label={t('common:actions.close')}
-                        className="p-3 rounded-full hover:bg-surface-2 transition-colors"
-                    >
-                        <X className="w-5 h-5" />
-                    </button>
-                </div>
-                <div className="p-4">{children}</div>
-            </div>
-        </div>
-    );
-};
-
 /** A "…" menu: a ≥ 44 px button opening a popover of ≥ 44 px actions. */
 const Menu: React.FC<{
     label: string;
@@ -184,7 +132,7 @@ const Menu: React.FC<{
                             onClick={() => { setOpen(false); item.onClick(); }}
                             className={cn(
                                 'flex min-h-11 w-full items-center gap-2 px-3 text-left text-body-sm hover:bg-surface-2 transition-colors',
-                                item.danger && 'text-destructive'
+                                item.danger && 'text-destructive-ink'
                             )}
                         >
                             {item.icon}
@@ -238,28 +186,42 @@ const CategorySelect: React.FC<{
     onCustomChange: (value: string) => void;
 }> = ({ id, label, value, customValue, existing, onChange, onCustomChange }) => {
     const { t } = useTranslation(['lists']);
+    // Label association without changing the API: a real <label htmlFor> on
+    // the free-text input, and a wrapping <label> around the Select (below).
+    const generatedId = useId();
+    const controlId = id ?? generatedId;
     return (
         <div>
-            <span className="block text-label font-medium text-foreground mb-1.5">{label}</span>
             {value === NEW_CATEGORY ? (
-                <Input
-                    id={id}
-                    value={customValue}
-                    onChange={(e) => onCustomChange(e.target.value)}
-                    placeholder={t('lists:list.category.newPlaceholder')}
-                    maxLength={LIST_CATEGORY_MAX}
-                    autoFocus
-                />
+                <>
+                    <label htmlFor={controlId} className="block text-label font-medium text-foreground mb-1.5">{label}</label>
+                    <Input
+                        id={controlId}
+                        value={customValue}
+                        onChange={(e) => onCustomChange(e.target.value)}
+                        placeholder={t('lists:list.category.newPlaceholder')}
+                        maxLength={LIST_CATEGORY_MAX}
+                        autoFocus
+                    />
+                </>
             ) : (
-                <Select
-                    value={value}
-                    onValueChange={onChange}
-                    options={[
-                        { value: '', label: t('lists:list.category.none') },
-                        ...existing.map((c) => ({ value: c, label: c })),
-                        { value: NEW_CATEGORY, label: t('lists:list.category.new') },
-                    ]}
-                />
+                // A wrapping <label> names the Select trigger: a <button> is a
+                // labelable element, so the visible label becomes the
+                // combobox's accessible name (the shared Select component
+                // cannot take an aria-labelledby through its props, and the
+                // combobox role does not derive its name from its content).
+                <label className="block">
+                    <span className="block text-label font-medium text-foreground mb-1.5">{label}</span>
+                    <Select
+                        value={value}
+                        onValueChange={onChange}
+                        options={[
+                            { value: '', label: t('lists:list.category.none') },
+                            ...existing.map((c) => ({ value: c, label: c })),
+                            { value: NEW_CATEGORY, label: t('lists:list.category.new') },
+                        ]}
+                    />
+                </label>
             )}
         </div>
     );
@@ -296,6 +258,10 @@ const ListsHome: React.FC = () => {
     const [sheet, setSheet] = useState<null | { mode: 'create' | 'rename' | 'icon'; list?: ListSummary }>(null);
     const [name, setName] = useState('');
     const [icon, setIcon] = useState<string>(LIST_ICONS[0]);
+    // Associates the visible "Icône" label with the icon grid (a group of
+    // toggle buttons, not a single control) — the old bare <label> pointed at
+    // nothing.
+    const iconLabelId = useId();
 
     const load = async () => {
         try {
@@ -388,7 +354,7 @@ const ListsHome: React.FC = () => {
     return (
         <div className="mx-auto max-w-6xl space-y-6 2xl:max-w-[1600px]">
             {error ? (
-                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">{error}</div>
+                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">{error}</div>
             ) : null}
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
@@ -428,14 +394,19 @@ const ListsHome: React.FC = () => {
                                         <Link
                                             to={`/lists/${list.id}`}
                                             className="flex-1 flex items-center gap-3 min-w-0"
-                                            aria-label={`${list.icon} ${list.name}`}
+                                            // No aria-label: the visible content (name + counts)
+                                            // already names the link, and an aria-label that
+                                            // omitted the counts failed WCAG 2.5.3 Label in Name
+                                            // (axe label-content-name-mismatch). The status icons
+                                            // below are decorative for AT — the counts text
+                                            // carries the state.
                                         >
                                             <span className="text-3xl shrink-0" aria-hidden="true">{list.icon}</span>
                                             <span className="min-w-0">
                                                 <span className="flex items-center gap-1.5 font-medium text-foreground truncate">
                                                     <span className="truncate">{list.name}</span>
-                                                    {pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-primary fill-current" aria-label={t('lists:menu.pin')} />}
-                                                    {allDone && <Check className="h-4 w-4 shrink-0 text-success" aria-label={t('lists:allDone')} />}
+                                                    {pinned && <Pin className="h-3.5 w-3.5 shrink-0 text-primary fill-current" aria-hidden="true" />}
+                                                    {allDone && <Check className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />}
                                                 </span>
                                                 <span className="block text-micro text-muted-foreground tabular-nums">
                                                     {allDone
@@ -495,10 +466,12 @@ const ListsHome: React.FC = () => {
                     )}
                     {sheet?.mode !== 'rename' && (
                         <div>
-                            <label className="block text-label font-medium text-foreground mb-1.5">
+                            <span id={iconLabelId} className="block text-label font-medium text-foreground mb-1.5">
                                 {t('lists:create.iconLabel')}
-                            </label>
-                            <IconGrid value={icon} onChange={setIcon} />
+                            </span>
+                            <div role="group" aria-labelledby={iconLabelId}>
+                                <IconGrid value={icon} onChange={setIcon} />
+                            </div>
                         </div>
                     )}
                     <div className="flex justify-end gap-3 pt-2">
@@ -787,7 +760,7 @@ const ListDetail: React.FC<{ listId: string }> = ({ listId }) => {
     return (
         <div className="mx-auto max-w-3xl space-y-4 2xl:max-w-[1200px]">
             {error ? (
-                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger">{error}</div>
+                <div className="rounded-input border border-danger/30 bg-danger/10 px-4 py-3 text-caption text-danger-ink">{error}</div>
             ) : null}
             {/* Header */}
             <div className="flex items-center gap-3">
@@ -820,7 +793,7 @@ const ListDetail: React.FC<{ listId: string }> = ({ listId }) => {
                         onClick={toggleShowChecked}
                         className={cn(
                             'relative -m-2 h-7 w-12 shrink-0 rounded-full p-2 transition-colors',
-                            showChecked ? 'bg-primary' : 'border border-border bg-surface-2'
+                            showChecked ? 'bg-primary-action' : 'border border-border bg-surface-2'
                         )}
                     >
                         <span
@@ -878,47 +851,53 @@ const ListDetail: React.FC<{ listId: string }> = ({ listId }) => {
                     const visible = showChecked ? group.items : group.items.filter((i) => !i.checked);
                     return (
                         <Card key={group.key}>
-                            <button
-                                type="button"
-                                onClick={() => toggleCollapsed(group.key)}
-                                aria-expanded={!isCollapsed}
-                                className="flex min-h-11 w-full items-center gap-2 px-4 py-3 text-left hover:bg-surface-2/40 transition-colors"
-                            >
-                                <ChevronDown
-                                    className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', isCollapsed && '-rotate-90')}
-                                />
-                                <span className="flex-1 font-medium text-foreground truncate">
-                                    {group.name ?? t('lists:list.category.none')}
-                                </span>
-                                <span className="text-micro text-muted-foreground shrink-0 tabular-nums">
-                                    {count.unchecked}/{count.total}
-                                </span>
+                            {/* The row is a div, not a button: the « … » menu is a
+                                real <button> and a button cannot nest inside another
+                                one (invalid HTML, broken hit-testing). The collapse
+                                toggle keeps the row's exact look — same padding,
+                                hover and min-height — as a flex-1 button sitting
+                                next to the menu. */}
+                            <div className="flex items-center gap-2 px-4 py-3 transition-colors hover:bg-surface-2/40">
+                                <button
+                                    type="button"
+                                    onClick={() => toggleCollapsed(group.key)}
+                                    aria-expanded={!isCollapsed}
+                                    className="flex min-h-11 flex-1 items-center gap-2 text-left"
+                                >
+                                    <ChevronDown
+                                        className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', isCollapsed && '-rotate-90')}
+                                    />
+                                    <span className="flex-1 font-medium text-foreground truncate">
+                                        {group.name ?? t('lists:list.category.none')}
+                                    </span>
+                                    <span className="text-micro text-muted-foreground shrink-0 tabular-nums">
+                                        {count.unchecked}/{count.total}
+                                    </span>
+                                </button>
                                 {/* G2: menu « … » sur TOUTES les lignes, y compris le seau
                                     virtuel « Sans catégorie » (aligne padding/hauteur/chevron).
                                     Le seau NULL n'a qu'un « Renommer » — jamais « Supprimer ». */}
                                 {isParent && (
-                                    <span onClick={(e) => e.stopPropagation()}>
-                                        <Menu
-                                            label={`${group.name ?? t('lists:list.category.none')} — ${t('lists:list.categoryMenu.rename')}`}
-                                            items={[
-                                                {
-                                                    key: 'rename',
-                                                    label: t('lists:list.categoryMenu.rename'),
-                                                    icon: <Pencil className="h-4 w-4" />,
-                                                    onClick: () => { setRenameCat({ from: group.name }); setRenameCatTo(group.name ?? ''); },
-                                                },
-                                                ...(group.name !== null ? [{
-                                                    key: 'delete' as const,
-                                                    label: t('lists:list.categoryMenu.delete'),
-                                                    icon: <Trash2 className="h-4 w-4" />,
-                                                    danger: true as const,
-                                                    onClick: () => { void handleDeleteCategory(group.name!); },
-                                                }] : []),
-                                            ]}
-                                        />
-                                    </span>
+                                    <Menu
+                                        label={`${group.name ?? t('lists:list.category.none')} — ${t('lists:list.categoryMenu.rename')}`}
+                                        items={[
+                                            {
+                                                key: 'rename',
+                                                label: t('lists:list.categoryMenu.rename'),
+                                                icon: <Pencil className="h-4 w-4" />,
+                                                onClick: () => { setRenameCat({ from: group.name }); setRenameCatTo(group.name ?? ''); },
+                                            },
+                                            ...(group.name !== null ? [{
+                                                key: 'delete' as const,
+                                                label: t('lists:list.categoryMenu.delete'),
+                                                icon: <Trash2 className="h-4 w-4" />,
+                                                danger: true as const,
+                                                onClick: () => { void handleDeleteCategory(group.name!); },
+                                            }] : []),
+                                        ]}
+                                    />
                                 )}
-                            </button>
+                            </div>
                             {!isCollapsed && (
                                 <CardContent className="p-0">
                                     {visible.length === 0 ? (
@@ -928,7 +907,7 @@ const ListDetail: React.FC<{ listId: string }> = ({ listId }) => {
                                     ) : (
                                         <ul className="divide-y divide-border">
                                             {visible.map((item, idx) => (
-                                                <li key={item.id} className={cn('flex items-center gap-2 px-2 py-1', item.checked && 'opacity-50')}>
+                                                <li key={item.id} className="flex items-center gap-2 px-2 py-1">
                                                     {/* Touch target ≥ 44 px on the button; the drawn box is
                                                         h-4 w-4 like the design-system checkbox (Tasks module). */}
                                                     <button

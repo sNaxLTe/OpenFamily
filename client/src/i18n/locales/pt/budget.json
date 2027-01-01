@@ -36,7 +36,11 @@
     "noExpenses": "Nenhuma despesa este mês",
     "yearEvolution": "Evolução anual",
     "income": "Receitas",
-    "expenses": "Despesas"
+    "expenses": "Despesas",
+    "pieAriaLabel": "Gráfico de setores: despesas por categoria para {{month}}. {{categories}} categorias. Os valores detalhados estão na tabela seguinte.",
+    "barAriaLabel": "Gráfico de barras: receitas e despesas de cada mês de {{year}}. Os valores detalhados estão na tabela seguinte.",
+    "monthColumn": "Mês",
+    "amountColumn": "Montante"
   },
   "limits": {
     "title": "Limites mensais",
@@ -159,6 +163,7 @@
     "chartRecurring": "Recorrente",
     "chartOneOff": "Eventual",
     "chartIncome": "Receitas",
+    "chartAriaLabel": "Gráfico de barras: receitas e despesas dos doze meses de {{year}}. Os valores detalhados estão na tabela seguinte (vista por tipo) ou na lista de categorias abaixo (vista por categoria).",
     "stackType": "Por tipo",
     "stackCategory": "Por categoria",
     "otherCategories": "Outras categorias",
@@ -203,6 +208,7 @@
       "chartProjectedRecurring": "Recorrente projetado",
       "chartProjectedVariable": "Avulso estimado",
       "chartCumulative": "Saldo acumulado projetado",
+      "chartAriaLabel": "Gráfico: saldo e despesas projetados a partir de {{asOfMonth}} ao longo de {{months}} meses. As séries projetadas têm hachuras. Os valores detalhados estão na tabela seguinte.",
       "summaryProjected": "Saldo projetado no horizonte",
       "summaryCommitted": "Recorrente comprometido no horizonte",
       "summaryDelta": "Variação face ao saldo atual",
@@ -272,6 +278,7 @@
       "title": "Resultados",
       "chart": "Gráfico",
       "table": "Tabela",
+      "chartAriaLabel": "Gráfico de barras do relatório. Utilize o botão Tabela para ler todos os valores em formato de tabela.",
       "empty": "Sem dados neste período.",
       "error": "Não foi possível carregar o relatório.",
       "unassigned": "Não atribuído",

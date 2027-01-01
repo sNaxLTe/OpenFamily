@@ -100,5 +100,7 @@
     "poolTooSmall": "São necessárias pelo menos 7 receitas disponíveis por tipo selecionado para substituir a semana inteira. Nada foi alterado.",
     "error": "Não foi possível gerar as refeições. Verifique o planejamento antes de tentar novamente.",
     "noTypes": "Selecione pelo menos um tipo de refeição."
-  }
+  },
+  "prevWeek": "Semana anterior",
+  "nextWeek": "Próxima semana"
 }

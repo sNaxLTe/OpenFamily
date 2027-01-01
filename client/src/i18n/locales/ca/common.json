@@ -6,6 +6,7 @@
     "star": "Dona una estrella a GitHub"
   },
   "language": {
+    "label": "Idioma",
     "syncError": "No s’ha pogut desar la preferència d’idioma.",
     "currencySyncError": "No s’ha pogut actualitzar la moneda predeterminada."
   },
@@ -61,7 +62,8 @@
     "password": "Contrasenya",
     "optional": "opcional",
     "all": "Tots",
-    "none": "Cap"
+    "none": "Cap",
+    "categoryName": "Nom de la categoria"
   },
   "days": [
     "dilluns",
@@ -108,5 +110,10 @@
     "oct.",
     "nov.",
     "des."
-  ]
+  ],
+  "offline": {
+    "banner": "Estàs sense connexió.",
+    "cachedAt": "Dades de la memòria cau del {{date}}.",
+    "readOnly": "Els canvis no estan disponibles sense connexió."
+  }
 }

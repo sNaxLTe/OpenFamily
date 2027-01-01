@@ -31,6 +31,7 @@
   },
   "filters": {
     "label": "筛选：",
+    "statusLabel": "状态",
     "statusAll": "全部",
     "statusPending": "待完成",
     "statusCompleted": "已完成",

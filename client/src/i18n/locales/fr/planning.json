@@ -80,5 +80,7 @@
   "appointments": {
     "badge": "RDV",
     "openCalendar": "Ouvrir dans le calendrier"
-  }
+  },
+  "prevWeek": "Semaine précédente",
+  "nextWeek": "Semaine suivante"
 }

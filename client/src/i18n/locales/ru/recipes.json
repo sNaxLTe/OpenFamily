@@ -26,6 +26,7 @@
   "anyDuration": "Любая длительность",
   "filters": {
     "toggle": "Фильтры",
+    "duration": "Длительность",
     "clear": "Сбросить фильтры",
     "ingredientsPlaceholder": "У меня есть… (ингредиент и Enter)",
     "ingredientsMore": "Добавить ингредиент",

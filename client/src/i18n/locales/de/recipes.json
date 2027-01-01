@@ -26,6 +26,7 @@
   "anyDuration": "Beliebige Dauer",
   "filters": {
     "toggle": "Filter",
+    "duration": "Dauer",
     "clear": "Filter zurücksetzen",
     "ingredientsPlaceholder": "Ich habe… (eine Zutat, dann Enter)",
     "ingredientsMore": "Zutat hinzufügen",

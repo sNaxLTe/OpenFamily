@@ -26,6 +26,7 @@
   "anyDuration": "Qualsevol durada",
   "filters": {
     "toggle": "Filtres",
+    "duration": "Durada",
     "clear": "Esborra els filtres",
     "ingredientsPlaceholder": "Tinc… (un ingredient i prem Retorn)",
     "ingredientsMore": "Afegeix un ingredient",

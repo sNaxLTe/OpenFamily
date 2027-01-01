@@ -26,6 +26,7 @@
   "anyDuration": "Qualquer tempo",
   "filters": {
     "toggle": "Filtros",
+    "duration": "Duração",
     "clear": "Limpar filtros",
     "ingredientsPlaceholder": "Eu tenho… (um ingrediente e Enter)",
     "ingredientsMore": "Adicionar um ingrediente",

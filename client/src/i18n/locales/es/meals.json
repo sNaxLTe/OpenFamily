@@ -100,5 +100,7 @@
     "poolTooSmall": "Se necesitan al menos 7 recetas disponibles por tipo marcado para reemplazar toda la semana. No se ha modificado nada.",
     "error": "No se pudieron generar las comidas. Revisa el planificador antes de reintentar.",
     "noTypes": "Marca al menos un tipo de comida."
-  }
+  },
+  "prevWeek": "Semana anterior",
+  "nextWeek": "Semana siguiente"
 }

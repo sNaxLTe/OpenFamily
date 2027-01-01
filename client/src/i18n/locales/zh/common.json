@@ -6,6 +6,7 @@
     "star": "在 GitHub 上加星"
   },
   "language": {
+    "label": "语言",
     "syncError": "无法保存语言偏好。",
     "currencySyncError": "无法更新默认货币。"
   },
@@ -61,7 +62,8 @@
     "password": "密码",
     "optional": "可选",
     "all": "全部",
-    "none": "无"
+    "none": "无",
+    "categoryName": "类别名称"
   },
   "days": [
     "星期一",
@@ -108,5 +110,10 @@
     "10月",
     "11月",
     "12月"
-  ]
+  ],
+  "offline": {
+    "banner": "您当前处于离线状态。",
+    "cachedAt": "显示的是 {{date}} 缓存的数据。",
+    "readOnly": "离线时无法进行修改。"
+  }
 }

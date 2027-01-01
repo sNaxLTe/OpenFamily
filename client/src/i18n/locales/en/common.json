@@ -6,6 +6,7 @@
     "star": "Star on GitHub"
   },
   "language": {
+    "label": "Language",
     "syncError": "Could not save your language preference.",
     "currencySyncError": "Could not update the default currency."
   },
@@ -61,7 +62,8 @@
     "password": "Password",
     "optional": "optional",
     "all": "All",
-    "none": "None"
+    "none": "None",
+    "categoryName": "Category name"
   },
   "days": [
     "Monday",
@@ -108,5 +110,10 @@
     "Oct",
     "Nov",
     "Dec"
-  ]
+  ],
+  "offline": {
+    "banner": "You are offline.",
+    "cachedAt": "Showing data cached on {{date}}.",
+    "readOnly": "Changes are unavailable while offline."
+  }
 }

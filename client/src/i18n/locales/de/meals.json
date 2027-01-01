@@ -100,5 +100,7 @@
     "poolTooSmall": "Für das Ersetzen einer ganzen Woche werden mindestens 7 verfügbare Rezepte pro ausgewählter Art benötigt. Es wurde nichts geändert.",
     "error": "Mahlzeiten konnten nicht generiert werden. Prüfe den Essensplan vor dem erneuten Versuch.",
     "noTypes": "Wähle mindestens eine Mahlzeitenart aus."
-  }
+  },
+  "prevWeek": "Vorherige Woche",
+  "nextWeek": "Nächste Woche"
 }

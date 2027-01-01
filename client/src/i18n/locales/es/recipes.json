@@ -125,6 +125,7 @@
   },
   "filters": {
     "toggle": "Filtros",
+    "duration": "Duración",
     "clear": "Borrar filtros",
     "ingredientsPlaceholder": "Tengo… (un ingrediente y Intro)",
     "ingredientsMore": "Añadir un ingrediente",

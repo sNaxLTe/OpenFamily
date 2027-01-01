@@ -36,7 +36,11 @@
     "noExpenses": "Aucune dépense ce mois",
     "yearEvolution": "Évolution sur l'année",
     "income": "Revenus",
-    "expenses": "Dépenses"
+    "expenses": "Dépenses",
+    "pieAriaLabel": "Graphique en secteurs : dépenses par catégorie pour {{month}}. {{categories}} catégories. Les montants détaillés sont dans le tableau qui suit.",
+    "barAriaLabel": "Graphique en barres : revenus et dépenses de chaque mois de {{year}}. Les montants détaillés sont dans le tableau qui suit.",
+    "monthColumn": "Mois",
+    "amountColumn": "Montant"
   },
   "limits": {
     "title": "Plafonds mensuels",
@@ -159,6 +163,7 @@
     "chartRecurring": "Récurrent",
     "chartOneOff": "Ponctuel",
     "chartIncome": "Revenus",
+    "chartAriaLabel": "Graphique en barres : revenus et dépenses des douze mois de {{year}}. Les montants détaillés sont dans le tableau qui suit (vue par type) ou dans la liste des catégories ci-dessous (vue par catégorie).",
     "stackType": "Par type",
     "stackCategory": "Par catégorie",
     "otherCategories": "Autres catégories",
@@ -203,6 +208,7 @@
       "chartProjectedRecurring": "Récurrent projeté",
       "chartProjectedVariable": "Ponctuel estimé",
       "chartCumulative": "Solde cumulé projeté",
+      "chartAriaLabel": "Graphique : solde et dépenses projetés à partir de {{asOfMonth}} sur {{months}} mois. Les séries projetées sont hachurées. Les valeurs détaillées sont dans le tableau qui suit.",
       "summaryProjected": "Solde projeté à l'horizon",
       "summaryCommitted": "Récurrent engagé sur l'horizon",
       "summaryDelta": "Variation vs solde actuel",
@@ -256,7 +262,7 @@
       "allMembers": "Tous"
     },
     "presets": {
-      "label": "Presets",
+      "label": "Préréglages",
       "none": "Aucun preset",
       "save": "Sauvegarder",
       "name": "Nom du preset",
@@ -272,6 +278,7 @@
       "title": "Résultats",
       "chart": "Graphique",
       "table": "Tableau",
+      "chartAriaLabel": "Graphique en barres du rapport. Utilisez le bouton Tableau pour lire toutes les valeurs sous forme de tableau.",
       "empty": "Aucune donnée sur cette plage.",
       "error": "Le rapport n'a pas pu être chargé.",
       "unassigned": "Non assigné",
@@ -284,7 +291,7 @@
       }
     },
     "cols": {
-      "total": "Sum",
+      "total": "Total",
       "count": "Nbr",
       "average": "Moy",
       "recurring": "Récur"

@@ -36,7 +36,11 @@
     "noExpenses": "本月暂无支出",
     "yearEvolution": "年度趋势",
     "income": "收入",
-    "expenses": "支出"
+    "expenses": "支出",
+    "pieAriaLabel": "饼图：{{month}}按类别划分的支出。共 {{categories}} 个类别。详细金额见下表。",
+    "barAriaLabel": "柱状图：{{year}}年每月的收入和支出。详细金额见下表。",
+    "monthColumn": "月份",
+    "amountColumn": "金额"
   },
   "limits": {
     "title": "每月限额",
@@ -155,6 +159,7 @@
     "chartRecurring": "经常性",
     "chartOneOff": "一次性",
     "chartIncome": "收入",
+    "chartAriaLabel": "柱状图：{{year}}年十二个月的收入和支出。详细金额见下表（按类型视图）或下方类别列表（按类别视图）。",
     "stackType": "按类型",
     "stackCategory": "按类别",
     "otherCategories": "其他类别",
@@ -199,6 +204,7 @@
       "chartProjectedRecurring": "预计周期支出",
       "chartProjectedVariable": "预计一次性支出",
       "chartCumulative": "预计累计余额",
+      "chartAriaLabel": "图表：从{{asOfMonth}}起{{months}}个月的预测余额和支出。预测系列带有斜纹填充。详细数值见下表。",
       "summaryProjected": "预测期末余额",
       "summaryCommitted": "预测期内已承诺周期支出",
       "summaryDelta": "较当前余额变化",
@@ -268,6 +274,7 @@
       "title": "结果",
       "chart": "图表",
       "table": "表格",
+      "chartAriaLabel": "报表的柱状图。点击“表格”按钮可查看所有数值的表格。",
       "empty": "该范围内暂无数据。",
       "error": "无法加载报表。",
       "unassigned": "未分配",

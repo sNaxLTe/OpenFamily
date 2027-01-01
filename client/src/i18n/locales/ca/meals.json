@@ -100,5 +100,7 @@
     "poolTooSmall": "Cal almenys 7 receptes disponibles per tipus marcat per substituir tota la setmana. No s’ha modificat res.",
     "error": "No s’han pogut generar els àpats. Revisa el planificador abans de tornar-hi.",
     "noTypes": "Marca almenys un tipus d’àpat."
-  }
+  },
+  "prevWeek": "Setmana anterior",
+  "nextWeek": "Setmana següent"
 }

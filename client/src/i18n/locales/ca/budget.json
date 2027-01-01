@@ -36,7 +36,11 @@
     "noExpenses": "Aquest mes no hi ha despeses",
     "yearEvolution": "Evolució anual",
     "income": "Ingressos",
-    "expenses": "Despeses"
+    "expenses": "Despeses",
+    "pieAriaLabel": "Gràfic circular: despeses per categoria per a {{month}}. {{categories}} categories. Els imports detallats són a la taula següent.",
+    "barAriaLabel": "Gràfic de barres: ingressos i despeses de cada mes de {{year}}. Els imports detallats són a la taula següent.",
+    "monthColumn": "Mes",
+    "amountColumn": "Import"
   },
   "limits": {
     "title": "Límits mensuals",
@@ -159,6 +163,7 @@
     "chartRecurring": "Recurrent",
     "chartOneOff": "Puntual",
     "chartIncome": "Ingressos",
+    "chartAriaLabel": "Gràfic de barres: ingressos i despeses dels dotze mesos de {{year}}. Els imports detallats són a la taula següent (vista per tipus) o a la llista de categories de sota (vista per categoria).",
     "stackType": "Per tipus",
     "stackCategory": "Per categoria",
     "otherCategories": "Altres categories",
@@ -203,6 +208,7 @@
       "chartProjectedRecurring": "Recurrent projectat",
       "chartProjectedVariable": "Puntual estimat",
       "chartCumulative": "Saldo acumulat projectat",
+      "chartAriaLabel": "Gràfic: saldo i despeses projectats des de {{asOfMonth}} durant {{months}} mesos. Les sèries projectades tenen ratllat. Els valors detallats són a la taula següent.",
       "summaryProjected": "Saldo projectat a l'horitzó",
       "summaryCommitted": "Recurrent compromès a l'horitzó",
       "summaryDelta": "Variació respecte el saldo actual",
@@ -272,6 +278,7 @@
       "title": "Resultats",
       "chart": "Gràfic",
       "table": "Taula",
+      "chartAriaLabel": "Gràfic de barres de l'informe. Utilitzeu el botó Taula per llegir tots els valors en forma de taula.",
       "empty": "Sense dades en aquest període.",
       "error": "No s'ha pogut carregar l'informe.",
       "unassigned": "No assignat",

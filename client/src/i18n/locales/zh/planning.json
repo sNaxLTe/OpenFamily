@@ -80,5 +80,7 @@
   "appointments": {
     "badge": "预约",
     "openCalendar": "在日历中打开"
-  }
+  },
+  "prevWeek": "上周",
+  "nextWeek": "下周"
 }

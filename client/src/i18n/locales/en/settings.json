@@ -46,7 +46,8 @@
       "integrations": "Connections to third-party services (Mealie, Home Assistant…).",
       "kiosk": "Full-screen display for a shared home screen.",
       "notes": "Sticky notes shown on the dashboard.",
-      "ai": "Smart assistant to quickly capture and organize."
+      "ai": "Smart assistant to quickly capture and organize.",
+      "lists": "Lists shared with the whole family."
     }
   },
   "export": {
@@ -170,6 +171,7 @@
     "empty": "No token yet.",
     "nameLabel": "What the token is for",
     "namePlaceholder": "Gladys Assistant",
+    "scopeLabel": "Token scope",
     "scopeRead": "Read only",
     "scopeWrite": "Read and write",
     "create": "Create token",

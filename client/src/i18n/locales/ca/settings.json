@@ -46,7 +46,8 @@
       "integrations": "Connexions amb serveis de tercers (Mealie, Home Assistant…).",
       "kiosk": "Pantalla completa per a una pantalla domèstica compartida.",
       "notes": "Notes adhesives que es mostren al tauler.",
-      "ai": "Assistent intel·ligent per capturar i organitzar informació ràpidament."
+      "ai": "Assistent intel·ligent per capturar i organitzar informació ràpidament.",
+      "lists": "Llistes compartides amb tota la família."
     }
   },
   "export": {
@@ -170,6 +171,7 @@
     "empty": "Encara no hi ha cap testimoni.",
     "nameLabel": "Per a què serveix el testimoni",
     "namePlaceholder": "Gladys Assistant",
+    "scopeLabel": "Abast del testimoni",
     "scopeRead": "Només lectura",
     "scopeWrite": "Lectura i escriptura",
     "create": "Crea un testimoni",

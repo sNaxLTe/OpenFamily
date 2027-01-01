@@ -46,7 +46,8 @@
       "integrations": "连接第三方服务（Mealie、Home Assistant 等）。",
       "kiosk": "用于家庭共享屏幕的全屏显示。",
       "notes": "显示在首页上的便签。",
-      "ai": "用于快速记录和整理的智能助手。"
+      "ai": "用于快速记录和整理的智能助手。",
+      "lists": "与全家共享的清单。"
     }
   },
   "export": {
@@ -170,6 +171,7 @@
     "empty": "还没有令牌。",
     "nameLabel": "令牌用途",
     "namePlaceholder": "Gladys Assistant",
+    "scopeLabel": "令牌权限",
     "scopeRead": "只读",
     "scopeWrite": "读写",
     "create": "创建令牌",

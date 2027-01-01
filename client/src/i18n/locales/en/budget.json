@@ -36,7 +36,11 @@
     "noExpenses": "No expenses this month",
     "yearEvolution": "Yearly trend",
     "income": "Income",
-    "expenses": "Expenses"
+    "expenses": "Expenses",
+    "pieAriaLabel": "Pie chart: expenses by category for {{month}}. {{categories}} categories. Detailed amounts are in the table that follows.",
+    "barAriaLabel": "Bar chart: income and expenses for each month of {{year}}. Detailed amounts are in the table that follows.",
+    "monthColumn": "Month",
+    "amountColumn": "Amount"
   },
   "limits": {
     "title": "Monthly limits",
@@ -159,6 +163,7 @@
     "chartRecurring": "Recurring",
     "chartOneOff": "One-off",
     "chartIncome": "Income",
+    "chartAriaLabel": "Bar chart: income and expenses for the twelve months of {{year}}. Detailed amounts are in the table that follows (type view) or in the category list below (category view).",
     "stackType": "By type",
     "stackCategory": "By category",
     "otherCategories": "Other categories",
@@ -203,6 +208,7 @@
       "chartProjectedRecurring": "Projected recurring",
       "chartProjectedVariable": "Estimated one-off",
       "chartCumulative": "Projected cumulative balance",
+      "chartAriaLabel": "Chart: projected balance and expenses from {{asOfMonth}} over {{months}} months. Projected series are hatched. Detailed values are in the table that follows.",
       "summaryProjected": "Projected balance at horizon",
       "summaryCommitted": "Recurring committed over the horizon",
       "summaryDelta": "Change vs current balance",
@@ -272,6 +278,7 @@
       "title": "Results",
       "chart": "Chart",
       "table": "Table",
+      "chartAriaLabel": "Bar chart of the report. Use the Table button to read every value as a table.",
       "empty": "No data for this range.",
       "error": "The report could not be loaded.",
       "unassigned": "Unassigned",

@@ -36,7 +36,11 @@
     "noExpenses": "Sin gastos este mes",
     "yearEvolution": "Evolución anual",
     "income": "Ingresos",
-    "expenses": "Gastos"
+    "expenses": "Gastos",
+    "pieAriaLabel": "Gráfico circular: gastos por categoría para {{month}}. {{categories}} categorías. Los importes detallados están en la tabla siguiente.",
+    "barAriaLabel": "Gráfico de barras: ingresos y gastos de cada mes de {{year}}. Los importes detallados están en la tabla siguiente.",
+    "monthColumn": "Mes",
+    "amountColumn": "Importe"
   },
   "limits": {
     "title": "Límites mensuales",
@@ -159,6 +163,7 @@
     "chartRecurring": "Recurrente",
     "chartOneOff": "Puntual",
     "chartIncome": "Ingresos",
+    "chartAriaLabel": "Gráfico de barras: ingresos y gastos de los doce meses de {{year}}. Los importes detallados están en la tabla siguiente (vista por tipo) o en la lista de categorías de abajo (vista por categoría).",
     "stackType": "Por tipo",
     "stackCategory": "Por categoría",
     "otherCategories": "Otras categorías",
@@ -203,6 +208,7 @@
       "chartProjectedRecurring": "Recurrente proyectado",
       "chartProjectedVariable": "Puntual estimado",
       "chartCumulative": "Saldo acumulado proyectado",
+      "chartAriaLabel": "Gráfico: saldo y gastos proyectados desde {{asOfMonth}} durante {{months}} meses. Las series proyectadas tienen rayado. Los valores detallados están en la tabla siguiente.",
       "summaryProjected": "Saldo proyectado en el horizonte",
       "summaryCommitted": "Recurrente comprometido en el horizonte",
       "summaryDelta": "Variación respecto al saldo actual",
@@ -272,6 +278,7 @@
       "title": "Resultados",
       "chart": "Gráfico",
       "table": "Tabla",
+      "chartAriaLabel": "Gráfico de barras del informe. Use el botón Tabla para leer todos los valores en forma de tabla.",
       "empty": "Sin datos en este período.",
       "error": "No se pudo cargar el informe.",
       "unassigned": "Sin asignar",

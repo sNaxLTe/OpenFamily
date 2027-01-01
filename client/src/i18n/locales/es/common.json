@@ -6,6 +6,7 @@
     "star": "Dar una estrella en GitHub"
   },
   "language": {
+    "label": "Idioma",
     "syncError": "No se pudo guardar tu preferencia de idioma.",
     "currencySyncError": "No se pudo actualizar la moneda predeterminada."
   },
@@ -61,7 +62,8 @@
     "password": "Contraseña",
     "optional": "opcional",
     "all": "Todos",
-    "none": "Ninguno"
+    "none": "Ninguno",
+    "categoryName": "Nombre de la categoría"
   },
   "days": [
     "Lunes",
@@ -108,5 +110,10 @@
     "Oct",
     "Nov",
     "Dic"
-  ]
+  ],
+  "offline": {
+    "banner": "Estás sin conexión.",
+    "cachedAt": "Datos en caché del {{date}}.",
+    "readOnly": "Los cambios no están disponibles sin conexión."
+  }
 }

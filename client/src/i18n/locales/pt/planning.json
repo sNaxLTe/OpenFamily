@@ -80,5 +80,7 @@
   "appointments": {
     "badge": "COMPR",
     "openCalendar": "Abrir nos compromissos"
-  }
+  },
+  "prevWeek": "Semana anterior",
+  "nextWeek": "Próxima semana"
 }

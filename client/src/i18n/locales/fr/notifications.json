@@ -3,6 +3,7 @@
   "markAll": "Tout marquer lu",
   "empty": "Aucune notification",
   "manage": "Gérer les notifications →",
+  "unread": "Non lue",
   "timeAgo": {
     "justNow": "à l'instant",
     "minutes": "il y a {{count}} min",

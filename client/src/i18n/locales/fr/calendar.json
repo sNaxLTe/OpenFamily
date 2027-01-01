@@ -183,5 +183,7 @@
     },
     "copy": "Copier l'adresse",
     "copied": "Adresse copiée"
-  }
+  },
+  "prevMonth": "Mois précédent",
+  "nextMonth": "Mois suivant"
 }

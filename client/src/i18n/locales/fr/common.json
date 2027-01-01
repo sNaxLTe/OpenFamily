@@ -6,6 +6,7 @@
     "star": "Mettre une étoile sur GitHub"
   },
   "language": {
+    "label": "Langue",
     "syncError": "Impossible d'enregistrer votre préférence de langue.",
     "currencySyncError": "Impossible de mettre à jour la devise par défaut."
   },
@@ -61,7 +62,8 @@
     "password": "Mot de passe",
     "optional": "facultatif",
     "all": "Tous",
-    "none": "Aucun"
+    "none": "Aucun",
+    "categoryName": "Nom de la catégorie"
   },
   "days": [
     "Lundi",
@@ -108,5 +110,10 @@
     "Oct",
     "Nov",
     "Déc"
-  ]
+  ],
+  "offline": {
+    "banner": "Vous êtes hors ligne.",
+    "cachedAt": "Données en cache du {{date}}.",
+    "readOnly": "Les modifications sont indisponibles hors ligne."
+  }
 }

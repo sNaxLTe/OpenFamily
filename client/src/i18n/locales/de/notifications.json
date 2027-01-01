@@ -3,6 +3,7 @@
   "markAll": "Alle als gelesen markieren",
   "empty": "Keine Benachrichtigungen",
   "manage": "Benachrichtigungen verwalten →",
+  "unread": "Ungelesen",
   "timeAgo": {
     "justNow": "gerade eben",
     "minutes": "vor {{count}} Min.",

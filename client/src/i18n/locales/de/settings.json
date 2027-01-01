@@ -46,7 +46,8 @@
       "integrations": "Verbindungen zu Diensten von Drittanbietern (Mealie, Home Assistant…).",
       "kiosk": "Vollbildanzeige für einen gemeinsamen Bildschirm zu Hause.",
       "notes": "Haftnotizen auf der Startseite.",
-      "ai": "Intelligenter Assistent, um schnell etwas zu erfassen und zu organisieren."
+      "ai": "Intelligenter Assistent, um schnell etwas zu erfassen und zu organisieren.",
+      "lists": "Listen, die die ganze Familie teilt."
     }
   },
   "export": {
@@ -170,6 +171,7 @@
     "empty": "Noch kein Token.",
     "nameLabel": "Wofür das Token ist",
     "namePlaceholder": "Gladys Assistant",
+    "scopeLabel": "Token-Berechtigung",
     "scopeRead": "Nur lesen",
     "scopeWrite": "Lesen und schreiben",
     "create": "Token erstellen",

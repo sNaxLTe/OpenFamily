@@ -80,5 +80,7 @@
   "appointments": {
     "badge": "TERMIN",
     "openCalendar": "Im Kalender öffnen"
-  }
+  },
+  "prevWeek": "Vorherige Woche",
+  "nextWeek": "Nächste Woche"
 }

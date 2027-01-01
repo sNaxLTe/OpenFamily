@@ -84,5 +84,7 @@
   "appointments": {
     "badge": "СОБЫТИЕ",
     "openCalendar": "Открыть в календаре"
-  }
+  },
+  "prevWeek": "Предыдущая неделя",
+  "nextWeek": "Следующая неделя"
 }

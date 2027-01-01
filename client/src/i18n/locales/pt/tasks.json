@@ -31,6 +31,7 @@
   },
   "filters": {
     "label": "Filtros:",
+    "statusLabel": "Estado",
     "statusAll": "Todas",
     "statusPending": "Pendentes",
     "statusCompleted": "Concluídas",

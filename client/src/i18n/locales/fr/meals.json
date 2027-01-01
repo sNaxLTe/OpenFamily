@@ -100,5 +100,7 @@
     "poolTooSmall": "Il faut au moins 7 recettes disponibles par type coché pour remplacer toute la semaine. Rien n’a été modifié.",
     "error": "Impossible de générer les repas. Vérifiez le planning avant de réessayer.",
     "noTypes": "Cochez au moins un type de repas."
-  }
+  },
+  "prevWeek": "Semaine précédente",
+  "nextWeek": "Semaine suivante"
 }

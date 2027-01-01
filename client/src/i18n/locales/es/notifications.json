@@ -3,6 +3,7 @@
   "markAll": "Marcar todo como leído",
   "empty": "Sin notificaciones",
   "manage": "Gestionar notificaciones →",
+  "unread": "No leída",
   "timeAgo": {
     "justNow": "ahora mismo",
     "minutes": "hace {{count}} min",

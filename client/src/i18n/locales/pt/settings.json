@@ -46,7 +46,8 @@
       "integrations": "Conexão com serviços de terceiros (Mealie, Home Assistant…).",
       "kiosk": "Exibição em tela cheia para tablets e telas compartilhadas da casa.",
       "notes": "Recados e post-its exibidos no painel principal.",
-      "ai": "Assistente inteligente para capturar e organizar o dia a dia rapidamente."
+      "ai": "Assistente inteligente para capturar e organizar o dia a dia rapidamente.",
+      "lists": "Listas compartilhadas com toda a família."
     }
   },
   "export": {
@@ -170,6 +171,7 @@
     "empty": "Nenhum token por enquanto.",
     "nameLabel": "Para que serve o token",
     "namePlaceholder": "Gladys Assistant",
+    "scopeLabel": "Permissões do token",
     "scopeRead": "Somente leitura",
     "scopeWrite": "Leitura e escrita",
     "create": "Criar token",

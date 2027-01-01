@@ -3,11 +3,12 @@
   "markAll": "Marca-ho tot com a llegit",
   "empty": "No hi ha notificacions",
   "manage": "Gestiona les notificacions →",
+  "unread": "No llegida",
   "timeAgo": {
     "justNow": "ara mateix",
     "minutes": "fa {{count}} min",
     "hours": "fa {{count}} h",
-    "days": "fa {{count}} dies"
+    "days": "fa {{count}} d"
   },
   "push": {
     "unsupported": "Aquest navegador no admet les notificacions push",

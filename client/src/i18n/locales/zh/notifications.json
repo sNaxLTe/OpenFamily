@@ -3,6 +3,7 @@
   "markAll": "全部标为已读",
   "empty": "暂无通知",
   "manage": "管理通知 →",
+  "unread": "未读",
   "timeAgo": {
     "justNow": "刚刚",
     "minutes": "{{count}} 分钟前",

@@ -3,6 +3,7 @@
   "markAll": "Mark all read",
   "empty": "No notifications",
   "manage": "Manage notifications →",
+  "unread": "Unread",
   "timeAgo": {
     "justNow": "just now",
     "minutes": "{{count}} min ago",

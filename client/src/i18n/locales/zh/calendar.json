@@ -181,5 +181,7 @@
     },
     "copy": "复制地址",
     "copied": "地址已复制"
-  }
+  },
+  "prevMonth": "上个月",
+  "nextMonth": "下个月"
 }

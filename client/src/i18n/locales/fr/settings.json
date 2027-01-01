@@ -46,7 +46,8 @@
       "integrations": "Connexions à des services tiers (Mealie, Home Assistant…).",
       "kiosk": "Affichage plein écran pour un écran partagé de la maison.",
       "notes": "Pense-bêtes affichés sur le tableau de bord.",
-      "ai": "Assistant intelligent pour saisir et organiser rapidement."
+      "ai": "Assistant intelligent pour saisir et organiser rapidement.",
+      "lists": "Listes partagées avec toute la famille."
     }
   },
   "export": {
@@ -170,6 +171,7 @@
     "empty": "Aucun jeton pour l'instant.",
     "nameLabel": "À quoi sert le jeton",
     "namePlaceholder": "Gladys Assistant",
+    "scopeLabel": "Droits du jeton",
     "scopeRead": "Lecture seule",
     "scopeWrite": "Lecture et écriture",
     "create": "Créer un jeton",

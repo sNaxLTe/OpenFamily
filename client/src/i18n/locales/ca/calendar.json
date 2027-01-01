@@ -183,5 +183,7 @@
     },
     "copy": "Copia l'adreça",
     "copied": "Adreça copiada"
-  }
+  },
+  "prevMonth": "Mes anterior",
+  "nextMonth": "Mes següent"
 }

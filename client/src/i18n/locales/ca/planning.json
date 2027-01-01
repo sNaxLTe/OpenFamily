@@ -80,5 +80,7 @@
   "appointments": {
     "badge": "APPT",
     "openCalendar": "Obre al calendari"
-  }
+  },
+  "prevWeek": "Setmana anterior",
+  "nextWeek": "Setmana següent"
 }

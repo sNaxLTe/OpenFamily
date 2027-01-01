@@ -36,7 +36,11 @@
     "noExpenses": "Keine Ausgaben diesen Monat",
     "yearEvolution": "Jahresverlauf",
     "income": "Einnahmen",
-    "expenses": "Ausgaben"
+    "expenses": "Ausgaben",
+    "pieAriaLabel": "Kreisdiagramm: Ausgaben nach Kategorie für {{month}}. {{categories}} Kategorien. Detaillierte Beträge stehen in der folgenden Tabelle.",
+    "barAriaLabel": "Balkendiagramm: Einnahmen und Ausgaben für jeden Monat des Jahres {{year}}. Detaillierte Beträge stehen in der folgenden Tabelle.",
+    "monthColumn": "Monat",
+    "amountColumn": "Betrag"
   },
   "limits": {
     "title": "Monatliche Limits",
@@ -159,6 +163,7 @@
     "chartRecurring": "Wiederkehrend",
     "chartOneOff": "Einmalig",
     "chartIncome": "Einnahmen",
+    "chartAriaLabel": "Balkendiagramm: Einnahmen und Ausgaben der zwölf Monate von {{year}}. Detaillierte Beträge stehen in der folgenden Tabelle (Typ-Ansicht) oder in der Kategorieliste unten (Kategoriensicht).",
     "stackType": "Nach Typ",
     "stackCategory": "Nach Kategorie",
     "otherCategories": "Andere Kategorien",
@@ -203,6 +208,7 @@
       "chartProjectedRecurring": "Prognostiziert wiederkehrend",
       "chartProjectedVariable": "Geschätzt einmalig",
       "chartCumulative": "Prognostiziertes kumuliertes Saldo",
+      "chartAriaLabel": "Diagramm: projizierter Saldo und Ausgaben ab {{asOfMonth}} über {{months}} Monate. Projizierte Serien sind schraffiert. Detaillierte Werte stehen in der folgenden Tabelle.",
       "summaryProjected": "Prognostiziertes Saldo am Horizont",
       "summaryCommitted": "Wiederkehrend gebunden über den Horizont",
       "summaryDelta": "Veränderung zum aktuellen Saldo",
@@ -272,6 +278,7 @@
       "title": "Ergebnisse",
       "chart": "Diagramm",
       "table": "Tabelle",
+      "chartAriaLabel": "Balkendiagramm des Berichts. Mit der Schaltfläche „Tabelle“ werden alle Werte als Tabelle angezeigt.",
       "empty": "Keine Daten in diesem Zeitraum.",
       "error": "Der Bericht konnte nicht geladen werden.",
       "unassigned": "Nicht zugewiesen",

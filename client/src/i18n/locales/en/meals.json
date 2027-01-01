@@ -100,5 +100,7 @@
     "poolTooSmall": "At least 7 available recipes per selected type are required to replace a whole week. Nothing was changed.",
     "error": "Could not generate the meals. Check the planner before retrying.",
     "noTypes": "Select at least one meal type."
-  }
+  },
+  "prevWeek": "Previous week",
+  "nextWeek": "Next week"
 }

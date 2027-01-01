@@ -26,6 +26,7 @@
   "anyDuration": "不限时长",
   "filters": {
     "toggle": "筛选",
+    "duration": "时长",
     "clear": "清除筛选",
     "ingredientsPlaceholder": "我有……（输入食材后按回车）",
     "ingredientsMore": "再添加一种食材",

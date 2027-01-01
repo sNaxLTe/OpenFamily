@@ -94,10 +94,12 @@ OpenFamily centralise l'ensemble de l'organisation d'un foyer en un seul outil. 
 ### 💰 Gestion du budget
 - Suivi des **revenus** et **dépenses** du foyer
 - **6 catégories** : Alimentation, Santé, Enfants, Maison, Loisirs, Autre
-- Définition de **limites mensuelles** par catégorie
+- Définition de **limites mensuelles** par catégorie, et de **limites annuelles** par catégorie et par année (une ligne `budget_limits` dont `month` est `NULL`) ; la lecture `GET /api/budget/limits` accepte `scope=all|monthly|annual` (`all` par défaut)
 - **Statistiques visuelles** avec graphiques (Recharts)
 - Assignation des dépenses à un membre de la famille
 - Vue mensuelle avec comparaison budget prévu vs réel
+- **Vue annuelle** : récapitulatif de l'année (totaux, meilleur/pire mois, comparaison N-1), graphique des 12 mois avec répartition récurrent/ponctuel, bloc des récurrences de l'année, limites annuelles par catégorie, et **projection** des N prochains mois (`GET /api/budget/forecast?months=N`)
+- **Explorateur de rapports** : rapport à la demande sur une plage (prédéfinie ou libre), par mois, catégorie ou membre, récurrences incluses ou non (`GET /api/budget/report`)
 
 ### 👨‍👩‍👧‍👦 Gestion de la famille
 - Profil détaillé pour chaque membre : nom, date de naissance, couleur, avatar
@@ -117,6 +119,28 @@ OpenFamily centralise l'ensemble de l'organisation d'un foyer en un seul outil. 
 - **Configuration guidée au premier lancement** : la personne qui crée une famille choisit la langue et le thème, ajoute les membres du foyer (avec leur date de naissance pour les anniversaires) et décoche les rubriques dont la famille n'a pas besoin. Trois étapes, que l'on peut passer, et tout se change ensuite ici
 - **Mot de passe oublié** : réinitialisation par lien e-mail (valable 60 minutes, à usage
   unique), disponible dès que SMTP est configuré
+
+### 🔄 Export / import des données (format portable 2.1)
+
+Paramètres → Export / import produit un fichier JSON au format `openfamily-portable`, **version
+`2.1`**, à portée famille (`scope: 'family'`). L'import accepte les versions **`1.0`, `2.0` et
+`2.1`** (une version absente est lue comme `1.0`) ; toute autre version est refusée (`400`).
+
+- **Limites budget scindées en 2.1** : les lignes mensuelles restent dans la clé `budget_limits`
+  (importables telles quelles par une image officielle, dont la colonne `month` est `NOT NULL`),
+  tandis que les lignes **annuelles** (`month = NULL`) voyagent dans `annual_budget_limits`, une clé
+  que les anciens importeurs ignorent. À l'import d'un fichier 2.1, les deux clés sont lues ; un
+  fichier 1.0/2.0 importe `budget_limits` tel quel, sans transformation.
+- **Nouvelles clés 2.1**, lues quand elles sont présentes (un fichier 1.0/2.0 ne les porte
+  simplement pas) : `lists`, `list_items`, `shopping_stores`, `kakeibo_annual_notes`,
+  `recipe_sync_deletions`.
+- **Exclusions** (listées dans le fichier, clé `exclusions`) : mots de passe et jetons,
+  abonnements push, notifications générées, identifiants d'intégration et de l'assistant IA,
+  historique de migrations, journal d'idempotence des rappels et **outbox** `annual/0012` (état
+  technique qui ne doit ni rejouer ni supprimer des rappels sur la cible). Le lien Paperless ne
+  voyage que par `paperless_document_id` : `paperless_url` est **re-dérivé sur l'import** depuis la
+  configuration du serveur cible (`PAPERLESS_PUBLIC_URL`, repli `PAPERLESS_URL`), jamais pris dans
+  le fichier.
 
 ### 📊 Tableau de bord (Dashboard)
 - Vue d'ensemble de l'activité familiale
@@ -289,6 +313,44 @@ Le projet utilise les **npm workspaces** pour structurer le code en 3 packages :
 - `@openfamily/server` : l'API backend
 - `shared/` : les types TypeScript et constantes partagés entre client et serveur
 
+### 📴 Mode hors ligne (PWA)
+
+Le service worker (`client/src/sw.js`, constantes miroir dans `client/src/lib/swCache.ts`) gère le
+cache hors ligne avec une **isolation par famille ET par compte** :
+
+- **Shell versionné** (`openfamily-v4`) : une nouvelle génération purge la précédente à l'activation ;
+  les navigations hors ligne retombent sur le shell en cache.
+- **Lectures API (GET)** : network-first, mises en cache dans une **partition par famille**
+  (`openfamily-api-v4-user-<familyOwnerId>`) et, dans cette partition, une **entrée par compte**
+  (la clé de cache porte `__of_account=<userId>`) — deux comptes qui partagent un appareil ne lisent
+  jamais les données hors ligne de l'autre. Sans identité active, rien n'est lu ni écrit dans une
+  partition (une requête ne porte pas d'identité fiable).
+- **`Cache-Control` est appliqué par le worker** : une réponse `no-store` n'est jamais stockée et
+  supprime une éventuelle ancienne entrée ; une ancienne entrée `no-store` n'est jamais servie hors
+  ligne (suppression + 503 explicite). Les réponses ordinaires `private, no-cache` restent
+  disponibles dans la partition du compte. Le Cache API ne fait pas ce contrôle à la place du worker.
+- **`/api/auth/**` n'est jamais caché** : network only, quelle que soit la méthode.
+- **Écritures (non-GET)** : jamais cachées, **jamais mises en file d'attente** ; hors ligne, l'appelant
+  reçoit un **503 JSON explicite** (`{success: false, error: 'offline', offline: true}`) au lieu
+  d'une erreur réseau générique.
+- **Réponses hors ligne marquées** : en-têtes `X-OpenFamily-Cache: offline` et
+  `X-OpenFamily-Cached-At` (date de mise en cache), lus par le client pour afficher le bandeau
+  « données hors ligne ».
+- **Purge** : au **logout** (ou session expirée) toutes les partitions sont supprimées ; au
+  **changement de compte**, les autres partitions sont purgées (la nouvelle famille est conservée).
+  **Jamais de purge à l'activation** : un rechargement hors ligne retrouve les données du compte
+  connecté. L'identité est persistée dans un cache méta pour qu'un worker redémarré retrouve sa
+  partition.
+- **Changement d'identité en vol** : une génération de session invalide les requêtes en cours — la
+  réponse de l'ancien compte n'est ni rendue à la nouvelle session ni écrite dans un cache (503
+  explicite plutôt qu'une fuite entre comptes).
+- **Push liés à la session** : le serveur estampille chaque envoi avec le `userId` propriétaire de
+  l'abonnement et son `familyOwnerId` courant. Le worker refuse les payloads legacy ou dont l'identité
+  est absente/différente, y compris au clic ; les payloads JSON invalides ou `null` sont ignorés sans
+  crash. Au logout/changement de compte, le navigateur se désabonne, les notifications déjà affichées
+  qui ne correspondent plus sont fermées, et la suppression serveur est tentée tant que l'ancien jeton
+  est valide. Un simple resync de la même identité conserve l'abonnement et ses notifications valides.
+
 ---
 
 ## Technologies utilisées
@@ -302,11 +364,9 @@ Le projet utilise les **npm workspaces** pour structurer le code en 3 packages :
 | **Vite** | 7 | Bundler et serveur de développement ultra-rapide |
 | **TailwindCSS** | 3.4 | Framework CSS utility-first pour le styling |
 | **Radix UI** | - | Composants UI accessibles et non stylés (Dialog, Select, Switch, Tabs, Toast…) |
-| **React Router** | 6 | Routage côté client (SPA) |
+| **React Router** | 7 | Routage côté client (SPA) |
 | **React Hook Form** | 7 | Gestion des formulaires avec validation |
-| **Zod** | 3 | Schémas de validation des données |
 | **Recharts** | 2 | Graphiques et visualisations (budget, statistiques) |
-| **Framer Motion** | 10 | Animations et transitions fluides |
 | **date-fns** | 3 | Manipulation et formatage des dates |
 | **Lucide React** | - | Bibliothèque d'icônes SVG |
 | **vite-plugin-pwa** | - | Support PWA (Service Worker, manifest, offline) |
@@ -316,8 +376,8 @@ Le projet utilise les **npm workspaces** pour structurer le code en 3 packages :
 
 | Technologie | Version | Rôle |
 |---|---|---|
-| **Node.js** | 20+ | Runtime JavaScript côté serveur |
-| **Express** | 4.18 | Framework HTTP pour l'API REST |
+| **Node.js** | 22.12+ | Runtime JavaScript côté serveur |
+| **Express** | 4.22 | Framework HTTP pour l'API REST |
 | **TypeScript** | 5.3+ | Typage statique |
 | **PostgreSQL** | 16 | Base de données relationnelle |
 | **pg (node-postgres)** | 8 | Driver PostgreSQL pour Node.js |
@@ -446,15 +506,25 @@ OpenFamily utilise **PostgreSQL 16** avec le schéma suivant :
 | `schedule_entries` | Créneaux du planning hebdomadaire |
 | `recipes` | Recettes (ingrédients et instructions en JSONB) |
 | `meal_plans` | Planning des repas (lié aux recettes) |
-| `budget_entries` | Revenus et dépenses |
-| `budget_limits` | Limites mensuelles par catégorie |
-| `notifications` | Notifications internes |
+| `budget_entries` | Revenus et dépenses (lien Paperless optionnel : `paperless_document_id`, URL re-dérivée côté serveur) |
+| `budget_limits` | Limites par catégorie : mensuelles (`month` 1-12) ou **annuelles** (`month` NULL, une par catégorie et par année, unicité par index partiel) |
+| `notifications` | Notifications internes, avec chemin in-app optionnel (`url`, migration `snax/0007`) |
 | `push_subscriptions` | Abonnements push (Web Push / VAPID) |
 | `family_invites` | Invitations à rejoindre une famille (jeton, rôle, expiration) |
 | `family_join_requests` | Demandes d'accès adressées au propriétaire d'une famille |
 | `password_resets` | Jetons de réinitialisation de mot de passe (empreinte SHA-256, usage unique) |
 | `api_tokens` | Jetons d'API personnels (empreinte SHA-256, portée lecture ou écriture) |
 | `webhooks` | Webhooks sortants (adresse et secret chiffrés, résultat du dernier appel) |
+| `task_completions` | Journal des tâches récurrentes cochées, un jour réel par tâche et par date (`snax/0004`) |
+| `school_holidays` | Vacances scolaires de la famille (zones A/B/C, imports officiels idempotents) (`snax/0003`) |
+| `recipe_sync_deletions` | Tombstones des recettes supprimées, pour qu'une resynchronisation ne les ressuscite pas (`snax/0001`) |
+| `lists` / `list_items` | Module Listes : listes familiales et items cochables par catégorie (`annual/0009`) |
+| `shopping_stores` | Onglets « magasin » de la page Courses (`annual/0010`) |
+| `kakeibo_annual_notes` | Notes de fin d'année du mode Kakeibo, une par famille et par année (`annual/0004`) |
+| `annual_reminder_log` | Log d'idempotence des rappels budget : un claim par série, occurrence et délai (`annual/0003`) |
+| `annual_reminder_outbox` | Intention de livraison d'un rappel budget, par claim et par compte destinataire (`annual/0012`) |
+| `annual_reminder_push_outbox` | Suivi du push par abonnement (états, tentatives, backoff, lease) (`annual/0012`) |
+| `tasks_reminder_log` | Log d'idempotence des rappels de tâches (due / overdue / récap du matin) (`annual/0008`) |
 
 ### Caractéristiques techniques
 - **UUIDs** (v4) comme clés primaires pour toutes les tables
@@ -463,6 +533,75 @@ OpenFamily utilise **PostgreSQL 16** avec le schéma suivant :
 - **Triggers** automatiques pour la mise à jour du champ `updated_at`
 - **Contraintes de validité** : unicité, vérifications (ex : `end_time > start_time`)
 - **JSONB** pour les données flexibles (ingrédients, instructions, items de template)
+
+### Migrations de schéma
+
+Chaque évolution du schéma est une **migration** dans `server/src/migrations`, jamais une modification
+d'une migration existante. Les identifiants sont **namespacés** et les listes sont **append-only** (on
+ajoute à la fin, on ne réordonne ni n'édite une entrée déjà livrée) :
+
+| Namespace | Fichier | Portée |
+|---|---|---|
+| `core/` | `registry.ts` | Migrations amont (upstream), depuis la 1.7.2 |
+| `snax/` | `forkRegistry.ts` | Migrations propres à ce fork, fusionnées proprement avec l'amont |
+| `annual/` | `annual.ts` | Migrations de la branche `feature/annual-budget` |
+
+Au démarrage, `db.ts` exécute les listes dans l'ordre **`core/`, puis `annual/`, puis `snax/`**.
+
+Chaque migration s'exécute **une seule fois, dans une transaction** (un échec ne laisse rien derrière).
+Les namespaces du fork sont **strictement additifs** : rien ne modifie ni ne supprime ce que les images
+officielles ont créé, donc une base migrée par ce fork continue de fonctionner avec les images
+officielles 1.9.0 (retour arrière = repointer les images ; le runner se contente d'avertir sur les
+identifiants inconnus).
+
+| Migration | Objet |
+|---|---|
+| `snax/0001-recipe-sync-source` | Origine des recettes synchronisées + tombstones de suppression |
+| `snax/0002-planning-holiday-scope` | Suspension des créneaux de planning pendant les vacances |
+| `snax/0003-school-holidays` | Vacances scolaires de la famille et zone scolaire |
+| `snax/0004-task-completions` | Journal des tâches cochées (un jour réel par tâche) |
+| `snax/0005-tasks-estimated-minutes` | Durée estimée optionnelle d'une tâche (1 à 480 min) |
+| `snax/0006-budget-category-colors` | Couleurs de catégories budget personnalisées (famille) |
+| `snax/0007-notifications-url` | Chemin in-app optionnel porté par une notification |
+| `annual/0001-recurring-reminder-days` | Rappel budget « J-X » par série récurrente |
+| `annual/0002-annual-budget-limits` | Limites annuelles (`budget_limits.month` nullable + index partiel) |
+| `annual/0003-budget-reminder-log` | Log d'idempotence des rappels budget (`annual_reminder_log`) |
+| `annual/0004-kakeibo-annual-notes` | Notes de fin d'année Kakeibo |
+| `annual/0005-paperless-link` | Lien d'une écriture budget vers un document Paperless |
+| `annual/0006-tasks-recurrence-anchor` | Ancre de récurrence des tâches (`calendar` / `completion`) |
+| `annual/0007-tasks-custom-frequency` | Fréquence « Personnalisé » des tâches (valeur + unité) |
+| `annual/0008-tasks-reminders` | Rappels push par tâche + log d'idempotence |
+| `annual/0009-lists-module` | Module Listes (listes + items) |
+| `annual/0010-shopping-stores` | Onglets magasin des courses |
+| `annual/0011-list-icons-extended` | Jeu d'icônes étendu (16 → 36) des listes et magasins |
+| `annual/0012-budget-reminder-outbox` | Outbox de livraison des rappels budget (in-app + push) |
+
+**`snax/0007-notifications-url`.** Une notification porte désormais le chemin in-app qu'elle doit
+ouvrir (`ALTER TABLE notifications ADD COLUMN url TEXT`), pour que la cloche mène à la cible exacte
+(un anniversaire, une occurrence d'un rendez-vous récurrent) au lieu d'une page générique. La colonne
+est **nullable** : les lignes existantes et les expéditeurs qui ne choisissent pas de chemin gardent
+le comportement exact d'avant (repli sur la route basée sur le type, côté client).
+
+**`annual/0012-budget-reminder-outbox`.** Fiabilise les rappels budget après le claim
+(`annual_reminder_log`) en ajoutant deux tables, sans toucher aux tables existantes :
+
+- `annual_reminder_outbox` : l'**intention de livraison** de la notification in-app, une ligne par
+  (claim, compte destinataire), insérée **dans la même transaction** que le claim — une panne avant
+  COMMIT ne laisse ni claim ni intention, et la passe suivante reclaim tout. La notification est
+  ensuite insérée avec son état (`status` `pending` → `sent` + `notification_id`) dans une
+  transaction : crash avant commit ⇒ la ligne reste `pending` et le retry insère sans doublon ;
+  après commit ⇒ le retry saute la ligne déjà `sent`.
+- `annual_reminder_push_outbox` : le suivi du **push par abonnement** (`push_subscriptions.id`), pour
+  qu'un endpoint en succès ne soit pas rappelé lors du retry d'un autre. États `pending` / `sending`
+  (lease) / `sent` / `failed`, `attempts`, `next_attempt_at` (backoff exponentiel à jitter
+  déterministe, plafonné), `last_error`. Les verrous `sending` expirés sont **réconciliés au boot et
+  en tête de passe** ; un 410/404 supprime l'abonnement (comportement existant) et la ligne part en
+  cascade.
+
+**Limite documentée (legacy / no-replay).** Les claims `annual_reminder_log` écrits **avant** cette
+migration (ancien code) n'ont pas de ligne d'outbox ; ils ne sont **pas rejoués aveuglément** (risque
+de doublon) — le claim en conflit fait sauter l'occurrence, comme avant. Le **retry push** ne rejoue
+que les lignes d'outbox existantes, avec le backoff ci-dessus.
 
 ---
 

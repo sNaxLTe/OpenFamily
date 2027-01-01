@@ -126,6 +126,7 @@ they cannot be changed or deleted (`409 birthday_read_only`): a date of birth is
 | Family        | `GET /api/family`                                                                  |
 | Planning      | `GET /api/planning`                                                                |
 | Notes         | `GET` `POST /api/notes`, `DELETE /api/notes/{id}`                                  |
+| Budget        | `GET` `POST /api/budget/entries`, `PUT` `DELETE /api/budget/entries/{id}`, `GET` `POST /api/budget/limits`, `GET` `PUT /api/budget/limits/annual`, `DELETE /api/budget/limits/annual/{id}`, `GET` `POST /api/budget/recurring`, `GET /api/budget/recurring/schedule`, `GET /api/budget/statistics`, `GET /api/budget/statistics/monthly`, `GET /api/budget/statistics/annual`, `GET /api/budget/forecast`, `GET /api/budget/report` |
 
 To check off a shopping item, send `{"is_checked": true}` to `PUT /api/shopping/{id}`. To
 complete a task, send `{"is_completed": true}` to `PUT /api/tasks/{id}`. A change only needs the
@@ -150,7 +151,27 @@ fewer than seven recipes. Both write nothing. A partial non-replace fill returns
 `unfilled` array. Generation uses the same permissions as meal-plan editing and broadcasts `meal-plans`
 after commit.
 
-The OpenAPI document has every field of every route above.
+**Budget limits.** `GET /api/budget/limits` takes an optional `scope` query parameter: `all` (the
+default) returns every limit row, `monthly` only the rows that have a month, `annual` only the rows
+whose `month` is `null` — the annual limit of a category for a year. An annual row carries its amount
+in `monthly_limit` (the column name is historical) and keeps `month: null`. The `month` and `year`
+filters combine with `scope`; any other `scope` value answers `400`. Annual limits are listed with
+`GET /api/budget/limits/annual?year=YYYY` (ordered by category) and created or updated with
+`PUT /api/budget/limits/annual` (`{"category": "Alimentation", "annual_limit": 4800, "year": 2026}`);
+`DELETE /api/budget/limits/annual/{id}` removes one (`404` when the id is unknown or not annual).
+The monthly limits keep their historical `POST /api/budget/limits` (`category`, `monthly_limit`,
+`month`, `year`). Also available: the 12-month series `GET /api/budget/statistics/monthly?year=YYYY`,
+the year recap `GET /api/budget/statistics/annual?year=YYYY`, the virtual recurring occurrences over a
+range `GET /api/budget/recurring/schedule?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD` (five years max),
+the month forecast `GET /api/budget/forecast?month=M&year=Y` (with `as_of=YYYY-MM-DD`, the client's
+local today) and its projection mode `GET /api/budget/forecast?months=N&variable_months=M&as_of=...`
+(N from 1 to 24 months after the current one), and the ad-hoc report `GET /api/budget/report`
+(`range_preset`, `type`, `split`, `include_recurring`, `categories`/`category`, `members`).
+
+The OpenAPI document covers the core routes and the fork routes explicitly declared in
+`server/src/lib/openapi.ts`. Budget, Kakeibo and portable export/import are currently documented in
+this file and in `DOCUMENTATION.md`, but are not yet declared in that OpenAPI document; this is a
+known coverage gap, not a claim that those routes are unspecified.
 
 ## Being told when something changes
 

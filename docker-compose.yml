@@ -8,7 +8,9 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-openfamily}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      # Localhost only: the database is not meant to be reached from other
+      # machines. Local tooling and smokes keep working on 127.0.0.1.
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -41,6 +43,9 @@ services:
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY}
       VAPID_SUBJECT: ${VAPID_SUBJECT}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      # Trusted reverse-proxy hops for X-Forwarded-* (see .env.example).
+      # Empty = 1 hop, the client's nginx that proxies /api and /ws.
+      TRUST_PROXY: ${TRUST_PROXY:-}
       REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-true}
       # The family's time zone. Appointments are stored in local time; without
       # it the container runs in UTC and reminders arrive one or two hours late.
@@ -76,7 +81,10 @@ services:
       # Assistant or Ollama are on your own network.
       INTEGRATIONS_BLOCK_PRIVATE_IPS: ${INTEGRATIONS_BLOCK_PRIVATE_IPS:-false}
     ports:
-      - "3001:3001"
+      # Localhost only: LAN devices reach the app through the client (nginx
+      # proxies /api and /ws to this container), never by hitting the API
+      # port directly. Local smokes keep working on 127.0.0.1:3001.
+      - "127.0.0.1:3001:3001"
     depends_on:
       postgres:
         condition: service_healthy

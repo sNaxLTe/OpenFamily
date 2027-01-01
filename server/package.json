@@ -24,10 +24,11 @@
         "jsonwebtoken": "^9.0.2",
         "node-cron": "^4.2.1",
         "nodemailer": "^10.2.1",
+        "@openfamily/shared": "2.2.0",
         "openid-client": "^6.8.8",
         "pg": "^8.11.3",
         "web-push": "^3.6.6",
-        "ws": "^8.21.0"
+        "ws": "^8.23.4"
     },
     "devDependencies": {
         "@types/bcrypt": "^5.0.2",

@@ -24,7 +24,15 @@
     "docker:build": "docker-compose build",
     "smoke:api": "bash ./scripts/smoke-api.sh",
     "install:all": "npm install && cd client && npm install && cd ../server && npm install && cd ../shared && npm install",
-    "check:i18n": "cd client && npm run check:i18n"
+    "check:i18n": "cd client && npm run check:i18n",
+    "check:i18n:usage": "cd client && npm run check:i18n:usage",
+    "test:i18n-usage": "cd client && npm run test:i18n-usage",
+    "test:client": "cd client && npm test",
+    "test:server": "cd server && npm test",
+    "typecheck:client-tests": "tsc -p client/tsconfig.test.json --noEmit",
+    "test:bundle": "node --test scripts/bundle-report.test.mjs",
+    "report:bundle": "node scripts/bundle-report.mjs",
+    "test:a11y": "node scripts/a11y-ci.mjs"
   },
   "devDependencies": {
     "concurrently": "^8.2.2"

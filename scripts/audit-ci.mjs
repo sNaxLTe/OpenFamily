@@ -10,16 +10,9 @@
 import { execSync } from 'node:child_process';
 
 // Advisories intentionally tolerated. Keep each entry justified and revisit them.
-const ALLOW = new Map([
-    [
-        'GHSA-qwww-vcr4-c8h2',
-        'React Router "RSC Mode CSRF Bypass": only affects React Router RSC / '
-        + 'Server-Actions mode. OpenFamily is a client-side SPA (BrowserRouter/'
-        + 'HashRouter, no RSC/SSR), so it is not applicable. The only npm fix '
-        + 'downgrades to react-router-dom 7.11.0, which reintroduces serious '
-        + 'open-redirect/XSS/RCE advisories. Revisit when a forward fix ships.',
-    ],
-]);
+// No exception is currently needed: React Router 7.18.8, ws 8.23.4 and the
+// affected semver 7.8.6 branches pass the production audit without an allow-list.
+const ALLOW = new Map();
 
 const ghsaOf = (via) => (typeof via === 'object' && via?.url ? via.url.split('/').pop() : null);
 
